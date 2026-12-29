@@ -44,7 +44,9 @@ ROOT = Path(__file__).resolve().parents[1]
 UI = "BloodUiWindowClass"
 TRAY = "tray_icon_app"
 # Locked muda 0.17.2 allocates IDs from 1000 in src/tray.rs construction order.
-SHOW, RUN, DIRECT, HIDE, QUIT = 1000, 1001, 1012, 1022, 1023
+# IDs follow construction order, not on-screen order. The native separators
+# are constructed after the named items including Hide, Subscriptions and Quit.
+SHOW, RUN, DIRECT, HIDE, QUIT = 1000, 1001, 1012, 1018, 1020
 ENGINES = {
     "xray": ("xray.exe", 1006),
     "sing-box": ("sing-box.exe", 1007),
