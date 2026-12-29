@@ -317,7 +317,7 @@ fn settings(mut v: ui.View<Msg>, s: State) {
         divider(mut v,"a")
         setting(mut v,s.lang,"traffic",t(s.lang,"流量統計"),t(s.lang,"僅在使用 Xray-core 時啟用。本機其他程式可存取統計及 pprof 診斷埠。"),s.metered,22)
         divider(mut v,"b")
-        setting(mut v,s.lang,"targets",t(s.lang,"目的地主機"),t(s.lang,"只在這次連線期間保存最多 128 個主機名稱或 IP 和次數。"),s.observing,27)
+        setting(mut v,s.lang,"targets",t(s.lang,"目的地主機"),t(s.lang,"Xray 暫存 128 個目的地、64 筆請求及 64 筆 DNS 回應。"),s.observing,27)
         txt(mut v,"help",t(s.lang,"請在代理停止時調整統計選項。停止後清除統計資料。"),12.5,MUTED,false)
     }
     v.col("runtime",block(mut v)) { mut v =>

@@ -7,6 +7,7 @@ extern service Proxy {
 }
 
 enum Msg {
+    Home(u64), HomePeer(str)
     AppUpdate(u64)
     Language(u64)
     QuickOpen(u64), QuickField(u64,str), QuickChoice(u64,u64), QuickAdd(bool), QuickCommit, QuickClose
@@ -53,6 +54,7 @@ struct NodeEditor {
 }
 struct Record { host: str, verb: str, size: str, status: u64, ms: u64 }
 struct State {
+    home: HomePanel = HomePanel {}
     updater: UpdatePanel = UpdatePanel {}
     lang: dracula.Locale = .ZhHant
     quick: QuickEditor = QuickEditor {}
@@ -264,7 +266,7 @@ fn refresh(mut s: State) needs { Proxy } {
     s.mode = Proxy.number(12)
     s.rule_count = Proxy.number(13)
     s.lists.clear()
-    if s.page == 4 || s.page == 5 {
+    if s.page == 0 || s.page == 4 || s.page == 5 {
         s.list_count = Proxy.number(80)
         s.fallback = Proxy.number(81)
     }
@@ -304,10 +306,12 @@ fn refresh(mut s: State) needs { Proxy } {
         let count = Proxy.number(15)
         for j in 0u64..count { s.sources.push(read(7,j)) }
     }
-    if s.page == 5 {
+    if s.page == 5 || s.page == 0 {
         for i in 0u64..s.list_count {
             s.lists.push(Item {id:Proxy.number(100+i),name:read(84,i),spec:read(82,i),host:""})
         }
+    }
+    if s.page == 5 {
         s.by_app = Proxy.number(35)==1
         s.by_geo = Proxy.number(36)==1
         let page = dracula.Page.at(s.rule_count, 4, s.offset)
@@ -315,6 +319,11 @@ fn refresh(mut s: State) needs { Proxy } {
         for j in page.start..page.end {
             s.rules.push(read(6,j))
         }
+    }
+    if s.page == 0 && !s.hidden {refresh_home(mut s.home,s.live,s.confirm==75)}
+    else if s.home.visible {
+        action(75004,0,"")
+        s.home = HomePanel {}
     }
     s.notice = read(0, 0)
     s.memory = read(1, 0)
@@ -369,6 +378,22 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             }
             if s.page == 3 { s.field = "${s.port}" }
             s.next_tick = Proxy.number(91) + 900
+        }
+        .HomePeer(text) => {s.home.peer = move text; return move cmds}
+        .Home(i) => {
+            if i<=3 { s.home.tab=i; s.home.request_source=3 }
+            else if i<=5 {s.home.pane=i-4}
+            else if i==6 && !s.home.ip.is_empty() {
+                if ui.engine.host_clipboard_write(s.host,s.home.ip) {copied=12} else {copied=2}
+            }
+            else if i==7 {s.confirm = 75; s.home.peer=""}
+            else if i==8 {action(75002,0,s.home.peer)}
+            else if i==9 {action(75003,0,"");s.confirm=0}
+            else if i==10 {s.confirm=0}
+            else if i==11 && s.live && !s.home.testing {action(75001,0,""); s.next_tick=0}
+            else if i==12 {s.debug_tab=s.home.source!=2;cmds.send(.Go(9))}
+            else if i==13 {s.debug_tab=false;cmds.send(.Go(9))}
+            else if i>=20 && i<=22 {s.home.request_source=i-20}
         }
         .Language(i) => {
             if i > 2 { return move cmds }
@@ -546,6 +571,12 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
         }
         .QuickOpen(i) => {
             if s.busy || s.preview || i>s.list_count { return move cmds }
+            if s.page==0 {
+                action(96,5,"")
+                s.page=5
+                s.field=""
+                s.offset=0
+            }
             s.confirm = 0
             if i < s.lists.len() {
                 let code = s.lists[i].id
@@ -665,6 +696,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             else if op == 51 && s.tray {
                 close_transfer(mut s.transfer)
                 if s.editor.active { action(40,0,""); s.editor = NodeEditor {} }
+                if s.confirm==75 {s.confirm=0}
                 s.hidden = true
             }
             else if op == 52 {cmds.quit()}
@@ -751,6 +783,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             else if copied == 5 {t(s.lang,"沒有可複製的共用規則，或內容超過 128 KiB")}
             else if copied == 7 {dracula.tr(s.lang,"Group code copied","已複製群組分享碼","已复制分组分享码")}
             else if copied == 6 {t(s.lang,"已複製完整清單")}
+            else if copied == 12 {dracula.tr(s.lang,"LAN IP copied","已複製內網 IP","已复制内网 IP")}
             else if copied == 11 {t(s.lang,"已複製篩選後的日誌")}
             else { t(s.lang,"無法寫入剪貼簿") }
     }
@@ -759,7 +792,9 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
     else if s.page==3 && update_pending(s.updater) && !s.busy {s.next_tick=now+240}
     else if s.busy && (!pending || s.next_tick == 0) { s.next_tick = now+80 }
     else if s.debug_on && s.next_tick == 0 { s.next_tick = now+350 }
+    else if s.page==0 && s.home.testing && s.next_tick==0 {s.next_tick=now+300}
     else if s.live && s.next_tick == 0 { s.next_tick = now+980 }
+    else if s.page==0 && !s.hidden && !(std.os.target() is .Windows) && s.next_tick==0 {s.next_tick=now+12000}
     else if (std.os.target() is .Windows) && !s.hidden && (s.page==0 || s.page==3) && s.next_tick==0 {s.next_tick=now+2000}
     if !s.busy && !s.notice.is_empty() && (!tick || pending || !s.live) {
         s.clear_at = now+4500

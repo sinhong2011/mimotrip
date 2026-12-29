@@ -208,31 +208,9 @@ fn small_card(mut v: ui.View<Msg>) -> ui.Box {
 
 fn quick(mut v: ui.View<Msg>, s:State, col:f32) {
     v.row("quick",ui.Box {gap:14.0}) { mut v =>
-        v.col("local",small_card(mut v)) { mut v =>
-            caption(mut v,"link",t(s.lang,"本機代理"))
-            txt(mut v,"ip","127.0.0.1:${s.port}",if col>196.0 {16.5} else {15.0},WHITE,true)
-            v.space()
-            v.row("copy",ui.Box {align:.Center,gap:8.0}) { mut v =>
-                txt(mut v,"type","HTTP / SOCKS5",12.0,SOFT,false)
-                v.space()
-                icon(mut v,"copy",rgb(LILAC))
-            }
-        }
-        dracula.activate(mut v, t(s.lang,"複製本機代理位址"), .Copy)
-        v.col("profile",small_card(mut v)) { mut v =>
-            caption(mut v,"sub",t(s.lang,"訂閱管理"))
-            txt(mut v,"source",if s.count == 0 {t(s.lang,"尚未加入")} else {dracula.format_text(t(s.lang,"{0} 個節點"), ["${s.count}"])},17.0,WHITE,true)
-            v.space()
-            txt(mut v,"action",if s.remote {t(s.lang,"更新目前訂閱  ↗")} else {t(s.lang,"加入訂閱  ↗")},13.0,LILAC,true)
-        }
-        dracula.activate(mut v, if s.remote {t(s.lang,"更新目前訂閱")} else {t(s.lang,"加入訂閱")}, if s.remote {.Run(2)} else {.Go(2)})
-        v.col("service",small_card(mut v)) { mut v =>
-            caption(mut v,"pulse",t(s.lang,"節點延遲"))
-            txt(mut v,"ms",if s.count>0 {s.latency.clone()} else {"—"},18.0,WHITE,true)
-            v.space()
-            txt(mut v,"test",if s.count>0 {t(s.lang,"測試 TCP  ↗")} else {t(s.lang,"先選擇節點  ↗")},13.0,LILAC,true)
-        }
-        dracula.activate(mut v, if s.count>0 {t(s.lang,"測試 TCP")} else {t(s.lang,"選擇節點")}, if s.count>0 {.Run(5)} else {.Go(1)})
+        local_card(mut v,s,col)
+        profile_card(mut v,s,col)
+        services_card(mut v,s,col)
         v.col("ram",small_card(mut v)) { mut v =>
             if std.os.target() is .Windows {
                 v.row("total",ui.Box {align:.Center,gap:4.0}) {mut v =>
@@ -246,60 +224,6 @@ fn quick(mut v: ui.View<Msg>, s:State, col:f32) {
             txt(mut v,"xray",dracula.format_text(t(s.lang,"核心   {0}"), ["${s.core_ram}"]),13.0,SOFT,true)
         }
         dracula.activate(mut v, t(s.lang,"記憶體與偏好設定"), .Go(3))
-    }
-}
-
-fn bottom(mut v:ui.View<Msg>, s:State, w:f32) {
-    v.row("bottom",ui.Box {gap:14.0,h:.Fill}) { mut v =>
-        v.col("events",ui.Box {w:.Fixed(w*0.55),h:.Fill,gap:12.0,pad:ui.Insets.all(18.0),style:panel(mut v)}) { mut v =>
-            v.row("top",ui.Box {align:.Center}) { mut v =>
-                caption(mut v,"clock",t(s.lang,"近期活動"))
-                v.space()
-                txt(mut v,"more",t(s.lang,"查看日誌  ↗"),12.5,LILAC,true)
-            }
-            divider(mut v,"line")
-            v.scroll("log",ui.Box {h:.Fill,gap:12.0}) { mut v =>
-                for j in 0u64..s.activity.len() {
-                    v.row_ix(j,ui.Box {gap:11.0,align:.Center}) { mut v =>
-                        dot(mut v,if j==0 {LILAC} else {0x514f68})
-                        let label = dracula.fit_font(mut v,s.activity[j],ui.Font.sized(13.0,ui.FACE_REGULAR),w*0.55-62.0)
-                        txt(mut v,"event",label,13.0,SOFT,false)
-                    }
-                }
-                if s.activity.is_empty() {txt(mut v,"clear",t(s.lang,"暫無活動"),13.0,MUTED,false)}
-                if s.count==0 {txt(mut v,"intro",t(s.lang,"加入第一個節點後，就可以啟動本機代理。"),13.0,MUTED,false)}
-            }
-        }
-        dracula.activate(mut v, t(s.lang,"應用程式日誌"), .Go(11))
-        v.col("nodes",ui.Box {h:.Fill,gap:10.0,pad:ui.Insets.all(18.0),style:panel(mut v)}) { mut v =>
-            v.row("title",ui.Box {align:.Center}) { mut v =>
-                caption(mut v,"nodes",if s.live || s.busy {dracula.tr(s.lang,"Node details","節點資料","节点信息")} else {t(s.lang,"快速選擇")})
-                v.space()
-                txt(mut v,"more",t(s.lang,"全部節點  ↗"),12.5,LILAC,true)
-            }
-            dracula.activate(mut v, t(s.lang,"全部節點"), .Go(1))
-            if s.count==0 {
-                v.space()
-                txt(mut v,"hint",t(s.lang,"還沒有可用的節點"),13.0,SOFT,false)
-                button(mut v,"paste","paste",t(s.lang,"從剪貼簿匯入"),false,.Paste)
-                v.space()
-            } else {
-                v.scroll("rows",ui.Box {h:.Fill,gap:6.0}) { mut v =>
-                    for item in s.items {
-                        let selected = item.id == s.selected
-                        v.row_ix(item.id,ui.Box {h:.Fixed(37.0),align:.Center,gap:9.0,pad:ui.Insets.xy(12.0,0.0),style:fill(mut v,if selected {0x312d4d} else {0x262733},10.0)}) { mut v =>
-                            dot(mut v,if selected {GREEN} else {MUTED})
-                            txt(mut v,"nm",item.name,13.0,WHITE,true)
-                            v.space()
-                            if s.live || s.busy {icon(mut v,"qr",rgb(LILAC))}
-                            else if selected { icon(mut v,"check",rgb(LILAC)) }
-                        }
-                        if s.live || s.busy {dracula.activate(mut v,item.name,.NodeInfo(item.id))}
-                        else {dracula.activate(mut v, item.name, .Select(item.id), .Radio(selected))}
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -322,7 +246,7 @@ fn overview(mut v:ui.View<Msg>, s:State, w:f32) {
     }
     if s.confirm==30 {tun_details(mut v,s)}
     if s.confirm!=30 || v.height()>=824.0 {quick(mut v,s,col)}
-    bottom(mut v,s,w)
+    if s.confirm==75 {lan_details(mut v,s,w)} else {dashboard_bottom(mut v,s,w)}
 }
 
 fn draw(s: State, mut v: ui.View<Msg>) {

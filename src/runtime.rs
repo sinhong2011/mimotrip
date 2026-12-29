@@ -8,10 +8,10 @@ use serde_json::Value;
 #[cfg(unix)]
 use std::process::Command;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     env,
     io::{Read, Write},
-    net::{Ipv4Addr, TcpListener},
+    net::{Ipv4Addr, SocketAddr, TcpListener},
     path::{Path, PathBuf},
     process::{Child, Stdio},
     sync::{Arc, Mutex, Weak},
@@ -103,31 +103,95 @@ pub fn find_core() -> Option<PathBuf> {
     None
 }
 
-type Counts = Mutex<HashMap<String, u64>>;
+const DNS_LIMIT: usize = 64;
+const RECENT_LIMIT: usize = 64;
 
-/// Opt in for one startup only. Xray sends access records to its private stdout pipe.
-pub fn observe(config: &mut Value) {
-    config["log"] = serde_json::json!({"access":"", "error":"none", "dnsLog":false});
+struct Accepted {
+    host: String,
+    port: Option<u16>,
+    transport: &'static str,
+    outbound: &'static str,
+    source: Option<SocketAddr>,
 }
 
-/// Parse just the destination of accepted requests on our local inbound. Ignore
-/// messages from other inbounds, userinfo, URL paths, query strings and headers.
-fn destination(line: &str) -> Option<String> {
-    use std::net::{IpAddr, SocketAddr};
-    let (_, record) = line.split_once(" from ")?;
+impl Accepted {
+    fn row(&self) -> (String, String, String, String) {
+        let endpoint = match self.port {
+            Some(port) if self.host.contains(':') => format!("[{}]:{port}", self.host),
+            Some(port) => format!("{}:{port}", self.host),
+            None => self.host.clone(),
+        };
+        (
+            endpoint,
+            self.transport.into(),
+            self.outbound.into(),
+            self.source.map(|ip| ip.to_string()).unwrap_or_default(),
+        )
+    }
+}
+
+#[derive(Default)]
+struct Observations {
+    hosts: HashMap<String, u64>,
+    dns: VecDeque<(String, String)>,
+    recent: VecDeque<Accepted>,
+}
+
+type Counts = Mutex<Observations>;
+
+/// Opt in for one startup only. Only lookups already performed by Xray's
+/// built-in resolver can appear here. Never change DNS or route settings.
+pub fn observe(config: &mut Value) {
+    config["log"] = serde_json::json!({"access":"", "error":"none", "dnsLog":true});
+}
+
+/// Parse accepted requests from our local inbound once. Never keep the
+/// original record, URL, userinfo, path, parameters or trailing fields.
+fn accepted(line: &str) -> Option<Accepted> {
+    use std::net::IpAddr;
+    let (prefix, record) = line.split_once(" from ")?;
+    if prefix.split_ascii_whitespace().count() > 2 {
+        return None;
+    }
     let mut fields = record.split_ascii_whitespace();
     fn strip(s: &str) -> Option<&str> {
         s.strip_prefix("tcp:").or_else(|| s.strip_prefix("udp:"))
     }
     let source = fields.next()?;
     let peer = strip(source).unwrap_or(source).parse::<SocketAddr>().ok()?;
-    if !peer.ip().is_loopback() || fields.next()? != "accepted" {
+    if !peer.ip().is_loopback() || peer.port() == 0 || fields.next()? != "accepted" {
         return None;
     }
     let target = fields.next()?;
     if fields.next()? != "[local" {
         return None;
     }
+    // Xray app/dispatcher/default.go marks selected, default and forced
+    // outbound routes differently. Unknown tags may contain private data.
+    let outbound = match (fields.next(), fields.next()) {
+        (Some("->" | ">>" | "==>"), Some(tag)) => match tag {
+            "proxy]" => "proxy",
+            "direct]" => "direct",
+            "block]" => "block",
+            "reject]" => "reject",
+            _ => "—",
+        },
+        _ => "—",
+    };
+    let transport = if target.starts_with("udp:") || source.starts_with("udp:") {
+        "UDP"
+    } else if target.starts_with("tcp:") {
+        "TCP"
+    } else {
+        "HTTP"
+    };
+    let request = |host, port| Accepted {
+        host,
+        port,
+        transport,
+        outbound,
+        source: (transport != "UDP").then_some(peer),
+    };
     let endpoint = if let Some(addr) = strip(target).or_else(|| target.strip_prefix("//")) {
         if !addr.contains(':') {
             return None;
@@ -141,17 +205,23 @@ fn destination(line: &str) -> Option<String> {
             .next()?
     };
     if let Ok(socket) = endpoint.parse::<SocketAddr>() {
-        return (socket.port() != 0).then(|| socket.ip().to_string());
+        return (socket.port() != 0).then(|| request(socket.ip().to_string(), Some(socket.port())));
     }
-    let host = match endpoint.rsplit_once(':') {
-        Some((host, port)) if port.parse::<u16>().is_ok_and(|p| p > 0) => host,
+    let (host, port) = match endpoint.rsplit_once(':') {
+        Some((host, port)) if port.bytes().all(|b| b.is_ascii_digit()) => {
+            (host, Some(port.parse::<u16>().ok().filter(|n| *n > 0)?))
+        }
         Some(_) => return None,
-        None => endpoint,
+        None => (endpoint, None),
     };
     let host = host.strip_suffix('.').unwrap_or(host);
     if let Ok(ip) = host.parse::<IpAddr>() {
-        return Some(ip.to_string());
+        return Some(request(ip.to_string(), port));
     }
+    Some(request(domain_name(host)?, port))
+}
+
+fn domain_name(host: &str) -> Option<String> {
     if host.len() > 253
         || !host.bytes().any(|b| b.is_ascii_alphabetic())
         || host.split('.').any(|s| {
@@ -165,6 +235,75 @@ fn destination(line: &str) -> Option<String> {
         return None;
     }
     Some(host.to_ascii_lowercase())
+}
+
+/// Xray 26.12.22 common/log/dns.go emits a server, status, name, IP list,
+/// optional Go duration and optional error. The original question type is
+/// absent. Only label observed answer families, never infer a requested type.
+fn dns_row(line: &str) -> Option<(String, String)> {
+    let mut fields = line.trim_end_matches('\r').splitn(4, ' ');
+    let date = fields.next()?;
+    let time = fields.next()?;
+    if date.len() != 10 || time.len() != 15 || fields.next()?.is_empty() {
+        return None;
+    }
+    let record = fields.next()?;
+    let (query, cache) = if let Some(q) = record.strip_prefix("got answer: ") {
+        (q, None)
+    } else if let Some(q) = record.strip_prefix("cache HIT: ") {
+        (q, Some("Cache"))
+    } else {
+        (record.strip_prefix("cache OPTIMISTE: ")?, Some("Stale"))
+    };
+    let (name, response) = query.split_once(" -> [")?;
+    let name = name.strip_suffix('.').unwrap_or(name);
+    if name.parse::<std::net::IpAddr>().is_ok() {
+        return None;
+    }
+    let host = domain_name(name)?;
+    let (answers, tail) = response.split_once(']')?;
+    let (duration, failed) = match tail.split_once(" <") {
+        Some((d, e)) if e.ends_with('>') => (d, true),
+        Some(_) => return None,
+        None => (tail, false),
+    };
+    // Do not retain any resolver, address, error string or free-form suffix.
+    let mut v4 = false;
+    let mut v6 = false;
+    if !answers.is_empty() {
+        for answer in answers.split(", ") {
+            match answer.parse::<std::net::IpAddr>().ok()? {
+                std::net::IpAddr::V4(_) => v4 = true,
+                std::net::IpAddr::V6(_) => v6 = true,
+            }
+        }
+    }
+    let kind = match (failed, v4, v6) {
+        (true, _, _) => "Error",
+        (_, true, true) => "A+AAAA",
+        (_, true, _) => "A",
+        (_, _, true) => "AAAA",
+        _ => "Empty",
+    };
+    let label = if let Some(status) = cache {
+        format!("{kind} · {status}")
+    } else if duration.is_empty() {
+        kind.to_owned()
+    } else {
+        let text = duration.strip_prefix(' ')?;
+        let (value, factor) = [("ns", 0.000001), ("µs", 0.001), ("ms", 1.0), ("s", 1000.0)]
+            .into_iter()
+            .find_map(|(unit, scale)| Some((text.strip_suffix(unit)?, scale)))?;
+        if !value.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+            return None;
+        }
+        let ms = value.parse::<f64>().ok()? * factor;
+        if !(0.0..=60_000.0).contains(&ms) {
+            return None;
+        }
+        format!("{kind} · {:.0} ms", ms.max(1.0))
+    };
+    Some((host, label))
 }
 
 fn count_destinations(mut input: impl Read, counts: Weak<Counts>) {
@@ -186,18 +325,31 @@ fn count_destinations(mut input: impl Read, counts: Weak<Counts>) {
             }
             if used < line.len()
                 && let Ok(text) = std::str::from_utf8(&line[..used])
-                && let Some(host) = destination(text)
             {
                 let Some(totals) = counts.upgrade() else {
                     return;
                 };
-                let Ok(mut totals) = totals.lock() else {
-                    return;
-                };
-                if let Some(n) = totals.get_mut(&host) {
-                    *n = n.saturating_add(1);
-                } else if totals.len() < 128 {
-                    totals.insert(host, 1);
+                if let Some(request) = accepted(text) {
+                    let Ok(mut totals) = totals.lock() else {
+                        return;
+                    };
+                    if let Some(n) = totals.hosts.get_mut(&request.host) {
+                        *n = n.saturating_add(1);
+                    } else if totals.hosts.len() < 128 {
+                        totals.hosts.insert(request.host.clone(), 1);
+                    }
+                    if totals.recent.len() == RECENT_LIMIT {
+                        totals.recent.pop_back();
+                    }
+                    totals.recent.push_front(request);
+                } else if let Some(row) = dns_row(text) {
+                    let Ok(mut totals) = totals.lock() else {
+                        return;
+                    };
+                    if totals.dns.len() == DNS_LIMIT {
+                        totals.dns.pop_back();
+                    }
+                    totals.dns.push_front(row);
                 }
             }
             line[..used].zeroize();
@@ -250,11 +402,32 @@ impl Core {
             return vec![];
         };
         let mut result: Vec<_> = match counts.lock() {
-            Ok(map) => map.iter().map(|(host, n)| (host.clone(), *n)).collect(),
+            Ok(map) => map
+                .hosts
+                .iter()
+                .map(|(host, n)| (host.clone(), *n))
+                .collect(),
             Err(_) => return vec![],
         };
         result.sort_unstable_by(|(a, n), (b, m)| m.cmp(n).then(a.cmp(b)));
         result
+    }
+
+    pub fn dns_rows(&self) -> Vec<(String, String)> {
+        self.counts
+            .as_ref()
+            .and_then(|counts| counts.lock().ok())
+            .map(|observations| observations.dns.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// Newest first. Acceptance does not imply an upstream connection succeeded.
+    pub fn recent_requests(&self) -> Vec<(String, String, String, String)> {
+        self.counts
+            .as_ref()
+            .and_then(|counts| counts.lock().ok())
+            .map(|observations| observations.recent.iter().map(Accepted::row).collect())
+            .unwrap_or_default()
     }
 }
 
@@ -360,7 +533,7 @@ pub fn start_engine(engine: Engine, exe: &Path, config: &Value, port: u16) -> Re
     let observe = engine == Engine::Xray
         && config["log"]["access"] == ""
         && config["log"]["error"] == "none"
-        && config["log"]["dnsLog"] == false;
+        && config["log"]["dnsLog"].is_boolean();
     let (mut command, mut workspace) = engine_runtime::prepare(engine, exe)?;
     crate::policy::stage(engine, config, exe, &mut command, &mut workspace)?;
     command
@@ -614,6 +787,7 @@ mod tests {
 
     #[test]
     fn retains_only_accepted_local_destinations_and_bounds_counts() {
+        let destination = |text: &str| accepted(text).map(|r| r.host);
         let prefix = "2026/01/01 01:02:03.000000 from tcp:127.0.0.1:34567 accepted ";
         let row = |target: &str| format!("{prefix}{target} [local >> proxy]\n");
         assert_eq!(destination(&row("tcp:[::1]:443")).as_deref(), Some("::1"));
@@ -650,10 +824,202 @@ mod tests {
         stream.push_str(&valid);
         let counts = Arc::new(Counts::default());
         count_destinations(stream.as_bytes(), Arc::downgrade(&counts));
-        let map = counts.lock().unwrap();
+        let observed = counts.lock().unwrap();
+        let map = &observed.hosts;
         assert_eq!(map.len(), 128);
         assert_eq!(map["example.org"], 2);
         assert!(!map.contains_key("dropped.test"));
+        assert_eq!(observed.recent.len(), RECENT_LIMIT);
+        assert_eq!(observed.recent.front().unwrap().host, "example.org");
+        assert_eq!(observed.recent[1].host, "n199.test");
+        assert_eq!(observed.recent.back().unwrap().host, "n137.test");
+    }
+
+    #[test]
+    fn recent_requests_never_keep_urls_or_private_tags() {
+        let prefix = "2026/01/01 01:02:03.000000 from tcp:127.0.0.1:4001 accepted ";
+        for (item, host, transport, tag, source) in [
+            (
+                "http://Example.test:8080/secret?q=hidden [local -> proxy] email: secret",
+                "example.test:8080",
+                "HTTP",
+                "proxy",
+                "127.0.0.1:4001",
+            ),
+            (
+                "//example.test:443 [local >> direct]",
+                "example.test:443",
+                "HTTP",
+                "direct",
+                "127.0.0.1:4001",
+            ),
+            (
+                "https://EXAMPLE.test/#private [local -> private-name]",
+                "example.test",
+                "HTTP",
+                "—",
+                "127.0.0.1:4001",
+            ),
+            (
+                "udp:dns.test.:53 [local ==> block]",
+                "dns.test:53",
+                "UDP",
+                "block",
+                "",
+            ),
+            (
+                "tcp:[::1]:443 [local -> reject]",
+                "[::1]:443",
+                "TCP",
+                "reject",
+                "127.0.0.1:4001",
+            ),
+            (
+                "tcp:example.test:22 [local -> proxy-extra]",
+                "example.test:22",
+                "TCP",
+                "—",
+                "127.0.0.1:4001",
+            ),
+        ] {
+            let row = accepted(&format!("{prefix}{item}")).unwrap().row();
+            assert_eq!(
+                row,
+                (host.into(), transport.into(), tag.into(), source.into())
+            );
+        }
+        for item in [
+            "http://a:b@host/path",
+            "tcp:host.test:+12",
+            "//host.test:0",
+            "udp:host.test:53?private",
+        ] {
+            assert!(accepted(&format!("{prefix}{item} [local -> proxy]")).is_none());
+        }
+    }
+
+    #[test]
+    fn dns_keeps_only_valid_names_and_bounded_answer_summaries() {
+        let prefix = "2026/01/01 01:02:03.000000 DOH:https://resolver.test/path?query=hidden ";
+        for (record, expected) in [
+            ("got answer: A.test. -> [192.0.2.1] 2.63ms", "A · 3 ms"),
+            ("got answer: A.test. -> [2001:db8::1] 120µs", "AAAA · 1 ms"),
+            (
+                "got answer: a.test -> [] 1.1s <failed: secret>",
+                "Error · 1100 ms",
+            ),
+            ("cache HIT: a.test. -> [192.0.2.1, ::1]", "A+AAAA · Cache"),
+            ("cache OPTIMISTE: a.test. -> [::1]", "AAAA · Stale"),
+            ("got answer: a.test. -> []", "Empty"),
+        ] {
+            assert_eq!(
+                dns_row(&format!("{prefix}{record}\r\r")),
+                Some(("a.test".into(), expected.into()))
+            );
+        }
+        for name in [
+            "user@a.test",
+            "a.test/path",
+            "a.test?key=h",
+            "a.test:443",
+            "a..test",
+            "127.0.0.1",
+            "2001:db8::1",
+            "//a.test",
+            "-a.test",
+            "a.test..",
+        ] {
+            assert!(dns_row(&format!("{prefix}got answer: {name} -> [::1]")).is_none());
+        }
+        for body in [
+            "[secret]",
+            "[::1] token",
+            "[::1] 5ms private",
+            "[] <not closed",
+        ] {
+            assert!(dns_row(&format!("{prefix}got answer: a.test -> {body}")).is_none());
+        }
+        let mut stream = String::new();
+        for i in 0..80 {
+            stream.push_str(&format!("{prefix}cache HIT: n{i}.test. -> [::1]\r\n"));
+        }
+        let counts = Arc::new(Counts::default());
+        count_destinations(stream.as_bytes(), Arc::downgrade(&counts));
+        let data = counts.lock().unwrap();
+        assert_eq!(data.dns.len(), DNS_LIMIT);
+        assert_eq!(data.dns.front().unwrap().0, "n79.test");
+        assert_eq!(data.dns.back().unwrap().0, "n16.test");
+        assert!(data.hosts.is_empty());
+    }
+
+    #[test]
+    #[ignore = "requires a trusted Xray and TCP/UDP loopback only"]
+    fn optional_dns_uses_private_xray_pipe() {
+        use std::net::{TcpStream, UdpSocket};
+        let path = PathBuf::from(env::var_os("MIMOTRIP_XRAY").unwrap());
+        let bind = (Ipv4Addr::LOCALHOST, 0);
+        let port = TcpListener::bind(bind)
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let dns = UdpSocket::bind(bind).unwrap();
+        let dns_port = dns.local_addr().unwrap().port();
+        dns.set_read_timeout(Some(Duration::from_secs(4))).unwrap();
+        // Only the test's loopback DNS port is reachable. The answer IP is
+        // documentation space and all connections to it are blackholed.
+        let mut cfg = serde_json::json!({
+            "inbounds":[{"tag":"local","protocol":"socks","listen":"127.0.0.1","port":port}],
+            "dns":{"servers":[{"address":"127.0.0.1","port":dns_port}],
+                "queryStrategy":"UseIPv4","disableFallback":true},
+            "routing":{"domainStrategy":"IPOnDemand","rules":[
+                {"type":"field","ip":["127.0.0.1/32"],"port":dns_port.to_string(),"outboundTag":"loopback"},
+                {"type":"field","ip":["192.0.2.1/32"],"outboundTag":"reject"}
+            ]},
+            "outbounds":[{"tag":"reject","protocol":"blackhole"},{"tag":"loopback","protocol":"freedom"}]
+        });
+        let before = cfg.clone();
+        observe(&mut cfg);
+        assert_eq!(cfg["dns"], before["dns"]);
+        assert_eq!(cfg["routing"], before["routing"]);
+        let core = start(&path, &cfg, port).unwrap();
+        for i in 0..2 {
+            let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+            client
+                .write_all(b"CONNECT demo.test:443 HTTP/1.1\r\nHost: demo.test:443\r\n\r\n")
+                .unwrap();
+            if i == 0 {
+                let mut packet = [0u8; 1024];
+                let (n, peer) = dns.recv_from(&mut packet).unwrap();
+                assert!(peer.ip().is_loopback());
+                let question = b"\x04demo\x04test\0\0\x01\0\x01";
+                assert!(packet[12..n].starts_with(question));
+                let mut response = packet[..2].to_vec();
+                response.extend([0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0]);
+                response.extend(question);
+                response.extend([0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 1]);
+                dns.send_to(&response, peer).unwrap();
+            }
+            let end = Instant::now() + Duration::from_secs(3);
+            while (core.dns_rows().len() <= i
+                || core.destinations().first().map(|v| v.1) != Some(i as u64 + 1))
+                && Instant::now() < end
+            {
+                thread::sleep(Duration::from_millis(20));
+            }
+            let rows = core.dns_rows();
+            assert_eq!(rows.len(), i + 1);
+            assert_eq!(rows[0].0, "demo.test");
+            let recent = core.recent_requests();
+            assert_eq!(recent.len(), i + 1);
+            assert_eq!(recent[0].2, "reject");
+            assert_eq!(recent[0].3, client.local_addr().unwrap().to_string());
+            assert!(rows[0].1.starts_with("A · "));
+            if i == 1 {
+                assert_eq!(rows[0].1, "A · Cache");
+            }
+        }
+        assert_eq!(core.destinations(), vec![("demo.test".into(), 2)]);
     }
 
     #[test]
@@ -673,11 +1039,15 @@ mod tests {
         });
         let disabled = start(&path, &cfg, port).unwrap();
         assert!(disabled.counts.is_none());
+        assert!(disabled.dns_rows().is_empty());
+        assert!(disabled.recent_requests().is_empty());
         drop(disabled);
         observe(&mut cfg);
         let core = start(&path, &cfg, port).unwrap();
+        let mut peers = Vec::new();
         for dst in ["local.test", "local.test"] {
             let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+            peers.push(stream.local_addr().unwrap().to_string());
             stream
                 .set_read_timeout(Some(Duration::from_secs(2)))
                 .unwrap();
@@ -689,6 +1059,7 @@ mod tests {
             stream.read_exact(&mut [0; 12]).unwrap();
         }
         let mut socks = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        peers.push(socks.local_addr().unwrap().to_string());
         socks
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();
@@ -707,6 +1078,16 @@ mod tests {
             thread::sleep(Duration::from_millis(30));
         }
         assert_eq!(core.destinations(), expected);
+        let recent = core.recent_requests();
+        assert_eq!(recent.len(), 3);
+        for (i, peer) in peers.into_iter().enumerate() {
+            let (endpoint, protocol) = if i == 2 {
+                ("127.0.0.1:443", "TCP")
+            } else {
+                ("local.test:443", "HTTP")
+            };
+            assert!(recent.contains(&(endpoint.into(), protocol.into(), "—".into(), peer)));
+        }
     }
 
     #[test]

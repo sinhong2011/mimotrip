@@ -1,0 +1,68 @@
+namespace mimotrip
+
+test "dashboard cards and tab panels fit a small window in every language" {
+    provide { Proxy, ui.WindowHost } {
+        let root=ui.key("app").child("main")
+        let sh=ui.FakeShell {}
+        let scene=ui.Scene.open<Msg>(384,1010.0,696.0)
+        for index in 0u64..3u64 {
+            let s=State {lang:ui_locale(index),live:true,count:1,remote:true,title:"Tokyo",mode:1,list_count:1,
+                source:"subscription.example.org",total_ram:"213.6 MB",core_name:"Rust Lite"}
+            s.home=HomePanel {ip:"192.168.100.101",percent:42,quota:"42 / 100 GiB",expiry:"29 days left",
+                states:[2,2,3],readings:["99 ms","300 ms","HTTP 403"],clients:100,client_state:2,captured:500,archives:1024}
+            s.lists.push(Item {id:102,name:"AI",spec:"Proxy · 32",host:""})
+            s.home.rows.push(Item {id:0,name:"service.example.org",host:"GET 200",spec:"48 KiB · 120 ms"})
+            for tab in 0u64..4u64 {
+                s.home.tab=tab
+                scene.invalidate()
+                let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+                let a=scene.rect_of(root.child("quick").child("local")) ?? ui.Rect.zero()
+                let b=scene.rect_of(root.child("quick").child("profile")) ?? ui.Rect.zero()
+                let c=scene.rect_of(root.child("quick").child("service")) ?? ui.Rect.zero()
+                let d=scene.rect_of(root.child("quick").child("ram")) ?? ui.Rect.zero()
+                assert a.h>0.0 && a.h==b.h && a.h==c.h && a.h==d.h
+                assert a.y==b.y && b.y==c.y && c.y==d.y && d.x+d.w<=1010.0
+                let feed=root.child("bottom").child("feed")
+                let area=scene.rect_of(feed) ?? ui.Rect.zero()
+                let more=scene.rect_of(feed.child("tabs").child("details")) ?? ui.Rect.zero()
+                assert more.w>0.0 && more.x+more.w<=area.x+area.w && area.y+area.h<696.0
+                let policy=scene.rect_of(root.child("bottom").child("policy")) ?? ui.Rect.zero()
+                assert policy.y==area.y && policy.h==area.h && policy.x+policy.w<1010.0
+            }
+            s.confirm=75
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let start=scene.rect_of(root.child("lan").child("confirm").child("start")) ?? ui.Rect.zero()
+            assert start.w>0.0 && start.x+start.w<=1010.0 && start.y+start.h<696.0
+        }
+    }
+}
+
+test "dashboard sheets and feed selection never start a core or LAN listener" {
+    provide { Proxy, ui.WindowHost } {
+        let s=State {}
+        let scene=ui.Scene.open<Msg>(384,1160.0,750.0)
+        let sh=ui.FakeShell {}
+        action(10,0,"")
+        refresh(mut s)
+        let root=ui.key("app").child("main")
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert dracula.testing.click(mut scene,mut s,root.child("quick").child("local").child("share"),draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        assert s.confirm==75 && !s.live && s.home.minutes==0
+        send(mut scene,mut s,.Home(10))
+        for i in 0u64..4u64 {
+            send(mut scene,mut s,.Home(i))
+            assert s.home.tab==i && s.home.password.is_empty() && !s.live && !s.home.testing
+        }
+        send(mut scene,mut s,.Home(5))
+        assert s.home.pane==1
+        send(mut scene,mut s,.Home(4))
+        assert s.home.pane==0
+        send(mut scene,mut s,.QuickOpen(0))
+        assert s.page==5 && s.quick.active
+        assert !s.home.visible && !s.live && Proxy.number(75002)==0
+        send(mut scene,mut s,.Go(0))
+        assert s.home.visible && !s.quick.active
+    }
+}

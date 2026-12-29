@@ -12,6 +12,7 @@ pub struct Entry {
     pub method: String,
     pub status: u16,
     pub ms: u64,
+    pub dns_ms: Option<u64>,
     pub bytes: u64,
 }
 
@@ -34,6 +35,12 @@ struct Transaction<'a> {
     request: Option<Request<'a>>,
     response: Option<Response>,
     time: Option<f64>,
+    timings: Option<Timings>,
+}
+
+#[derive(Deserialize)]
+struct Timings {
+    dns: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -155,6 +162,11 @@ fn summarize(row: Transaction<'_>) -> Option<Entry> {
         host,
         method: method.to_owned(),
         status: status as u16,
+        dns_ms: row
+            .timings
+            .and_then(|t| t.dns)
+            .filter(|ms| *ms >= 0.0 && ms.is_finite())
+            .map(|ms| ms.round() as u64),
         ms: row.time.unwrap_or_default().max(0.0).round() as u64,
         bytes,
     })

@@ -5,10 +5,13 @@ mod activity;
 mod app_update;
 mod components;
 mod config_share;
+mod dashboard;
+mod dashboard_feed;
 mod desktop_tun;
 mod har;
 mod import;
 mod inspect;
+mod lan_share;
 mod language;
 mod lease;
 pub mod lite;
@@ -20,8 +23,10 @@ mod memory;
 mod messages;
 mod node_editor;
 mod policy;
+mod profile_card;
 mod quick_rules;
 mod runtime;
+mod service_status;
 #[cfg(test)]
 mod session_tests;
 #[cfg(test)]
@@ -261,6 +266,7 @@ struct MemorySample {
 }
 
 struct Session {
+    dashboard: dashboard::Dashboard,
     update: update_task::Update,
     transfer: config_share::Transfer,
     language: language::Language,
@@ -302,6 +308,7 @@ struct Session {
 impl Session {
     fn new() -> Self {
         Self {
+            dashboard: Default::default(),
             update: Default::default(),
             transfer: Default::default(),
             language: language::Language::load(),
@@ -477,6 +484,7 @@ impl Session {
         Ok(())
     }
     fn poll(&mut self) {
+        self.dashboard.poll();
         self.update.poll();
         self.transfer.poll();
         self.debug.poll();
@@ -504,6 +512,7 @@ impl Session {
             self.system = None;
         }
         if self.core.as_mut().is_some_and(|(c, _)| !c.running()) {
+            self.dashboard.reset();
             self.core = None;
             self.destinations.clear();
             self.meter = None;
@@ -593,6 +602,7 @@ impl Session {
             self.destinations.clear();
             self.meter = None;
             self.traffic = Default::default();
+            self.dashboard.reset();
             let _ = handoff.send(self.core.take());
         }
         Ok(())
@@ -624,6 +634,9 @@ impl Session {
         Ok(())
     }
     fn act(&mut self, op: u64, idx: usize, input: &str) -> Result<(), String> {
+        if (75000..=75009).contains(&op) {
+            return self.dashboard_action(op, idx, input);
+        }
         if op == update_task::UPDATE {
             self.update.act(idx);
             return Ok(());
@@ -674,6 +687,7 @@ impl Session {
             self.pending = None;
             self.editor = None;
             self.system = None;
+            self.dashboard.reset();
             self.core = None;
             self.destinations.clear();
             self.meter = None;
@@ -797,6 +811,7 @@ impl Session {
             4 => {
                 if self.core.is_some() {
                     self.restore()?;
+                    self.dashboard.reset();
                     self.core = None;
                     self.destinations.clear();
                     self.meter = None;
@@ -1084,6 +1099,7 @@ impl Session {
             return self.transfer.number(key);
         }
         match key {
+            75000..=75049 => self.dashboard_number(key),
             update_task::UPDATE => self.update.phase(),
             update_task::PERCENT => self.update.percent(),
             language::LANGUAGE => self.language as u64,
@@ -1335,13 +1351,8 @@ impl Session {
             4 => self
                 .latency
                 .map_or_else(|| "待測試".into(), |s| format!("{s} ms")),
-            5 => self
-                .profile
-                .url
-                .as_deref()
-                .and_then(|s| url::Url::parse(s).ok())
-                .and_then(|u| u.host_str().map(str::to_owned))
-                .unwrap_or_default(),
+            5 => self.card_source(),
+            75000..=75049 => self.dashboard_text(key, idx),
             6 => self
                 .profile
                 .rules

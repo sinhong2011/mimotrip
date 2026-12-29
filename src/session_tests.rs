@@ -1,6 +1,6 @@
 use super::*;
 
-fn editable_session() -> Session {
+pub(super) fn editable_session() -> Session {
     let mut s = Session::new();
     s.profile.nodes = mimo_engine::import(
         "trojan://old-key@edge.test:443?sni=tls.test#first\nvless://test-id@two.test:777#second",

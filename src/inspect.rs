@@ -346,6 +346,7 @@ impl Inspector {
             return String::new();
         };
         match key {
+            50 => super::abbreviate(row["host"].as_str().unwrap_or(""), 48),
             43 => row["method"].as_str().unwrap_or("").to_owned(),
             44 => super::abbreviate(row["path"].as_str().unwrap_or(""), 30),
             45 => super::size(row["bytes"].as_u64().unwrap_or(0)),

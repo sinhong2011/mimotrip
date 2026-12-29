@@ -251,7 +251,7 @@ fn t(lang: dracula.Locale, key: str) -> str {
         "流量統計" => dracula.tr(lang, "Traffic stats", key, "流量统计")
         "僅在使用 Xray-core 時啟用。本機其他程式可存取統計及 pprof 診斷埠。" => dracula.tr(lang, "Xray-core only. Other local apps can access its stats and pprof port.", key, "仅在使用 Xray-core 时启用。本地其他程序可访问统计和 pprof 诊断端口。")
         "目的地主機" => dracula.tr(lang, "Destinations", key, "目的地主机")
-        "只在這次連線期間保存最多 128 個主機名稱或 IP 和次數。" => dracula.tr(lang, "Keep up to 128 hosts or IPs and their connection counts for this session.", key, "仅在本次连接期间记录最多 128 个主机名或 IP 及对应的连接次数。")
+        "Xray 暫存 128 個目的地、64 筆請求及 64 筆 DNS 回應。" => dracula.tr(lang, "Xray retains up to 128 hosts, 64 requests and 64 DNS answers per session.", key, "Xray 暂存 128 个目标、64 条请求及 64 条 DNS 响应。")
         "請在代理停止時調整統計選項。停止後清除統計資料。" => dracula.tr(lang, "Stop the proxy to change stats settings. Stopping clears all stats.", key, "请在代理停止时调整统计选项。停止后清除统计数据。")
         "記憶體合計" => dracula.tr(lang, "Total memory", key, "内存合计")
         "工作管理員  ·  私人工作集" => dracula.tr(lang, "Task Manager  ·  Private working set", key, "任务管理器  ·  专用工作集")
