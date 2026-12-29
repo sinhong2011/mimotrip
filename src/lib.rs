@@ -2,6 +2,7 @@
 //! The UI requests a single credential URI only on explicit plain sharing.
 use mimo_engine::{Engine, Selection, routing, subscription};
 mod activity;
+mod app_update;
 mod components;
 mod config_share;
 mod desktop_tun;
@@ -38,6 +39,7 @@ mod tray;
 mod tray_windows;
 #[cfg(any(windows, target_os = "macos"))]
 mod ui_pipe;
+mod update_task;
 mod vault;
 #[cfg(windows)]
 mod window_corners;
@@ -259,6 +261,7 @@ struct MemorySample {
 }
 
 struct Session {
+    update: update_task::Update,
     transfer: config_share::Transfer,
     language: language::Language,
     memory_sample: std::cell::Cell<Option<MemorySample>>,
@@ -299,6 +302,7 @@ struct Session {
 impl Session {
     fn new() -> Self {
         Self {
+            update: Default::default(),
             transfer: Default::default(),
             language: language::Language::load(),
             memory_sample: std::cell::Cell::new(None),
@@ -473,6 +477,7 @@ impl Session {
         Ok(())
     }
     fn poll(&mut self) {
+        self.update.poll();
         self.transfer.poll();
         self.debug.poll();
         if let Some(rx) = &self.pending {
@@ -619,6 +624,10 @@ impl Session {
         Ok(())
     }
     fn act(&mut self, op: u64, idx: usize, input: &str) -> Result<(), String> {
+        if op == update_task::UPDATE {
+            self.update.act(idx);
+            return Ok(());
+        }
         if (70000..=70011).contains(&op) {
             let result = self.transfer_action(op, idx, input);
             // The transfer sheet owns its errors. Never add a password or
@@ -1075,6 +1084,8 @@ impl Session {
             return self.transfer.number(key);
         }
         match key {
+            update_task::UPDATE => self.update.phase(),
+            update_task::PERCENT => self.update.percent(),
             language::LANGUAGE => self.language as u64,
             80 => self.profile.lists.len() as u64,
             81 => quick_rules::fallback(&self.profile.rules) as u64,
@@ -1241,6 +1252,9 @@ impl Session {
     }
 
     fn raw_display(&self, key: u64, idx: usize) -> String {
+        if key == update_task::UPDATE {
+            return self.update.label(idx, self.language);
+        }
         if (70000..=70012).contains(&key) {
             return self.transfer.display(key, idx, self.language);
         }

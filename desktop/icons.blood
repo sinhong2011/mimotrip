@@ -176,6 +176,13 @@ priv fn i_draw(mut c: ui.canvas.Ctx, name: str, st: ui.canvas.StrokeStyle) {
         i_line(mut c, st, 11.03, 4.03, 8.76, 6.3)
         i_line(mut c, st, 15.97, 8.97, 13.7, 11.24)
         i_line(mut c, st, 7.45, 12.55, 12.55, 7.45)
+    } else if name == "download" {
+        i_line(mut c, st, 10.0, 2.5, 10.0, 12.4)
+        i_line(mut c, st, 5.8, 8.2, 10.0, 12.4)
+        i_line(mut c, st, 14.2, 8.2, 10.0, 12.4)
+        i_line(mut c, st, 2.7, 13.3, 2.7, 16.8)
+        i_line(mut c, st, 2.7, 16.8, 17.3, 16.8)
+        i_line(mut c, st, 17.3, 16.8, 17.3, 13.3)
     } else if name == "refresh" {
         i_arc(mut c, st, 10.0, 10.0, 7.0, 0.25, 5.87)
         i_line(mut c, st, 16.4, 3.1, 16.4, 7.2)

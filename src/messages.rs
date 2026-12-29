@@ -258,6 +258,15 @@ fn fixed(text: &str) -> Option<(&'static str, &'static str)> {
         "本機代理位址有誤" => ("本地代理地址有误", "Invalid local proxy address"),
         "HTTPS 測試失敗，請檢查節點、分流規則與網路" => ("HTTPS 测试失败，请检查节点、分流规则与网络", "HTTPS test failed. Check the node, routing rules and network."),
         "連線測試未收到預期的 HTTP 204" => ("连接测试未收到预期的 HTTP 204", "Connection test did not return HTTP 204"),
+        // Application updates
+        "無法連線至 GitHub，請稍後重試。" => ("无法连接至 GitHub，请稍后重试。", "Cannot reach GitHub. Try again later."),
+        "GitHub 暫時限制請求，請稍後再試。" => ("GitHub 暂时限制请求，请稍后再试。", "GitHub rate limit reached. Try again later."),
+        "無法核對正式版資料，請稍後重試。" => ("无法核对正式版资料，请稍后重试。", "Cannot verify this release. Try again later."),
+        "此平台暫無安裝程式。" => ("此平台暂无安装程序。", "No installer is available for this platform."),
+        "安裝檔的大小或 SHA-256 不符，請重新下載。" => ("安装包的大小或 SHA-256 不符，请重新下载。", "Size or SHA-256 mismatch. Download again."),
+        "無法儲存安裝檔，請檢查磁碟空間與權限。" => ("无法保存安装包，请检查磁盘空间与权限。", "Cannot save installer. Check disk space and permissions."),
+        "無法顯示安裝檔，請重新下載。" => ("无法显示安装包，请重新下载。", "Cannot show the installer. Download again."),
+        "更新工作已中斷，請重試。" => ("更新任务已中断，请重试。", "Update interrupted. Try again."),
         // components
         "HTTPS 檢視工具" => ("HTTPS 查看工具", "HTTPS inspector"),
         "無法寫入元件目錄，請檢查磁碟空間與權限。" => ("无法写入组件目录，请检查磁盘空间与权限。", "Cannot write to the components folder. Check disk space and permissions."),

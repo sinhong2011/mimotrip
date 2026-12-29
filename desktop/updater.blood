@@ -1,0 +1,64 @@
+namespace mimotrip
+
+// The supervisor owns one job, independently of the proxy's start/stop state.
+const APP_UPDATE: u64 = 74000
+struct UpdatePanel {
+    phase: u64 = 0
+    percent: u64 = 0
+    installed: str = ""
+    info: str = ""
+}
+
+fn refresh_update(mut u: UpdatePanel) needs { Proxy } {
+    if u.installed.is_empty() { u.installed = read(APP_UPDATE,0) }
+    u.phase = Proxy.number(APP_UPDATE)
+    u.percent = if u.phase==4 {Proxy.number(APP_UPDATE+1)} else {0u64}
+    u.info = if u.phase>=3 {read(APP_UPDATE,1)} else {""}
+}
+
+fn update_pending(u:UpdatePanel) -> bool {
+    u.phase==1 || u.phase==4
+}
+
+fn update_panel(mut v:ui.View<Msg>, s:State) {
+    let u = s.updater
+    let found = u.phase==3
+    let ready = u.phase==5
+    let error = u.phase==6
+    let ok = ready || u.phase==2
+    let desc = match u.phase {
+        1 => dracula.tr(s.lang,"Checking GitHub Releases…","正在檢查 GitHub 正式版…","正在检查 GitHub 正式版…")
+        2 => dracula.tr(s.lang,"You're up to date","已是最新版本","已是最新版本")
+        3 => dracula.format_text(dracula.tr(s.lang,"Available   {0}","有新版本   {0}","有新版本   {0}"), [u.info.clone()])
+        4 => dracula.format_text(dracula.tr(s.lang,"Downloading and verifying   {0}","正在下載及核對   {0}","正在下载并核对   {0}"), [u.info.clone()])
+        5 => dracula.tr(s.lang,"SHA-256 verified. Open the installer to finish.","已核對 SHA-256，開啟安裝檔即可更新。","已核对 SHA-256，打开安装包即可更新。")
+        6 => u.info.clone()
+        _ => dracula.tr(s.lang,"Check GitHub for a new desktop release","從 GitHub 檢查桌面版更新","从 GitHub 检查桌面版更新")
+    }
+    v.row("update",ui.Box {align:.Center,gap:12.0,pad:ui.Insets.xy(20.0,15.0),style:panel(mut v)}) {mut v =>
+        mark(mut v,if ok {"check"} else {"download"},if ok {0x1b3936} else {0x302c4c},if ok {GREEN} else {LILAC})
+        v.col("details",ui.Box {gap:5.0}) {mut v =>
+            v.row("name",ui.Box {align:.Center,gap:10.0}) {mut v =>
+                txt(mut v,"title","MimoTrip",16.0,WHITE,true)
+                txt(mut v,"installed","v${u.installed}",13.0,SOFT,true)
+            }
+            txt(mut v,"description",desc,13.0,if error {0xff9e9d} else if ok {GREEN} else if found {LILAC} else {SOFT},false)
+            v.describe_live_polite()
+        }
+        v.space()
+        if u.phase==4 {
+            dracula.progress(mut v,"track","amount",ui.Size {w:116.0,h:6.0},rgb(0x424261),rgb(LILAC),u.percent.to_f32()/100.0)
+            txt(mut v,"value","${u.percent}%",13.0,LILAC,true)
+        } else if u.phase==1 {
+            txt(mut v,"checking","GitHub",13.0,SOFT,true)
+        } else if found {
+            button(mut v,"download","download",dracula.tr(s.lang,"Download","下載更新","下载更新"),true,.AppUpdate(1))
+        } else if ready {
+            button(mut v,"show","",dracula.tr(s.lang,"Show installer","顯示安裝檔","显示安装包"),true,.AppUpdate(2))
+        } else {
+            let title = if error {dracula.tr(s.lang,"Retry","重試","重试")}
+                else {dracula.tr(s.lang,"Check for updates","檢查更新","检查更新")}
+            button(mut v,"check","refresh",title,false,.AppUpdate(0))
+        }
+    }
+}

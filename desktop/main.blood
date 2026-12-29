@@ -7,6 +7,7 @@ extern service Proxy {
 }
 
 enum Msg {
+    AppUpdate(u64)
     Language(u64)
     QuickOpen(u64), QuickField(u64,str), QuickChoice(u64,u64), QuickAdd(bool), QuickCommit, QuickClose
     RuleQR(u64), RuleQRClose, RuleScan, RuleReview(str), RuleLinkCopy
@@ -52,6 +53,7 @@ struct NodeEditor {
 }
 struct Record { host: str, verb: str, size: str, status: u64, ms: u64 }
 struct State {
+    updater: UpdatePanel = UpdatePanel {}
     lang: dracula.Locale = .ZhHant
     quick: QuickEditor = QuickEditor {}
     share: RuleCode = RuleCode {}
@@ -249,6 +251,7 @@ fn refresh(mut s: State) needs { Proxy } {
     s.engines.clear()
     s.engines.push(1u64)
     for n in 30u64..34u64 { s.engines.push(Proxy.number(n)) }
+    if s.page == 3 { refresh_update(mut s.updater) }
     if s.page == 3 && s.confirm == 70 {
         s.packages.clear()
         s.downloaded.clear()
@@ -612,6 +615,11 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             }
         }
         .QuickClose => {s.quick = QuickEditor {}; action(96,5,"")}
+        .AppUpdate(i) => {
+            if s.page==3 && !s.preview && !update_pending(s.updater) {
+                action(APP_UPDATE,i,"")
+            }
+        }
         .RuleOp(op,i) => {
             action(op,i,"")
             if op == 28 && i > 0 && i == s.offset && Proxy.number(5) == 0 { s.offset -= 4 }
@@ -748,6 +756,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
     }
     let now = Proxy.number(91)
     if s.transfer.busy {s.next_tick = now+80}
+    else if s.page==3 && update_pending(s.updater) && !s.busy {s.next_tick=now+240}
     else if s.busy && (!pending || s.next_tick == 0) { s.next_tick = now+80 }
     else if s.debug_on && s.next_tick == 0 { s.next_tick = now+350 }
     else if s.live && s.next_tick == 0 { s.next_tick = now+980 }

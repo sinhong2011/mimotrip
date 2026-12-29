@@ -1,0 +1,37 @@
+namespace mimotrip
+
+test "desktop updates remain usable during a connection in every language" {
+    provide { Proxy, ui.WindowHost } {
+        let key = ui.key("app").child("main").child("body-3").child("update")
+        let scene = ui.Scene.open<Msg>(256,1010.0,696.0)
+        let sh = ui.FakeShell {}
+        for index in 0u64..3u64 {
+            let s = State {page:3,lang:ui_locale(index),live:true,field:"10818"}
+            refresh_update(mut s.updater)
+            assert !s.updater.installed.is_empty()
+            for phase in 0u64..7u64 {
+                s.updater.phase = phase
+                s.updater.percent = 53
+                s.updater.info = if phase==6 {"Cannot save installer. Check disk space and permissions."}
+                    else {"v0.10.0  ·  15.1 MiB"}
+                scene.invalidate()
+                let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+                let slot = if phase==1 {"checking"} else if phase==3 {"download"}
+                    else if phase==4 {"value"} else if phase==5 {"show"} else {"check"}
+                let rect = scene.rect_of(key.child(slot)) ?? ui.Rect.zero()
+                assert rect.w>0.0 && rect.x+rect.w<=1010.0 && rect.y+rect.h<696.0
+                if !update_pending(s.updater) {
+                    // Capture the intent without calling GitHub during the UI test.
+                    s.offset = 50
+                    assert dracula.testing.click(mut scene,mut s,key.child(slot),draw,
+                        |mut state,move msg,move cmds| {
+                            if move msg is .AppUpdate(i) {state.offset=i}
+                            move cmds
+                        })
+                    assert s.offset==(if phase==3 {1u64} else if phase==5 {2u64} else {0u64})
+                    assert s.live && s.field=="10818"
+                }
+            }
+        }
+    }
+}
