@@ -182,12 +182,11 @@ struct ImportDraft {
     let added: Int
     private let expectedNodes: [ProxyNode]
     private let originalSource: String?
-    private let manual: Bool
+    enum Action: Equatable { case addOnly, selectSingle, replace }
 
     init(prior: Library, incoming: [ProxyNode], source: String?, details: SubscriptionInfo?,
          manual: Bool = false) throws {
         guard !manual || (source == nil && incoming.count == 1 && details == nil) else { throw InputError.invalid }
-        self.manual = manual
         var candidate = prior
         try candidate.replace(incoming, source: source, details: details, append: false)
         nodes = candidate.nodes
@@ -202,17 +201,51 @@ struct ImportDraft {
         if manual && prior.nodes.count >= 512 { throw InputError.tooMany }
     }
 
+    // A subscription with one entry is still a feed. Only standalone endpoints
+    // get the quick selection action and may be pinned beside a subscription.
+    var single: ProxyNode? { url == nil && nodes.count == 1 ? nodes.first : nil }
+    var existing: ProxyNode? {
+        guard let single, added == 0 else { return nil }
+        return expectedNodes.first { $0.id == single.id }
+    }
     var canAppend: Bool {
-        (!expectedNodes.isEmpty || originalSource != nil) && (originalSource == nil || manual) && url == nil &&
+        (!expectedNodes.isEmpty || originalSource != nil) && (originalSource == nil || single != nil) && url == nil &&
         added > 0 && expectedNodes.count + added <= 512
+    }
+
+    // Resolve the user's choice atomically against the reviewed snapshot. Even
+    // if a tunnel starts while the preview is open, it never changes endpoint.
+    func applying(_ action: Action, to prior: Library, active: Bool) throws -> Library {
+        guard prior.nodes == expectedNodes, prior.url == originalSource,
+              !active || action == .addOnly else { throw InputError.invalid }
+        var next = prior
+        switch action {
+        case .addOnly:
+            try apply(to: &next, append: true)
+        case .replace:
+            guard existing == nil else { throw InputError.duplicate }
+            try apply(to: &next, append: false)
+        case .selectSingle:
+            guard let single else { throw InputError.invalid }
+            if existing == nil {
+                guard prior.nodes.count < 512 else { throw InputError.tooMany }
+                try apply(to: &next, append: !prior.nodes.isEmpty || originalSource != nil)
+            }
+            guard next.nodes.contains(where: { $0.id == single.id && $0.link == single.link }) else {
+                throw InputError.invalid
+            }
+            next.selected = single.id
+            next.remember(single.id)
+        }
+        guard !active || next.preservesConnection(of: prior) else { throw InputError.invalid }
+        return next
     }
 
     func apply(to library: inout Library, append: Bool) throws {
         guard library.nodes == expectedNodes, library.url == originalSource,
               !append || canAppend else { throw InputError.invalid }
-        // A single manually entered endpoint may live next to a subscription.
-        // Reuse the same local override set that survives a provider refresh.
-        if append, originalSource != nil, manual, let node = nodes.first {
+        // Local pins survive provider refreshes without losing other feeds or their ownership.
+        if append, originalSource != nil, let node = single {
             library.nodes.append(node)
             library.localEdits = (library.localEdits ?? []).union([node.id])
             if expectedNodes.isEmpty { library.selected = node.id }

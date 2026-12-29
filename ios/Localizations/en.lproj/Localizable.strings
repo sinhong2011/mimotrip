@@ -835,3 +835,13 @@
 "點按節點查看或分享。切換節點或修改目前節點前，請先中斷連線。" = "Tap a node to view or share it. Disconnect to switch nodes or edit the active one.";
 "連線期間可加入節點和訂閱。分流及連線設定僅供預覽。" = "You can add nodes and subscriptions while connected. Rules and connection settings are available to preview.";
 "連線期間可檢視、測試及分享規則。" = "You can view, test and share rules while connected.";
+"目前為直連模式，選用節點後仍會直連。要使用代理，請在總覽切換至全域或規則。" = "Direct mode is on. Picking a node won’t route traffic through it. Switch to Global or Rules in Overview to use a proxy.";
+"目前為規則模式，只有符合代理規則的流量會使用此節點。" = "Rules mode is on. Only traffic routed to the proxy will use this node.";
+"目前為全域模式。選用節點後，按「啟動 VPN」才會連線。" = "Global mode is on. After selecting a node, tap Start VPN to connect.";
+"加入並選用" = "Add & Select";
+"選用現有節點" = "Select Existing Node";
+"已選用「%@」。" = "“%@” is already selected.";
+"清單已有「%@」，選用時會保留原有名稱。" = "Already in your list as “%@”. Selecting it keeps its current name.";
+"加入的節點會保留在訂閱旁，不會取代訂閱。" = "Your subscription stays intact. This node will be added locally.";
+"目前連線不會改變。請先中斷連線再選用其他節點。" = "Your connection stays active. Disconnect before selecting a different node.";
+"只加入" = "Add Only";

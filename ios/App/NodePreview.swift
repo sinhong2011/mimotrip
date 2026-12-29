@@ -99,7 +99,7 @@ struct NodeDetails: View {
             Button("新增到清單") {
                 guard let compatible, !app.busy, app.library.nodes.contains(node),
                       let draft = try? ImportDraft(prior: app.library, incoming: [compatible], source: nil, details: nil),
-                      draft.canAppend, app.commitImport(draft, append: true) else {
+                      draft.canAppend, app.commitImport(draft, action: .addOnly) else {
                     error = MLS("清單已變更，無法新增副本。")
                     return
                 }

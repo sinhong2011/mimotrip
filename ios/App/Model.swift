@@ -182,6 +182,11 @@ final class Client: ObservableObject {
         guard !ready else { updateStatus(); return }
         ready = true
         #if targetEnvironment(simulator) || MIMO_PREVIEW
+        if ProcessInfo.processInfo.arguments.contains("--ui-qr-selection") {
+            let nodes = try? ProfileParser.parse("vless://00000000-0000-4000-a000-000000000001@tokyo.example.test:443?security=tls&encryption=none#Tokyo")
+            if let nodes { try? library.replace(nodes, source: nil, details: nil, append: false) }
+            return
+        }
         if ProcessInfo.processInfo.arguments.contains("--ui-connected-share") {
             // This preview never reads the user's vault, activates VPN, or contacts a server.
             let fixtures = ["Tokyo", "Osaka"].enumerated().map { i, name in
@@ -294,22 +299,23 @@ final class Client: ObservableObject {
         catch { if !Task.isCancelled { message = MLS("無法預覽。請確認來源及節點格式，目前的清單未變更。") } }
         return nil
     }
-    func commitImport(_ draft: ImportDraft, append: Bool) -> Bool {
-        guard !busy, !active || append else { return false }
+    func commitImport(_ draft: ImportDraft, action: ImportDraft.Action) -> Bool {
+        guard !busy else { return false }
+        guard !active || action == .addOnly else {
+            message = MLS("中斷連線後才可取代目前設定。")
+            return false
+        }
         do {
-            var next = library
-            try draft.apply(to: &next, append: append)
-            guard !active || next.preservesConnection(of: library) else {
-                message = MLS("中斷連線後才可取代目前設定。")
-                return false
-            }
-            library = next
+            library = try draft.applying(action, to: library, active: active)
             dirty = true
             probe?.cancel()
             probe = nil
             probing = false
             latency = nil
             return true
+        } catch InputError.tooMany {
+            message = MLS("清單已滿，請先移除不再使用的節點。")
+            return false
         } catch {
             message = MLS("清單已變更。請重新預覽後再匯入。")
             return false

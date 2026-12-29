@@ -61,7 +61,11 @@ struct ImportView: View {
                 }
                 if let draft {
                     ImportPreview(draft: draft)
-                    reviewActions(draft)
+                    if draft.single != nil {
+                        singleNodeActions(draft)
+                    } else {
+                        reviewActions(draft)
+                    }
                 } else {
                     entry
                     if batch == nil { manualEntry }
@@ -137,9 +141,9 @@ struct ImportView: View {
         .confirmationDialog(canAppend ? MLS("如何加入這些節點？") : MLS("以匯入內容取代目前的節點列表？"),
                             isPresented: $confirm, titleVisibility: .visible) {
             if canAppend {
-                Button("加入現有列表") { load(append: true) }
+                Button("加入現有列表") { load(.addOnly) }
             }
-            Button("確認取代", role: .destructive) { load() }
+            Button("確認取代", role: .destructive) { load(.replace) }
             Button("取消", role: .cancel) {}
         } message: {
             if canAppend {
@@ -321,6 +325,69 @@ struct ImportView: View {
         }
     }
 
+    private var modeHint: String {
+        switch app.library.mode {
+        case .direct: return MLS("目前為直連模式，選用節點後仍會直連。要使用代理，請在總覽切換至全域或規則。")
+        case .rule: return MLS("目前為規則模式，只有符合代理規則的流量會使用此節點。")
+        case .proxy: return MLS("目前為全域模式。選用節點後，按「啟動 VPN」才會連線。")
+        }
+    }
+
+    private func singleNodeActions(_ draft: ImportDraft) -> some View {
+        let existing = draft.existing
+        let current = app.library.current
+        let selected = existing != nil && existing?.id == current?.id
+        let full = existing == nil && app.library.nodes.count >= 512
+        let canAddOnly = draft.canAppend && current != nil
+        let selectLabel = existing == nil ? MLS("加入並選用") : MLS("選用現有節點")
+        return VStack(alignment: .leading, spacing: 12) {
+            if let existing {
+                Label(selected ? MLS("已選用「%@」。", existing.name) :
+                        MLS("清單已有「%@」，選用時會保留原有名稱。", existing.name),
+                      systemImage: "checkmark.circle").privacySensitive()
+            } else if app.library.url != nil {
+                Label("加入的節點會保留在訂閱旁，不會取代訂閱。", systemImage: "pin")
+            }
+            if full {
+                Label("清單已滿，請先移除不再使用的節點。", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(Color.orange)
+            } else if app.active && !selected {
+                Label("目前連線不會改變。請先中斷連線再選用其他節點。", systemImage: "lock")
+            } else {
+                Label(modeHint, systemImage: app.library.mode.icon)
+                    .foregroundStyle(app.library.mode == .direct ? Color.orange : Color.mist)
+                    .accessibilityIdentifier("import.modeHint")
+            }
+            if selected || !full && (!app.active || canAddOnly) {
+                Button {
+                    if selected { imported(); close() }
+                    else { load(app.active ? .addOnly : .selectSingle) }
+                } label: {
+                    Label(selected ? MLS("完成") : app.active ? MLS("只加入") : selectLabel,
+                          systemImage: selected ? "checkmark" : app.active ? "plus" : "checkmark.circle.fill")
+                        .font(.headline).frame(maxWidth: .infinity, minHeight: 50)
+                        .background(Color.lavender, in: Capsule()).foregroundStyle(Color.night)
+                }.buttonStyle(.plain).accessibilityIdentifier("import.commit")
+            }
+            HStack {
+                cancelPreview
+                if manualDraft != nil {
+                    Spacer()
+                    Button("修改欄位") { manual = true }.frame(minHeight: 44)
+                }
+                if canAddOnly && !app.active {
+                    Spacer()
+                    Button("只加入") { load(.addOnly) }.frame(minHeight: 44)
+                        .accessibilityIdentifier("import.addOnly")
+                }
+            }.font(.subheadline.weight(.medium)).frame(maxWidth: .infinity)
+        }.font(.footnote).foregroundStyle(Color.mist).disabled(locked)
+    }
+
+    private var cancelPreview: some View {
+        Button("取消預覽") { draft = nil; manualDraft = nil; link = ""; source = nil }.frame(minHeight: 44)
+    }
+
     private func reviewActions(_ draft: ImportDraft) -> some View {
         VStack(spacing: 10) {
             if app.active && !canAppend {
@@ -333,8 +400,8 @@ struct ImportView: View {
                     .font(.footnote).foregroundStyle(Color.mist)
             }
             Button {
-                if !hasSource { load() }
-                else if canAppend { load(append: true) }
+                if !hasSource { load(.replace) }
+                else if canAppend { load(.addOnly) }
                 else { confirm = true }
             } label: {
                 Label(!hasSource ? MLS("確認匯入") : canAppend ? MLS("加入 %d 個新節點", draft.added) : MLS("取代目前清單…"),
@@ -344,11 +411,7 @@ struct ImportView: View {
             }.buttonStyle(.plain).accessibilityIdentifier("import.commit")
                 .disabled(app.active && !canAppend).opacity(app.active && !canAppend ? 0.45 : 1)
             HStack {
-                Button("取消預覽") { self.draft = nil; manualDraft = nil; link = ""; source = nil }.frame(minHeight: 44)
-                if manualDraft != nil {
-                    Spacer()
-                    Button("修改欄位") { manual = true }.frame(minHeight: 44)
-                }
+                cancelPreview
                 if canAppend && !app.active {
                     Spacer()
                     Button("改為取代…", role: .destructive) { confirm = true }.frame(minHeight: 44)
@@ -357,9 +420,9 @@ struct ImportView: View {
         }.disabled(locked)
     }
 
-    private func load(append: Bool = false) {
-        guard !locked, let draft, !append || canAppend else { return }
-        if app.commitImport(draft, append: append) {
+    private func load(_ action: ImportDraft.Action) {
+        guard !locked, let draft else { return }
+        if app.commitImport(draft, action: action) {
             manualDraft = nil
             link = ""
             source = nil

@@ -62,6 +62,41 @@ final class MimoTripUITests: XCTestCase {
     }
 
     @MainActor
+    func testSingleNodeImportSelection() throws {
+        #if targetEnvironment(simulator) || MIMO_PREVIEW
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "--ui-scan-qr", "--ui-qr-selection"]
+        app.launch()
+        func tap(_ id: String) {
+            let button = app.buttons[id].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 10), id)
+            if !button.isHittable { app.swipeUp() }
+            button.tap()
+        }
+        func scan(_ primary: String) {
+            tap("import.quickScan")
+            let commit = app.buttons["import.commit"].firstMatch
+            XCTAssertTrue(commit.waitForExistence(timeout: 10))
+            XCTAssertEqual(commit.label, primary)
+            XCTAssertTrue(app.staticTexts["Osaka Edge"].firstMatch.exists)
+        }
+        XCTAssertTrue(app.staticTexts["Tokyo"].firstMatch.waitForExistence(timeout: 8))
+        scan("Add & Select")
+        tap("import.addOnly")
+        XCTAssertTrue(app.staticTexts["Tokyo"].firstMatch.waitForExistence(timeout: 8))
+        scan("Select Existing Node")
+        XCTAssertFalse(app.buttons["import.addOnly"].firstMatch.exists)
+        tap("import.commit")
+        XCTAssertTrue(app.buttons["Start VPN"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Osaka Edge"].firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["Tokyo"].firstMatch.exists)
+        #else
+        throw XCTSkip("Requires an isolated simulator or device preview")
+        #endif
+    }
+
+    @MainActor
     func testSecureConfigQR() throws {
         #if targetEnvironment(simulator) || MIMO_PREVIEW
         continueAfterFailure = false

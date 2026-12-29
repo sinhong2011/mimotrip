@@ -118,6 +118,43 @@ struct NodeIndexTests {
 
         var subscribed = Library()
         try subscribed.replace([first],source:source,details:info,append:false)
+        // The single-node primary action is intentionally different from
+        // "Add only". Selection never rewrites a rule or switches routing mode.
+        for mode in Route.allCases {
+            var prior = subscribed
+            prior.mode = mode
+            prior.rules = "DOMAIN,one.example.test,PROXY\nMATCH,DIRECT"
+            prior.preferred = .xray
+            prior.star(first.id)
+            prior.additionalFeeds = [.init(url: "https://extra.example.test/")]
+            let preview = try ImportDraft(prior: prior, incoming: [second], source: nil, details: nil)
+            precondition(preview.single == second && preview.existing == nil && preview.canAppend)
+            let selected = try preview.applying(.selectSingle, to: prior, active: false)
+            precondition(selected.current == second && selected.nodes == [first, second])
+            precondition(selected.recent?.first == second.id && selected.favorites == [first.id])
+            precondition(selected.subscriptions == prior.subscriptions && selected.localEdits == [second.id])
+            precondition(selected.source(for: second.id) == nil && selected.source(for: first.id) == source)
+            precondition(selected.mode == mode && selected.rules == prior.rules && selected.preferred == prior.preferred)
+            let only = try preview.applying(.addOnly, to: prior, active: true)
+            precondition(only.current == first && only.nodes == [first, second])
+            precondition(only.preservesConnection(of: prior))
+            do { _ = try preview.applying(.selectSingle, to: prior, active: true); fatalError() } catch InputError.invalid {}
+            do { _ = try preview.applying(.replace, to: prior, active: true); fatalError() } catch InputError.invalid {}
+            do { _ = try preview.applying(.selectSingle, to: only, active: false); fatalError() } catch InputError.invalid {}
+            let duplicate = try ImportDraft(prior: only, incoming: [demo("QR alias", "two")], source: nil, details: nil)
+            precondition(duplicate.existing == second && !duplicate.canAppend)
+            let retained = try duplicate.applying(.selectSingle, to: only, active: false)
+            precondition(retained.current == second && retained.nodes == only.nodes && retained.subscriptions == prior.subscriptions)
+            do { _ = try duplicate.applying(.replace, to: only, active: false); fatalError() } catch InputError.duplicate {}
+            do { _ = try duplicate.applying(.selectSingle, to: only, active: true); fatalError() } catch InputError.invalid {}
+        }
+        let empty = Library()
+        let firstScan = try ImportDraft(prior: empty, incoming: [first], source: nil, details: nil)
+        let firstAdded = try firstScan.applying(.selectSingle, to: empty, active: false)
+        precondition(firstAdded.current == first && firstAdded.nodes == [first])
+        let singleFeed = try ImportDraft(prior: empty, incoming: [first], source: source, details: info)
+        precondition(singleFeed.single == nil)
+        do { _ = try singleFeed.applying(.selectSingle, to: empty, active: false); fatalError() } catch InputError.invalid {}
         let manual = try ImportDraft(prior:subscribed,incoming:[second],source:nil,details:nil,manual:true)
         precondition(manual.canAppend && subscribed.nodes == [first])
         try manual.apply(to:&subscribed,append:true)
