@@ -51,11 +51,11 @@ struct ManualNode: View {
             } label: {
                 Label("協定", systemImage: "network")
             }.accessibilityIdentifier("manual.kind")
-            field("名稱", "選填，預設使用主機名稱", $form.name, "name", keyboard: .default)
-            field("伺服器", "主機名稱或 IP", $form.host, "host")
-            field("連接埠", "1–65535", $form.port, "port", keyboard: .numberPad)
-            LabeledContent(form.kind.usesID ? "使用者 ID" : "密碼") {
-                SecureField(form.kind.usesID ? "輸入或貼上 UUID" : "輸入或貼上密碼", text: $form.credential)
+            field(MLS("名稱"), MLS("選填，預設使用主機名稱"), $form.name, "name", keyboard: .default)
+            field(MLS("伺服器"), MLS("主機名稱或 IP"), $form.host, "host")
+            field(MLS("連接埠"), "1–65535", $form.port, "port", keyboard: .numberPad)
+            LabeledContent(form.kind.usesID ? MLS("使用者 ID") : MLS("密碼")) {
+                SecureField(form.kind.usesID ? MLS("輸入或貼上 UUID") : MLS("輸入或貼上密碼"), text: $form.credential)
                     .textContentType(.none).multilineTextAlignment(.trailing)
                     .accessibilityIdentifier("manual.credential").privacySensitive()
             }
@@ -85,16 +85,16 @@ struct ManualNode: View {
                     Label("此設定未啟用 TLS 或 REALITY。請確認伺服器要求。", systemImage: "exclamationmark.triangle")
                         .font(.footnote).foregroundStyle(.orange)
                 } else {
-                    option("SNI", form.security == "reality" ? "必填，伺服器名稱" : "選填，伺服器名稱", "sni")
+                    option("SNI", form.security == "reality" ? MLS("必填，伺服器名稱") : MLS("選填，伺服器名稱"), "sni")
                     if form.security == "reality" {
-                        option("公鑰", "Public Key", "pbk")
-                        option("Short ID", "選填，十六進位", "sid")
-                        option("SpiderX", "預設 /", "spx")
+                        option(MLS("公鑰"), MLS("伺服器公鑰"), "pbk")
+                        option("Short ID", MLS("選填，十六進位"), "sid")
+                        option("SpiderX", MLS("預設 /"), "spx")
                     } else {
-                        option("ALPN", "選填，例如 h2,http/1.1", "alpn")
+                        option("ALPN", MLS("選填，例如 h2,http/1.1"), "alpn")
                     }
                     if form.kind != .hysteria2 {
-                        option("指紋", "選填，例如 chrome", "fp")
+                        option(MLS("指紋"), MLS("選填，例如 chrome"), "fp")
                     }
                 }
             } header: {
@@ -114,11 +114,11 @@ struct ManualNode: View {
                 Toggle("XTLS Vision", isOn: $form.vision).tint(Color.jade)
             }
             if form.transport == "grpc" {
-                option("服務名稱", "Service Name", "serviceName")
-                option("Authority", "選填", "authority")
+                option(MLS("服務名稱"), MLS("gRPC 服務名稱"), "serviceName")
+                option("Authority", MLS("選填"), "authority")
             } else if form.transport != "tcp" {
-                option("Host", "選填，HTTP 主機名稱", "httpHost")
-                option("路徑", "預設 /", "path")
+                option("Host", MLS("選填，HTTP 主機名稱"), "httpHost")
+                option(MLS("路徑"), MLS("預設 /"), "path")
             }
         } header: {
             Label("傳輸", systemImage: "arrow.left.arrow.right")
@@ -146,11 +146,11 @@ struct ManualNode: View {
         } catch let failure as EngineBridge.Failure {
             issue = failure.reason
         } catch InputError.duplicate {
-            issue = "清單中已有相同連線設定的節點。若要更名，請從節點詳情編輯。"
+            issue = MLS("清單中已有相同連線設定的節點。若要更名，請從節點詳情編輯。")
         } catch InputError.tooMany {
-            issue = "清單已滿，請先移除不再使用的節點。"
+            issue = MLS("清單已滿，請先移除不再使用的節點。")
         } catch {
-            issue = "請檢查節點欄位後再試。"
+            issue = MLS("請檢查節點欄位後再試。")
         }
     }
 }

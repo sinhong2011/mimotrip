@@ -1,0 +1,77 @@
+namespace mimotrip
+
+// Blood's unified Windows host retains WS_OVERLAPPEDWINDOW and the native
+// hit-test, resize, Snap Layouts and system-menu paths. The client only owns
+// the actual action buttons. Everything is measured in logical points.
+extern service WindowCaption {
+    @target(os = "windows")
+    fn hwnd(host: u64) -> u64 = "blood_win_hwnd_for_host"
+    @target(os = "windows")
+    fn round_window(hwnd: u64) = "mimo_round_window"
+    @target(os = "windows")
+    fn configure(hwnd: u64, height: f32, flags: u32, rects: [[f32;4]]) -> u32 = "blood_win_set_titlebar"
+}
+
+struct TitleFrame {
+    hidden: bool = false
+    registered: bool = false
+    rects: [[f32;4];8] = [[0.0,0.0,0.0,0.0];8]
+    hover_at: u64 = 0
+}
+
+priv fn tray_id() -> ui.Id {
+    ui.key("app").child("main").child("top").child("tray").child("hide")
+}
+
+fn sync_caption(mut frame: TitleFrame, host: u64, scene: ui.Scene<Msg>) needs { WindowCaption } {
+    if std.os.target() is .Windows {
+        let top = ui.key("app").child("main").child("top")
+        let controls = [top.child("new"),top.child("engine"),top.child("import"),top.child("home"),
+            top.child("cancel"),top.child("preview"),top.child("save"),tray_id()]
+        let changed = !frame.registered
+        for i in 0u64..8u64 {
+            let r = scene.rect_of(controls[i]) ?? ui.Rect.zero()
+            let box = [r.x,r.y,r.w,r.h]
+            if frame.rects[i] != box {
+                frame.rects[i] = box
+                changed = true
+            }
+        }
+        if changed {
+            let hwnd = WindowCaption.hwnd(host)
+            // Bit 1 makes the app icon open the standard Windows system menu.
+            frame.registered = hwnd!=0 && WindowCaption.configure(hwnd,60.0,2u32,frame.rects)!=0
+        }
+    }
+}
+
+fn update_tray_tip(mut frame: TitleFrame, mut scene: ui.Scene<Msg>, mut s: State, now: u64) {
+    let hovering = s.tray && !s.hidden && scene.hovered()==tray_id()
+    if !hovering { frame.hover_at = 0 }
+    else if frame.hover_at==0 { frame.hover_at = now+450 }
+    let focused = scene.focus_visible() && scene.focused()==tray_id()
+    let show = s.tray && !s.hidden && (focused || (hovering && now>=frame.hover_at))
+    if s.tray_tip!=show { s.tray_tip = show; scene.invalidate() }
+}
+
+fn tray_control(mut v: ui.View<Msg>, lang: dracula.Locale, show_tip: bool) {
+    v.rect("caption-line",ui.Box {w:.Fixed(1.0),h:.Fixed(19.0),style:fill(mut v,0x343645,0.0)})
+    let st = v.style(ui.Style { radius:10.0,hover_bg:.Some(rgb(0x2e3041)),pressed_bg:.Some(rgb(0x3a3d52)) })
+    v.stack("tray",ui.Box {w:.Fixed(36.0),h:.Fixed(36.0)}) {mut v =>
+        v.row("hide",ui.Box {w:.Fill,h:.Fill,align:.Center,justify:.Center,style:st}) {mut v =>
+            icon(mut v,"tray",rgb(if show_tip {LILAC} else {0xc4c6d9}))
+        }
+        dracula.activate(mut v,t(lang,"收至系統匣"),.Tray(51,0))
+        if show_tip {
+            let overlay = v.style(ui.Style {overlay:true,blocks_input:false})
+            v.col("hint",ui.Box {w:.Fixed(104.0),h:.Fixed(74.0),justify:.End,style:overlay}) {mut v =>
+                let tip = v.style(ui.Style {bg:.Some(rgb(0x353749)),radius:8.0,border_w:1.0,
+                    border:.Some(rgb(0x484a61)),shadow_blur:8.0,shadow_dy:3.0,shadow_alpha:0.25})
+                v.row("pill",ui.Box {h:.Fixed(31.0),align:.Center,justify:.Center,style:tip}) {mut v =>
+                    txt(mut v,"label",t(lang,"收至系統匣"),13.0,WHITE,true)
+                    v.decorative()
+                }
+            }
+        }
+    }
+}

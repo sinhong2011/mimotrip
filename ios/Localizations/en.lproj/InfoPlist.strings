@@ -1,0 +1,2 @@
+"NSCameraUsageDescription" = "Scan node, subscription and rule group QR codes. Images stay on your device.";
+"NSLocalNetworkUsageDescription" = "Connect to proxy servers you select on the local network.";

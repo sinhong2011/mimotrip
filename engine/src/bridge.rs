@@ -21,6 +21,10 @@ fn execute(input: &[u8]) -> Result<Value, String> {
         Ok(nodes.remove(0))
     };
     match op {
+        Some(name @ ("config_collect" | "config_seal" | "config_open")) => {
+            let name = name.to_owned();
+            transfer::command(&name, obj).map_err(String::from)
+        }
         Some("merge_rules" | "shared_rules") => {
             let existing = obj["existing"].as_str().unwrap_or_default();
             if existing.len() > 128 * 1024 || text.len() > 128 * 1024 {

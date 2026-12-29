@@ -9,6 +9,8 @@ publish = false
 crate-type = ["rlib", "staticlib"]
 
 [dependencies]
+flate2 = "1"
+ring = "0.17.14"
 base64 = "0.22.1"
 percent-encoding = "2.3"
 serde = { version = "1", features = ["derive"] }

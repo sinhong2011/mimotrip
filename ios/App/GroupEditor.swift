@@ -40,13 +40,13 @@ struct GroupEditor: View {
         NavigationStack {
             List {
                 Section {
-                    choice(nil, title: "全部節點", count: nodes.count)
+                    choice(nil, title: MLS("全部節點"), count: nodes.count)
                     ForEach(groups) { group in
                         HStack(spacing: 8) {
                             choice(group.id, title: group.name, count: counts[group.id] ?? 0)
                             Button { editing = GroupEdit(group) } label: {
                                 Image(systemName: "pencil").frame(width: 44, height: 44)
-                            }.buttonStyle(.borderless).accessibilityLabel("編輯 \(group.name)")
+                            }.buttonStyle(.borderless).accessibilityLabel(MLS("編輯 %@", group.name))
                         }
                     }
                 } header: {
@@ -65,7 +65,7 @@ struct GroupEditor: View {
                     }.disabled(groups.count >= SmartGroup.limit)
                 } footer: {
                     if groups.count >= SmartGroup.limit {
-                        Text(SmartGroup.Issue.limit.rawValue)
+                        Text(MLS(SmartGroup.Issue.limit.rawValue))
                     } else if groups.isEmpty {
                         Text("例如用「東京、大阪」篩選日本節點，再排除「維護」。")
                     }
@@ -120,7 +120,7 @@ struct GroupEditor: View {
                     .foregroundStyle(selection == id ? Color.jade : Color.mist)
                 Text(title).font(.headline).lineLimit(2).privacySensitive()
                 Spacer(minLength: 4)
-                Text("\(count) 個").font(.subheadline.monospacedDigit()).foregroundStyle(Color.mist)
+                Text(MLS("%d 個", count)).font(.subheadline.monospacedDigit()).foregroundStyle(Color.mist)
             }.frame(minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(selection == id ? .isSelected : [])
     }
@@ -210,7 +210,7 @@ private struct GroupForm: View {
             .scrollContentBackground(.hidden).background(Color.night)
             .scrollDismissesKeyboard(.interactively)
             .textInputAutocapitalization(.never).autocorrectionDisabled()
-            .navigationTitle(change.original == nil ? "新增群組" : "編輯群組")
+            .navigationTitle(change.original == nil ? MLS("新增群組") : MLS("編輯群組"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
@@ -231,7 +231,7 @@ private struct GroupForm: View {
 
     @ViewBuilder private func preview(_ group: SmartGroup) -> some View {
         let hits = nodes.filter(group.matches)
-        Label("\(hits.count) / \(nodes.count) 個節點", systemImage: "line.3.horizontal.decrease.circle")
+        Label(MLS("%d / %d 個節點", hits.count, nodes.count), systemImage: "line.3.horizontal.decrease.circle")
             .font(.headline.monospacedDigit()).foregroundStyle(Color.jade)
         if hits.isEmpty {
             Text("目前沒有符合的節點，仍可保留這個群組。").foregroundStyle(Color.mist)

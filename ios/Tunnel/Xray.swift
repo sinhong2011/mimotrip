@@ -4,11 +4,11 @@ enum TunnelError: LocalizedError {
     case options, network, device, engine, cancelled
     var errorDescription: String? {
         switch self {
-        case .options: return "請從 MimoTrip 選取節點並連線。"
-        case .network: return "無法套用 VPN 網路設定。"
-        case .device: return "無法取得本次 VPN 的通道。"
-        case .engine: return "核心啟動失敗，請檢查節點及核心設定。"
-        case .cancelled: return "VPN 連線已取消。"
+        case .options: return MLS("請從 MimoTrip 選取節點並連線。")
+        case .network: return MLS("無法套用 VPN 網路設定。")
+        case .device: return MLS("無法取得本次 VPN 的通道。")
+        case .engine: return MLS("核心啟動失敗，請檢查節點及核心設定。")
+        case .cancelled: return MLS("VPN 連線已取消。")
         }
     }
 }

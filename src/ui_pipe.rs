@@ -24,9 +24,17 @@ pub(crate) const SNAP_KEYS: usize = 50;
 pub(crate) const SNAP_LEN: usize = SNAP_KEYS + 64 + 160;
 pub(crate) const MAX_REPLY: usize = SNAP_LEN * 8;
 
-// Only an explicit rule export can return more than one display label.
+// List edits, share links and QR bitmaps can exceed the display label limit.
 pub(crate) fn display_limit(key: u64) -> usize {
-    if key == 65 { 128 * 1024 } else { 512 }
+    match key {
+        65 | 81 | 83 | 70005 => 128 * 1024,
+        70003 => 1024,
+        70004 => 177 * 178 - 1,
+        crate::activity::BATCH => 64 * 512,
+        94 => crate::quick_rules::MAX_QR_LINK,
+        95 => 177 * 178 - 1, // Maximum QR dimension, including row separators.
+        _ => 512,
+    }
 }
 
 pub(crate) fn sibling(name: &str) -> io::Result<PathBuf> {
@@ -47,7 +55,7 @@ pub(crate) const MENU: u8 = 5;
 #[cfg(target_os = "macos")]
 pub(crate) const ACTIVITY: u8 = 6;
 #[cfg(target_os = "macos")]
-const LOG_LIMIT: usize = 64;
+const LOG_LIMIT: usize = crate::activity::LIMIT;
 #[cfg(target_os = "macos")]
 pub(crate) const MENU_MAX: usize = 16 * 1024;
 fn valid_kind(kind: u8) -> bool {
@@ -155,8 +163,8 @@ fn push_text(bytes: &mut Vec<u8>, text: &str) {
 #[cfg(target_os = "macos")]
 pub(crate) fn activity(session: &Session) -> Vec<u8> {
     let mut data = Vec::new();
-    for line in session.log.iter().take(LOG_LIMIT) {
-        push_text(&mut data, line);
+    for i in 0..session.log.len().min(LOG_LIMIT) {
+        push_text(&mut data, &session.display(8, i));
     }
     data
 }
@@ -378,7 +386,9 @@ mod tests {
         s.log.clear();
         assert!(activity(&s).is_empty());
         for i in 0..LOG_LIMIT + 1 {
-            s.log.push_back(format!("{i}{}", "流".repeat(200)));
+            let mut event = crate::activity::Event::new("MimoTrip 已啟動", false);
+            event.message = format!("{i}{}", "流".repeat(200));
+            s.log.push_back(event);
         }
         let data = activity(&s);
         assert!(data.len() <= LOG_LIMIT * 514);

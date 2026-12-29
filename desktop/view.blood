@@ -8,6 +8,7 @@ const GREEN: u32 = 0x6fdec2
 const SURFACE: u32 = 0x1b1c26
 const BORDER: u32 = 0x2d2e3c
 const INK: u32 = 0x12131b
+const BUTTON_HEIGHT: f32 = 36.0
 
 fn txt(mut v: ui.View<Msg>, key: str, value: str, size: f32, color: u32, bold: bool) {
     let weight = if bold { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }
@@ -38,7 +39,7 @@ fn button(mut v: ui.View<Msg>, key: str, ico: str, title: str, primary: bool, mo
         pressed_bg: .Some(rgb(if primary { 0x9388e9 } else { 0x20202b }))
         radius:10.0
     })
-    v.row(key,ui.Box { w:.Hug,h:.Fixed(if primary {43.0} else {36.0}),gap:8.0,
+    v.row(key,ui.Box { w:.Hug,h:.Fixed(BUTTON_HEIGHT),gap:8.0,
         align:.Center,pad:ui.Insets.xy(if primary {19.0} else {13.0},0.0),style }) { mut v =>
         if ico != "" { icon(mut v,ico,rgb(fg)) }
         txt(mut v,"title",title,if primary {14.0} else {13.0},fg,true)
@@ -55,52 +56,49 @@ fn mark(mut v: ui.View<Msg>, ico: str, bg: u32, fg: u32) {
 fn nav(mut v: ui.View<Msg>, s: State, n: u64, title: str, name: str) {
     let active = s.page == n
     let color = if active { LILAC } else { SOFT }
+    // The regular Windows CJK fallback loses thin strokes on dark surfaces.
+    // Keep labels at the same weight as selection so focus never changes width.
+    let windows = std.os.target() is .Windows
+    let label_color = if active {0xc4bcffu32} else {0xcacbd9u32}
     let st = v.style(ui.Style { radius:11.0, bg:.Some(rgb(if active { 0x2e2a49 } else { 0x171820 })),
         hover_bg:.Some(rgb(if active { 0x353057 } else { 0x242531 })), pressed_bg:.Some(rgb(0x312e4a)) })
-    v.row_ix(n,ui.Box { h:.Fixed(38.0), align:.Center, gap:13.0, pad:ui.Insets.xy(15.0,0.0), style:st }) { mut v =>
+    v.row_ix(n,ui.Box { h:.Fixed(if v.height()<735.0 {34.0} else if v.height()<780.0 {36.0} else {38.0}), align:.Center, gap:13.0, pad:ui.Insets.xy(15.0,0.0), style:st }) { mut v =>
         icon(mut v,name,rgb(color))
-        txt(mut v,"label",title,14.0,color,active)
+        txt(mut v,"label",title,14.0,if windows {label_color} else {color},windows || active)
         if n == 1 && s.count != 0 {
             v.space()
-            txt(mut v,"count","${s.count}",12.0,color,true)
+            txt(mut v,"count","${s.count}",12.0,if windows {label_color} else {color},true)
         }
     }
     dracula.activate(mut v, title, .Go(n), .Radio(active))
 }
 
 fn sidebar(mut v: ui.View<Msg>, s: State, w: f32) {
-    v.col("side",ui.Box { w:.Fixed(w), h:.Fill, gap:4.0, pad:ui.Insets.xy(16.0,19.0), style:fill(mut v,0x171820,0.0) }) { mut v =>
+    let unified = std.os.target() is .Windows
+    let compact = v.height()<735.0
+    let insets = ui.Insets {left:16.0,right:16.0,top:if unified {10.0} else {19.0},bottom:if compact {12.0} else {16.0}}
+    v.col("side",ui.Box { w:.Fixed(w), h:.Fill, gap:if compact {3.0} else {4.0}, pad:insets, style:fill(mut v,0x171820,0.0) }) { mut v =>
         v.row("brand",ui.Box { align:.Center, gap:10.0, pad:ui.Insets.xy(9.0,4.0) }) { mut v =>
             v.canvas_static("symbol",ui.Size {w:32.0,h:31.0}) { mut c => plane(mut c,0.0,1.0,0.99) }
             txt(mut v,"name","MimoTrip",18.5,WHITE,true)
         }
-        v.spacer("gap",.Fixed(1.0),.Fixed(14.0))
-        nav(mut v,s,0,"連線總覽","home")
-        nav(mut v,s,1,"代理節點","nodes")
-        nav(mut v,s,2,"訂閱管理","sub")
-        nav(mut v,s,5,"規則分流","rules")
+        v.spacer("gap",.Fixed(1.0),.Fixed(if compact {8.0} else if unified {16.0} else {10.0}))
+        nav(mut v,s,0,t(s.lang,"連線總覽"),"home")
+        nav(mut v,s,1,t(s.lang,"代理節點"),"nodes")
+        nav(mut v,s,2,t(s.lang,"訂閱管理"),"sub")
+        nav(mut v,s,5,t(s.lang,"規則分流"),"rules")
         v.col("cut",ui.Box {pad:ui.Insets.xy(9.0,8.0)}) { mut v => divider(mut v,"line") }
-        nav(mut v,s,7,"流量趨勢","bars")
-        nav(mut v,s,8,"路線地圖","map")
-        nav(mut v,s,10,"目的地主機","target")
-        nav(mut v,s,9,"請求檢視","link")
-        nav(mut v,s,6,"連線診斷","pulse")
+        nav(mut v,s,7,t(s.lang,"流量趨勢"),"bars")
+        nav(mut v,s,8,t(s.lang,"路線地圖"),"map")
+        nav(mut v,s,10,t(s.lang,"目的地主機"),"target")
+        nav(mut v,s,9,t(s.lang,"請求檢視"),"link")
+        nav(mut v,s,6,t(s.lang,"連線診斷"),"pulse")
+        nav(mut v,s,11,t(s.lang,"應用程式日誌"),"log")
         v.col("rule",ui.Box {pad:ui.Insets.xy(9.0,8.0)}) { mut v => divider(mut v,"line") }
-        nav(mut v,s,4,"本機保險庫","lock")
-        nav(mut v,s,3,"偏好設定","settings")
+        nav(mut v,s,4,t(s.lang,"本機保險庫"),"lock")
+        nav(mut v,s,3,t(s.lang,"偏好設定"),"settings")
         v.space()
-        if s.tray {
-            button(mut v,"hide","","收至系統匣",false,.Tray(51,0))
-            v.spacer("sep",.Fixed(1.0),.Fixed(9.0))
-        }
-        v.col("foot",ui.Box { pad:ui.Insets.xy(12.0,2.0), gap:10.0 }) { mut v =>
-            v.row("core",ui.Box {align:.Center,gap:9.0}) { mut v =>
-                dot(mut v,if s.ready { GREEN } else { 0xffbb7a })
-                txt(mut v,"label",if s.live { "${s.core_name} 運作中" } else if s.ready { s.core_name } else { "找不到核心" },13.0,SOFT,true)
-            }
-            txt(mut v,"size",if s.live { s.core_ram.clone() } else { "MimoTrip  v0.3.1" },12.0,MUTED,false)
-        }
-        dracula.activate(mut v, "核心偏好設定", .Go(3))
+        side_controls(mut v,s)
     }
     v.rect("rail",ui.Box {w:.Fixed(1.0),h:.Fill,style:fill(mut v,0x242530,0.0)})
 }
@@ -115,23 +113,23 @@ fn caption(mut v: ui.View<Msg>, ico: str, title: str) {
 fn hero(mut v: ui.View<Msg>, s: State, w: f32) {
     let empty = s.count == 0 && s.mode != 2
     let locked = empty && s.saved && !s.unlocked
-    let main = if locked { "解鎖節點" } else if empty { "匯入節點" } else if s.live { "停止代理" } else if !s.ready { "下載核心" } else { "啟動代理" }
-    let sub = if locked { "載入本機保險庫" } else if empty { "加入訂閱或分享連結" } else if s.mode == 2 { "此模式不經遠端節點" } else { s.spec.clone() }
-    let title = if empty { "準備出發" } else if s.mode == 2 { "直連模式" } else { s.title.clone() }
+    let main = if locked { t(s.lang,"解鎖節點") } else if empty { t(s.lang,"匯入節點") } else if s.live { t(s.lang,"停止代理") } else if !s.ready { t(s.lang,"下載核心") } else { t(s.lang,"啟動代理") }
+    let sub = if locked { t(s.lang,"載入本機保險庫") } else if empty { t(s.lang,"加入訂閱或分享連結") } else if s.mode == 2 { t(s.lang,"此模式不經遠端節點") } else { s.spec.clone() }
+    let title = if empty { t(s.lang,"準備出發") } else if s.mode == 2 { t(s.lang,"直連模式") } else { s.title.clone() }
     let style = v.style(ui.Style { radius:23.0, bg:.Some(rgb(0x212044)),clip_children:true })
     v.stack("hero",ui.Box { w:.Fixed(w),h:.Fixed(196.0),style }) { mut v =>
         landscape(mut v,w)
         v.col("content",ui.Box {h:.Fill,pad:ui.Insets.xy(22.0,20.0),gap:5.0}) { mut v =>
             v.row("status",ui.Box { w:.Hug,align:.Center,gap:8.0 }) { mut v =>
                 dot(mut v,if s.live {GREEN} else {0xc2baf8})
-                txt(mut v,"label",if s.live {"代理運作中"} else {"未連線"},12.5,if s.live {GREEN} else {0xd0caef},true)
+                txt(mut v,"label",if s.live {t(s.lang,"代理運作中")} else {t(s.lang,"未連線")},12.5,if s.live {GREEN} else {0xd0caef},true)
             }
             v.spacer("margin",.Fixed(1.0),.Fixed(2.0))
             txt(mut v,"title",title,if empty {26.0} else {20.0},WHITE,true)
             txt(mut v,"desc",sub,12.0,0xccc9eb,false)
             v.space()
             let next: Msg = if locked { .Go(4) } else if empty { .Go(2) } else if !s.ready && !s.live { .Go(3) } else { .Run(4) }
-            button(mut v,"action",if locked {"lock"} else if empty {"plus"} else {"power"},if s.busy && !s.live {"處理中…"} else {main},true,move next)
+            button(mut v,"action",if locked {"lock"} else if empty {"plus"} else {"power"},if s.busy && !s.live {t(s.lang,"處理中…")} else {main},true,move next)
         }
     }
 }
@@ -146,24 +144,30 @@ fn speed(mut v: ui.View<Msg>, s: State, width:f32, up:bool) {
         v.col("data",ui.Box {gap:10.0,pad:ui.Insets {left:18.0,right:12.0,top:18.0}}) { mut v =>
             v.row("cap",ui.Box {align:.Center,gap:6.0}) { mut v =>
                 txt(mut v,"dir",if up {"↑"} else {"↓"},18.0,color,true)
-                txt(mut v,"label",if up {"上傳"} else {"下載"},13.0,WHITE,true)
+                txt(mut v,"label",if up {t(s.lang,"上傳")} else {t(s.lang,"下載")},13.0,WHITE,true)
                 v.space()
-                if s.live && s.metered { txt(mut v,"peak","峰值 ${peak}",10.0,SOFT,false) }
+                if s.measuring { txt(mut v,"peak",dracula.format_text(t(s.lang,"峰值 {0}"), ["${peak}"]),10.0,SOFT,false) }
             }
             v.row("rate",ui.Box {align:.Baseline,gap:5.0}) { mut v =>
                 let units = rate.split(" ")
-                if units.len() == 2 {
+                if !s.measuring {
+                    txt(mut v,"n","—",29.0,WHITE,true)
+                } else if units.len() == 2 {
                     txt(mut v,"n",units[0],29.0,WHITE,true)
                     txt(mut v,"u","${units[1]}/s",13.0,SOFT,true)
                 }
             }
-            txt(mut v,"amount",if s.metered {"本次共 ${total}"} else {"流量統計未開啟"},12.0,MUTED,false)
+            let hint = if !s.metered {t(s.lang,"流量統計未開啟")}
+                else if s.measuring {dracula.format_text(t(s.lang,"本次共 {0}"), ["${total}"])}
+                else if s.live && s.core_name=="Xray-core" {t(s.lang,"統計暫不可用")}
+                else {t(s.lang,"僅支援 Xray-core")}
+            txt(mut v,"amount",hint,12.0,MUTED,false)
         }
         v.space()
         let data = if up { s.up_plot.view_of() } else { s.down_plot.view_of() }
         dracula.sparkline(mut v, "plot", ui.Size { w: width, h: 59.0 }, data, rgb(color), 32)
     }
-    dracula.activate(mut v, if up {"上傳流量趨勢"} else {"下載流量趨勢"}, .Go(7))
+    dracula.activate(mut v, if up {t(s.lang,"上傳流量趨勢")} else {t(s.lang,"下載流量趨勢")}, .Go(7))
 }
 
 fn chip(mut v: ui.View<Msg>,label:str, mode:u64, selected:u64) {
@@ -178,11 +182,11 @@ fn chip(mut v: ui.View<Msg>,label:str, mode:u64, selected:u64) {
 
 fn modes(mut v: ui.View<Msg>, s:State, w:f32) {
     v.row("modes",ui.Box {w:.Fixed(w),h:.Fixed(56.0),align:.Center,gap:5.0,pad:ui.Insets {left:17.0,right:11.0},style:panel(mut v)}) { mut v =>
-        caption(mut v,"settings","分流模式")
+        caption(mut v,"settings",t(s.lang,"分流模式"))
         v.space()
-        chip(mut v,"規則",1,s.mode)
-        chip(mut v,"全域",0,s.mode)
-        chip(mut v,"直連",2,s.mode)
+        chip(mut v,t(s.lang,"規則"),1,s.mode)
+        chip(mut v,t(s.lang,"全域"),0,s.mode)
+        chip(mut v,t(s.lang,"直連"),2,s.mode)
     }
 }
 
@@ -205,7 +209,7 @@ fn small_card(mut v: ui.View<Msg>) -> ui.Box {
 fn quick(mut v: ui.View<Msg>, s:State, col:f32) {
     v.row("quick",ui.Box {gap:14.0}) { mut v =>
         v.col("local",small_card(mut v)) { mut v =>
-            caption(mut v,"link","本機代理")
+            caption(mut v,"link",t(s.lang,"本機代理"))
             txt(mut v,"ip","127.0.0.1:${s.port}",if col>196.0 {16.5} else {15.0},WHITE,true)
             v.space()
             v.row("copy",ui.Box {align:.Center,gap:8.0}) { mut v =>
@@ -214,28 +218,34 @@ fn quick(mut v: ui.View<Msg>, s:State, col:f32) {
                 icon(mut v,"copy",rgb(LILAC))
             }
         }
-        dracula.activate(mut v, "複製本機代理位址", .Copy)
+        dracula.activate(mut v, t(s.lang,"複製本機代理位址"), .Copy)
         v.col("profile",small_card(mut v)) { mut v =>
-            caption(mut v,"sub","訂閱管理")
-            txt(mut v,"source",if s.count == 0 {"尚未加入"} else {"${s.count} 個節點"},17.0,WHITE,true)
+            caption(mut v,"sub",t(s.lang,"訂閱管理"))
+            txt(mut v,"source",if s.count == 0 {t(s.lang,"尚未加入")} else {dracula.format_text(t(s.lang,"{0} 個節點"), ["${s.count}"])},17.0,WHITE,true)
             v.space()
-            txt(mut v,"action",if s.remote {"更新目前訂閱  ↗"} else {"加入訂閱  ↗"},13.0,LILAC,true)
+            txt(mut v,"action",if s.remote {t(s.lang,"更新目前訂閱  ↗")} else {t(s.lang,"加入訂閱  ↗")},13.0,LILAC,true)
         }
-        dracula.activate(mut v, if s.remote {"更新目前訂閱"} else {"加入訂閱"}, if s.remote {.Run(2)} else {.Go(2)})
+        dracula.activate(mut v, if s.remote {t(s.lang,"更新目前訂閱")} else {t(s.lang,"加入訂閱")}, if s.remote {.Run(2)} else {.Go(2)})
         v.col("service",small_card(mut v)) { mut v =>
-            caption(mut v,"pulse","節點延遲")
+            caption(mut v,"pulse",t(s.lang,"節點延遲"))
             txt(mut v,"ms",if s.count>0 {s.latency.clone()} else {"—"},18.0,WHITE,true)
             v.space()
-            txt(mut v,"test",if s.count>0 {"測試 TCP  ↗"} else {"先選擇節點  ↗"},13.0,LILAC,true)
+            txt(mut v,"test",if s.count>0 {t(s.lang,"測試 TCP  ↗")} else {t(s.lang,"先選擇節點  ↗")},13.0,LILAC,true)
         }
-        dracula.activate(mut v, if s.count>0 {"測試 TCP"} else {"選擇節點"}, if s.count>0 {.Run(5)} else {.Go(1)})
+        dracula.activate(mut v, if s.count>0 {t(s.lang,"測試 TCP")} else {t(s.lang,"選擇節點")}, if s.count>0 {.Run(5)} else {.Go(1)})
         v.col("ram",small_card(mut v)) { mut v =>
-            caption(mut v,"chip","記憶體")
+            if std.os.target() is .Windows {
+                v.row("total",ui.Box {align:.Center,gap:4.0}) {mut v =>
+                    caption(mut v,"chip",t(s.lang,"記憶體"))
+                    v.space()
+                    txt(mut v,"total",s.total_ram,14.0,WHITE,true)
+                }
+            } else {caption(mut v,"chip",t(s.lang,"記憶體"))}
             dracula.progress(mut v, "bar", "ratio", ui.Size { w: col - 34.0, h: 6.0 }, rgb(0x424261), rgb(LILAC), s.app_ratio)
-            txt(mut v,"app","介面   ${s.memory}",13.0,WHITE,true)
-            txt(mut v,"xray","核心   ${s.core_ram}",12.5,SOFT,false)
+            txt(mut v,"app",if std.os.target() is .Windows {dracula.format_text(t(s.lang,"程式   {0}"), ["${s.memory}"])} else {dracula.format_text(t(s.lang,"介面   {0}"), ["${s.memory}"])},13.0,LILAC,true)
+            txt(mut v,"xray",dracula.format_text(t(s.lang,"核心   {0}"), ["${s.core_ram}"]),13.0,SOFT,true)
         }
-        dracula.activate(mut v, "記憶體與偏好設定", .Go(3))
+        dracula.activate(mut v, t(s.lang,"記憶體與偏好設定"), .Go(3))
     }
 }
 
@@ -243,34 +253,35 @@ fn bottom(mut v:ui.View<Msg>, s:State, w:f32) {
     v.row("bottom",ui.Box {gap:14.0,h:.Fill}) { mut v =>
         v.col("events",ui.Box {w:.Fixed(w*0.55),h:.Fill,gap:12.0,pad:ui.Insets.all(18.0),style:panel(mut v)}) { mut v =>
             v.row("top",ui.Box {align:.Center}) { mut v =>
-                caption(mut v,"clock","近期活動")
+                caption(mut v,"clock",t(s.lang,"近期活動"))
                 v.space()
-                txt(mut v,"more","連線診斷  ↗",12.5,LILAC,true)
+                txt(mut v,"more",t(s.lang,"查看日誌  ↗"),12.5,LILAC,true)
             }
             divider(mut v,"line")
             v.scroll("log",ui.Box {h:.Fill,gap:12.0}) { mut v =>
                 for j in 0u64..s.activity.len() {
                     v.row_ix(j,ui.Box {gap:11.0,align:.Center}) { mut v =>
                         dot(mut v,if j==0 {LILAC} else {0x514f68})
-                        txt(mut v,"event",s.activity[j],13.0,SOFT,false)
+                        let label = dracula.fit_font(mut v,s.activity[j],ui.Font.sized(13.0,ui.FACE_REGULAR),w*0.55-62.0)
+                        txt(mut v,"event",label,13.0,SOFT,false)
                     }
                 }
-                if s.activity.is_empty() {txt(mut v,"clear","暫無活動",13.0,MUTED,false)}
-                if s.count==0 {txt(mut v,"intro","加入第一個節點後，就可以啟動本機代理。",13.0,MUTED,false)}
+                if s.activity.is_empty() {txt(mut v,"clear",t(s.lang,"暫無活動"),13.0,MUTED,false)}
+                if s.count==0 {txt(mut v,"intro",t(s.lang,"加入第一個節點後，就可以啟動本機代理。"),13.0,MUTED,false)}
             }
         }
-        dracula.activate(mut v, "連線診斷", .Go(6))
+        dracula.activate(mut v, t(s.lang,"應用程式日誌"), .Go(11))
         v.col("nodes",ui.Box {h:.Fill,gap:10.0,pad:ui.Insets.all(18.0),style:panel(mut v)}) { mut v =>
             v.row("title",ui.Box {align:.Center}) { mut v =>
-                caption(mut v,"nodes","快速選擇")
+                caption(mut v,"nodes",t(s.lang,"快速選擇"))
                 v.space()
-                txt(mut v,"more","全部節點  ↗",12.5,LILAC,true)
+                txt(mut v,"more",t(s.lang,"全部節點  ↗"),12.5,LILAC,true)
             }
-            dracula.activate(mut v, "全部節點", .Go(1))
+            dracula.activate(mut v, t(s.lang,"全部節點"), .Go(1))
             if s.count==0 {
                 v.space()
-                txt(mut v,"hint","還沒有可用的節點",13.0,SOFT,false)
-                button(mut v,"paste","paste","從剪貼簿匯入",false,.Paste)
+                txt(mut v,"hint",t(s.lang,"還沒有可用的節點"),13.0,SOFT,false)
+                button(mut v,"paste","paste",t(s.lang,"從剪貼簿匯入"),false,.Paste)
                 v.space()
             } else {
                 v.scroll("rows",ui.Box {h:.Fill,gap:6.0}) { mut v =>
@@ -298,12 +309,17 @@ fn overview(mut v:ui.View<Msg>, s:State, w:f32) {
         speed(mut v,s,col,true)
         speed(mut v,s,col,false)
     }
+    // Match the hero edge when possible, leaving enough width for each switch.
+    let mode_width = std.num.min(wide,w-42.0-3.0*146.0)
+    let tun_label = if (w-42.0-mode_width)/3.0>=176.0 {t(s.lang,"TUN 虛擬網卡")} else {"TUN"}
     v.row("controls",ui.Box {gap:14.0}) { mut v =>
-        modes(mut v,s,wide)
-        toggle(mut v,"system","系統代理",s.system,if s.system || !s.live {.Run(16)} else {.Go(3)})
-        toggle(mut v,"stats","流量統計",s.metered,if s.metered {.Run(22)} else {.Go(3)})
+        modes(mut v,s,mode_width)
+        toggle(mut v,"system",t(s.lang,"系統代理"),s.system,if s.system || !s.live {.Run(16)} else {.Go(3)})
+        toggle(mut v,"tun",tun_label,s.tun,.Confirm(if s.confirm==30 {0} else {30}))
+        toggle(mut v,"stats",t(s.lang,"流量統計"),s.metered,if s.metered {.Run(22)} else {.Go(3)})
     }
-    quick(mut v,s,col)
+    if s.confirm==30 {tun_details(mut v,s)}
+    if s.confirm!=30 || v.height()>=824.0 {quick(mut v,s,col)}
     bottom(mut v,s,w)
 }
 
@@ -318,7 +334,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             v.canvas_static("logo",ui.Size {w:64.0,h:56.0}) {mut c=> plane(mut c,0.0,0.0,2.0)}
             txt(mut v,"name","MimoTrip",24.0,WHITE,true)
             txt(mut v,"issue",s.notice,15.0,SOFT,false)
-            button(mut v,"close","","關閉此視窗",true,.Tray(52,0))
+            button(mut v,"close","",t(s.lang,"關閉此視窗"),true,.Tray(52,0))
         }
         return
     }
@@ -326,28 +342,38 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let rail = 192.0f32
     let pad = if width<1080.0 { 16.0f32 } else { 24.0f32 }
     let w = width - rail - 1.0 - pad * 2.0
-    let titles: [str;11] = ["連線總覽","代理節點","訂閱管理","偏好設定","本機保險庫","規則分流","連線診斷","流量趨勢","路線地圖","請求檢視","目的地主機"]
+    let titles: [str;12] = [t(s.lang,"連線總覽"),t(s.lang,"代理節點"),t(s.lang,"訂閱管理"),t(s.lang,"偏好設定"),t(s.lang,"本機保險庫"),t(s.lang,"規則分流"),t(s.lang,"連線診斷"),t(s.lang,"流量趨勢"),t(s.lang,"路線地圖"),t(s.lang,"請求檢視"),t(s.lang,"目的地主機"),t(s.lang,"應用程式日誌")]
     v.row("app",ui.Box {h:.Fill,style:fill(mut v,INK,0.0)}) { mut v =>
-        v.key(ui.KeyIn.Escape,ui.Mods {},if s.editor.active {.NodeCancel} else {.Go(0)})
+        v.key(ui.KeyIn.Escape,ui.Mods {},if s.transfer.phase!=0 {.Config(.Close)} else if s.editor.active {.NodeCancel} else {.Go(0)})
         sidebar(mut v,s,rail)
-        v.col("main",ui.Box {h:.Fill,gap:14.0,pad:ui.Insets {left:pad,right:pad,top:17.0,bottom:12.0}}) { mut v =>
-            v.row("top",ui.Box { h:.Fixed(44.0),align:.Center,gap:14.0 }) { mut v =>
+        let unified = std.os.target() is .Windows
+        v.col("main",ui.Box {h:.Fill,gap:14.0,pad:ui.Insets {left:pad,right:pad,top:if unified {8.0} else {17.0},bottom:12.0}}) { mut v =>
+            v.row("top",ui.Box { h:.Fixed(44.0),align:.Center,gap:if unified {10.0} else {14.0} }) { mut v =>
                 txt(mut v,"title",titles[s.page],23.0,WHITE,true)
                 v.describe_heading()
                 v.space()
                 if s.live {txt(mut v,"duration",s.uptime,14.0,GREEN,true)}
                 if s.editor.manual {
-                    button(mut v,"cancel","",if s.editor.review {"返回編輯"} else {"取消"},false,.NodeCancel)
-                    if s.live || s.busy { txt(mut v,"paused","請等待代理或工作停止",13.0,MUTED,true) }
-                    else if s.editor.review { button(mut v,"save","check","確認加入",true,.NodeStore) }
-                    else {button(mut v,"preview","arrow","預覽節點",true,.NodeCheck)}
+                    button(mut v,"cancel","",if s.editor.review {t(s.lang,"返回編輯")} else {t(s.lang,"取消")},false,.NodeCancel)
+                    if s.live || s.busy { txt(mut v,"paused",t(s.lang,"請等待代理或工作停止"),13.0,MUTED,true) }
+                    else if s.editor.review { button(mut v,"save","check",t(s.lang,"確認加入"),true,.NodeStore) }
+                    else {button(mut v,"preview","arrow",t(s.lang,"預覽節點"),true,.NodeCheck)}
                 } else if s.page == 0 || s.page == 1 {
-                    if s.page==1 && !s.editor.active && !s.live && !s.busy {button(mut v,"new","plus","手動新增",true,.NodeNew)}
+                    if s.page==1 && !s.editor.active && !s.live && !s.busy {button(mut v,"new","plus",t(s.lang,"手動新增"),true,.NodeNew)}
                     button(mut v,"engine","chip",s.core_name,false,.Go(3))
-                    button(mut v,"import","plus","匯入訂閱",false,.Go(2))
-                } else { button(mut v,"home","home","回到總覽",false,.Go(0)) }
+                    button(mut v,"import","plus",t(s.lang,"匯入訂閱"),false,.Go(2))
+                } else { button(mut v,"home","home",t(s.lang,"回到總覽"),false,.Go(0)) }
+                if unified {
+                    if s.tray { tray_control(mut v,s.lang,s.tray_tip) }
+                    // Three 46 pt native caption buttons plus breathing room.
+                    v.spacer("caption",.Fixed(142.0-pad),.Fixed(1.0))
+                }
             }
             if s.page == 0 { overview(mut v,s,w) }
+            else if s.page == 11 { event_log(mut v,s) }
+            else if s.transfer.phase!=0 {
+                v.scroll("transfer-${s.transfer.phase}",ui.Box {h:.Fill}) {mut v => transfer_page(mut v,s,w)}
+            }
             else {
                 v.scroll("body-${s.page}",ui.Box {h:.Fill,gap:14.0}) { mut v => secondary(mut v,s,w) }
             }
@@ -355,7 +381,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 txt(mut v,"notice",s.notice,13.0,if s.error {0xff9e9d} else {GREEN},false)
                 v.describe_live_polite()
             } else {
-                txt(mut v,"tip",if s.debug_on {"HTTPS 偵錯中  ·  127.0.0.1:18089  ·  請求檢視可停止服務"} else if s.tun {if s.live {"TUN 已啟動  ·  系統流量依目前模式路由"} else {"下次啟動時使用 TUN  ·  只限本次工作階段"}} else if s.system {"依照系統設定連線的應用程式將經過本機代理。"} else if s.live {"請在需要代理的應用程式填入本機代理位址。"} else {"僅監聽本機，系統代理由你手動開啟。"},12.5,MUTED,false)
+                txt(mut v,"tip",if s.debug_on {t(s.lang,"HTTPS 偵錯中  ·  127.0.0.1:18089  ·  請求檢視可停止服務")} else if s.tun {if s.live {t(s.lang,"TUN 已啟動  ·  系統流量依目前模式路由")} else {t(s.lang,"下次啟動時使用 TUN  ·  只限本次工作階段")}} else if s.system {t(s.lang,"依照系統設定連線的應用程式將經過本機代理。")} else if s.live {t(s.lang,"請在需要代理的應用程式填入本機代理位址。")} else {t(s.lang,"僅監聽本機，系統代理由你手動開啟。")},12.5,MUTED,false)
             }
         }
     }

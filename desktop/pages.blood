@@ -28,8 +28,8 @@ fn edit(mut v: ui.View<Msg>, s: State, label: str) {
 
 fn confirm_action(mut v: ui.View<Msg>, s: State, title: str, op: u64) {
     if s.confirm == op {
-        button(mut v,"cancel","","取消",false,.Confirm(0))
-        button(mut v,"yes","","確認${title}",false,.Run(op))
+        button(mut v,"cancel","",t(s.lang,"取消"),false,.Confirm(0))
+        button(mut v,"yes","",dracula.format_text(t(s.lang,"確認{0}"), ["${title}"]),false,.Run(op))
     } else { button(mut v,"ask","",title,false,.Confirm(op)) }
 }
 
@@ -61,35 +61,35 @@ fn node_editor(mut v: ui.View<Msg>, s: State) {
     let n = s.editor
     v.col("editor",ui.Box {pad:ui.Insets.all(22.0),gap:14.0,style:panel(mut v)}) {mut v =>
         v.row("head",ui.Box {align:.Center,gap:12.0}) {mut v =>
-            heading(mut v,"nodes",if n.staged {"新連結預覽"} else {"編輯節點"},n.spec)
+            heading(mut v,"nodes",if n.staged {t(s.lang,"新連結預覽")} else {t(s.lang,"編輯節點")},n.spec)
             v.space()
-            button(mut v,"paste","paste","貼上新連結預覽",false,.NodePaste)
+            button(mut v,"paste","paste",t(s.lang,"貼上新連結預覽"),false,.NodePaste)
         }
-        txt(mut v,"help","貼入單一節點連結會重填草稿。調整協定或傳輸參數時，可用這個方式更新。",13.0,SOFT,false)
+        txt(mut v,"help",t(s.lang,"貼入單一節點連結會重填草稿。調整協定或傳輸參數時，可用這個方式更新。"),13.0,SOFT,false)
         divider(mut v,"line")
-        node_input(mut v,0,"顯示名稱","節點名稱",n.name)
+        node_input(mut v,0,t(s.lang,"顯示名稱"),t(s.lang,"節點名稱"),n.name)
         v.row("server",ui.Box {gap:14.0}) {mut v =>
-            node_input(mut v,1,"伺服器位址","主機名稱或 IP",n.address)
+            node_input(mut v,1,t(s.lang,"伺服器位址"),t(s.lang,"主機名稱或 IP"),n.address)
             v.col("port",ui.Box {w:.Fixed(166.0)}) {mut v =>
-                node_input(mut v,2,"連接埠","1 – 65535",n.port)
+                node_input(mut v,2,t(s.lang,"連接埠"),"1 – 65535",n.port)
             }
         }
         if n.security=="tls" || n.security=="reality" {
-            node_input(mut v,3,"伺服器名稱  ·  SNI","TLS 伺服器名稱",n.sni)
+            node_input(mut v,3,t(s.lang,"伺服器名稱  ·  SNI"),t(s.lang,"TLS 伺服器名稱"),n.sni)
         }
         v.col("auth",ui.Box {gap:8.0}) { mut v =>
-            txt(mut v,"label","新 UUID 或密碼",13.0,SOFT,true)
-            masked_input(mut v,"新 UUID 或密碼",if n.staged {"留空沿用新連結的憑證"} else {"留空保留原有憑證"},n.secret,true)
+            txt(mut v,"label",t(s.lang,"新 UUID 或密碼"),13.0,SOFT,true)
+            masked_input(mut v,t(s.lang,"新 UUID 或密碼"),if n.staged {t(s.lang,"留空沿用新連結的憑證")} else {t(s.lang,"留空保留原有憑證")},n.secret,true)
         }
         divider(mut v,"break")
-        txt(mut v,"local",if s.remote {"會切換到獨立的本機副本，原訂閱及更新功能保留在「訂閱管理」。"} else {"變更只套用到本次使用。若要長期保留，請另存到本機保險庫。"},13.0,if s.remote {LILAC} else {SOFT},false)
+        txt(mut v,"local",if s.remote {t(s.lang,"會切換到獨立的本機副本，原訂閱及更新功能保留在「訂閱管理」。")} else {t(s.lang,"變更只套用到本次使用。若要長期保留，請另存到本機保險庫。")},13.0,if s.remote {LILAC} else {SOFT},false)
         v.row("actions",ui.Box {align:.Center,gap:12.0}) {mut v =>
-            button(mut v,"cancel","","取消",false,.NodeCancel)
+            button(mut v,"cancel","",t(s.lang,"取消"),false,.NodeCancel)
             v.space()
-            if s.live || s.busy {txt(mut v,"locked",if s.live {"停止代理後即可儲存"} else {"請等待目前工作完成"},13.0,MUTED,true)}
+            if s.live || s.busy {txt(mut v,"locked",if s.live {t(s.lang,"停止代理後即可儲存")} else {t(s.lang,"請等待目前工作完成")},13.0,MUTED,true)}
             else {
-                if !s.remote { button(mut v,"duplicate","copy","另存副本",false,.NodeApply(true)) }
-                button(mut v,"apply","check",if s.remote {"建立本機副本"} else {"儲存變更"},true,.NodeApply(false))
+                if !s.remote { button(mut v,"duplicate","copy",t(s.lang,"另存副本"),false,.NodeApply(true)) }
+                button(mut v,"apply","check",if s.remote {t(s.lang,"建立本機副本")} else {t(s.lang,"儲存變更")},true,.NodeApply(false))
             }
         }
     }
@@ -100,20 +100,20 @@ fn nodes(mut v: ui.View<Msg>, s: State) {
     if s.editor.active { node_editor(mut v,s); return }
     if s.count == 0 {
         v.col("empty",block(mut v)) { mut v =>
-            heading(mut v,"nodes","還沒有節點","從訂閱網址、分享連結或本機保險庫加入第一個節點。")
+            heading(mut v,"nodes",t(s.lang,"還沒有節點"),t(s.lang,"從訂閱網址、分享連結或本機保險庫加入第一個節點。"))
             v.row("options",ui.Box {align:.Center,gap:12.0}) { mut v =>
-                button(mut v,"import","plus","匯入節點",true,.Go(2))
-                if s.saved { button(mut v,"vault","lock","解鎖保險庫",false,.Go(4)) }
+                button(mut v,"import","plus",t(s.lang,"匯入節點"),true,.Go(2))
+                if s.saved { button(mut v,"vault","lock",t(s.lang,"解鎖保險庫"),false,.Go(4)) }
             }
         }
         return
     }
-    edit(mut v,s,"搜尋名稱、主機或協定")
+    edit(mut v,s,t(s.lang,"搜尋名稱、主機或協定"))
     v.col("list",ui.Box { gap:5.0,pad:ui.Insets.all(12.0),style:panel(mut v) }) { mut v =>
         v.row("caption",ui.Box { align:.Center,h:.Fixed(35.0),pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
-            txt(mut v,"count","${s.total} / ${s.count} 個節點",14.0,WHITE,true)
+            txt(mut v,"count",dracula.format_text(t(s.lang,"{0} / {1} 個節點"), ["${s.total}", "${s.count}"]),14.0,WHITE,true)
             v.space()
-            txt(mut v,"help",if s.live {"停止代理後即可切換與編輯"} else {"選擇節點後回到總覽"},13.0,MUTED,false)
+            txt(mut v,"help",if s.live {t(s.lang,"停止代理後即可切換與編輯")} else {t(s.lang,"選擇節點後回到總覽")},13.0,MUTED,false)
         }
         for item in s.items {
             let chosen = item.id == s.selected
@@ -130,7 +130,7 @@ fn nodes(mut v: ui.View<Msg>, s: State) {
                     v.row("choose",ui.Box {w:.Hug}) { mut v => icon(mut v,if chosen {"check"} else {"arrow"},rgb(if chosen {LILAC} else {MUTED})) }
                 }
                 dracula.activate(mut v,item.name,.Select(item.id),.Radio(chosen))
-                if !s.live && !s.busy { button(mut v,"edit","","編輯",false,.NodeOpen(item.id)) }
+                if !s.live && !s.busy { button(mut v,"edit","",t(s.lang,"編輯"),false,.NodeOpen(item.id)) }
             }
         }
     }
@@ -139,43 +139,46 @@ fn nodes(mut v: ui.View<Msg>, s: State) {
 
 fn subscriptions(mut v: ui.View<Msg>, s: State) {
     v.col("new",block(mut v)) { mut v =>
-        heading(mut v,"sub","加入訂閱或節點","支援 HTTPS、分享連結、Base64、SIP008、Xray / sing-box JSON 與 Clash YAML 節點。")
-        edit(mut v,s,"訂閱網址或分享連結")
+        heading(mut v,"sub",t(s.lang,"加入訂閱或節點"),t(s.lang,"支援 HTTPS、分享連結、Base64、SIP008、Xray / sing-box JSON 與 Clash YAML 節點。"))
+        edit(mut v,s,t(s.lang,"訂閱網址或分享連結"))
         v.row("actions",ui.Box {gap:10.0,align:.Center}) { mut v =>
-            button(mut v,"add","plus",if s.busy {"處理中…"} else {"匯入內容"},true,.Run(1))
-            button(mut v,"paste","paste","從剪貼簿匯入",false,.Paste)
-            if !s.live && !s.busy {button(mut v,"manual","nodes","手動新增節點",false,.NodeNew)}
+            button(mut v,"add","plus",if s.busy {t(s.lang,"處理中…")} else {t(s.lang,"匯入內容")},true,.Run(1))
+            button(mut v,"paste","paste",t(s.lang,"從剪貼簿匯入"),false,.Paste)
+            if !s.live && !s.busy {button(mut v,"manual","nodes",t(s.lang,"手動新增節點"),false,.NodeNew)}
         }
-        txt(mut v,"hint",if s.count>0 {"最多保留 16 組來源。匯入相同訂閱網址會更新原有節點。"} else {"預設僅在本次使用。需要保留節點時，可在本機保險庫加密儲存。"},12.5,MUTED,false)
+        txt(mut v,"hint",if s.count>0 {t(s.lang,"最多保留 16 組來源。匯入相同訂閱網址會更新原有節點。")} else {t(s.lang,"預設僅在本次使用。需要保留節點時，可在本機保險庫加密儲存。")},12.5,MUTED,false)
     }
-    if s.count>0 {
+    transfer_entry(mut v,s)
+    // A transferred subscription can contain only its URL until the first refresh.
+    if s.count>0 || s.remote {
         v.col("current",block(mut v)) { mut v =>
-            heading(mut v,"link","目前的來源",if s.remote { s.source.clone() } else { "手動匯入" })
+            heading(mut v,"link",t(s.lang,"目前的來源"),if s.remote { s.source.clone() } else { t(s.lang,"手動匯入") })
             if !s.usage.is_empty() {txt(mut v,"usage",s.usage,13.5,GREEN,true)}
             v.row("actions",ui.Box {gap:10.0,align:.Center}) { mut v =>
-                button(mut v,"nodes","nodes","${s.count} 個節點",false,.Go(1))
-                if s.remote {button(mut v,"update","refresh","更新訂閱",false,.Run(2))}
+                if s.count>0 {button(mut v,"nodes","nodes",dracula.format_text(t(s.lang,"{0} 個節點"), ["${s.count}"]),false,.Go(1))}
+                else {txt(mut v,"empty",dracula.tr(s.lang,"Refresh to download nodes.","更新訂閱後即可下載節點。","更新订阅后即可下载节点。"),13.0,SOFT,false)}
+                if s.remote {button(mut v,"update","refresh",t(s.lang,"更新訂閱"),false,.Run(2))}
                 v.space()
-                confirm_action(mut v,s,"移除來源",18)
+                confirm_action(mut v,s,t(s.lang,"移除來源"),18)
             }
         }
         v.col("older",block(mut v)) { mut v =>
             v.row("title",ui.Box {align:.Center,gap:8.0}) { mut v =>
-                caption(mut v,"sub","其他來源  ·  ${s.sources.len()}")
+                caption(mut v,"sub",dracula.format_text(t(s.lang,"其他來源  ·  {0}"), ["${s.sources.len()}"]))
                 v.space()
-                confirm_action(mut v,s,"清空本次設定",10)
+                confirm_action(mut v,s,t(s.lang,"清空本次設定"),10)
             }
             for j in 0u64..s.sources.len() {
                 v.row_ix(j,ui.Box {gap:10.0,align:.Center}) { mut v =>
                     txt(mut v,"group",s.sources[j],14.0,WHITE,true)
                     v.space()
-                    button(mut v,"switch","arrow","切換",false,.Switch(j))
+                    button(mut v,"switch","arrow",t(s.lang,"切換"),false,.Switch(j))
                 }
             }
         }
     } else {
         v.col("privacy",block(mut v)) { mut v =>
-            heading(mut v,"lock","隱私提示","訂閱網址含有金鑰。使用剪貼簿匯入時，完整內容不會出現在畫面。")
+            heading(mut v,"lock",t(s.lang,"隱私提示"),t(s.lang,"訂閱網址含有金鑰。使用剪貼簿匯入時，完整內容不會出現在畫面。"))
         }
     }
 }
@@ -183,37 +186,79 @@ fn subscriptions(mut v: ui.View<Msg>, s: State) {
 fn vault_page(mut v: ui.View<Msg>, s: State) {
     let locked = s.saved && !s.unlocked
     v.col("vault", block(mut v)) { mut v =>
-        heading(mut v,"lock",if locked {"解鎖本機資料"} else if s.saved {"更新加密副本"} else {"加密儲存"},if locked {"解鎖會載入上次儲存的節點、訂閱和代理設定。"} else {"設定至少 8 個字元的密碼。密碼不會儲存在裝置上。"})
-        if locked || s.count>0 {
-            txt(mut v,"pass",if locked {"解鎖密碼"} else {"儲存密碼"},13.0,SOFT,true)
-            masked_input(mut v,"密碼","輸入密碼",s.field,false)
+        heading(mut v,"lock",if locked {t(s.lang,"解鎖本機資料")} else if s.saved {t(s.lang,"更新加密副本")} else {t(s.lang,"加密儲存")},if locked {t(s.lang,"解鎖會載入上次儲存的節點、訂閱和代理設定。")} else {t(s.lang,"設定至少 8 個字元的密碼。密碼不會儲存在裝置上。")})
+        if locked || s.count>0 || s.remote || s.rule_count>0 || s.list_count>0 || s.fallback>0 {
+            txt(mut v,"pass",if locked {t(s.lang,"解鎖密碼")} else {t(s.lang,"儲存密碼")},13.0,SOFT,true)
+            masked_input(mut v,t(s.lang,"密碼"),t(s.lang,"輸入密碼"),s.field,false)
             v.row("options",ui.Box {align:.Center,gap:10.0}) { mut v =>
-                if locked {button(mut v,"unlock","lock","解鎖並載入",true,.Run(7))}
-                else if s.saved && s.confirm != 6 {button(mut v,"replace","lock","更新加密副本",true,.Confirm(6))}
-                else {button(mut v,"save","lock",if s.saved {"確認覆寫舊副本"} else {"加密儲存"},true,.Run(6))}
+                if locked {button(mut v,"unlock","lock",t(s.lang,"解鎖並載入"),true,.Run(7))}
+                else if s.saved && s.confirm != 6 {button(mut v,"replace","lock",t(s.lang,"更新加密副本"),true,.Confirm(6))}
+                else {button(mut v,"save","lock",if s.saved {t(s.lang,"確認覆寫舊副本")} else {t(s.lang,"加密儲存")},true,.Run(6))}
                 if s.unlocked {
                     v.space()
-                    confirm_action(mut v,s,"刪除副本",8)
+                    confirm_action(mut v,s,t(s.lang,"刪除副本"),8)
                 }
             }
-        } else {button(mut v,"add","plus","先匯入節點",true,.Go(2))}
+        } else {button(mut v,"add","plus",t(s.lang,"先匯入節點"),true,.Go(2))}
     }
+    transfer_entry(mut v,s)
     v.col("info",block(mut v)) { mut v =>
-        heading(mut v,"chip","輕量執行","加密儲存後，關閉視窗並在終端機執行 mimo-lite，即可省下圖形介面用量。")
-        txt(mut v,"hint","請妥善保存密碼，遺失後無法復原。",12.5,MUTED,false)
+        heading(mut v,"chip",t(s.lang,"輕量執行"),t(s.lang,"加密儲存後，關閉視窗並在終端機執行 mimo-lite，即可省下圖形介面用量。"))
+        txt(mut v,"hint",t(s.lang,"請妥善保存密碼，遺失後無法復原。"),12.5,MUTED,false)
+    }
+}
+
+fn tun_details(mut v: ui.View<Msg>, s: State) {
+    let sing = s.engines.len()>2 && s.engines[2]==1
+    let mihomo = s.engines.len()>3 && s.engines[3]==1
+    let compatible = (sing && (s.engine==0 || s.engine==2)) || (mihomo && (s.engine==0 || s.engine==3))
+    let locked = s.live || s.busy
+    let debug = !s.tun && s.debug_on
+    let setup = !s.tun && (s.system || s.observing || !compatible)
+    let title = if s.live {t(s.lang,"請先停止代理，再切換 TUN")}
+        else if s.busy {t(s.lang,"請等待目前的工作完成，再切換 TUN")}
+        else if s.tun {t(s.lang,"下次啟動時只使用本機代理")}
+        else if debug {t(s.lang,"請先在「請求檢視」停止 HTTPS 偵錯")}
+        else if s.system {t(s.lang,"請先關閉系統代理")}
+        else if s.observing {t(s.lang,"請先關閉「目的地主機」")}
+        else if !sing && !mihomo {t(s.lang,"請先在「下載元件」安裝 sing-box 或 mihomo")}
+        else if !compatible {t(s.lang,"請改選「自動選擇」、sing-box 或 mihomo")}
+        else {t(s.lang,"TUN 僅限本次使用，需有管理員權限及 sing-box 或 mihomo")}
+    let detail = if s.tun {t(s.lang,"關閉 TUN 後，MimoTrip 將不再接管系統路由。")}
+        else {t(s.lang,"啟動代理時將變更系統路由並使用 Cloudflare DoH，可能影響其他 VPN。")}
+    v.row("tun-details",ui.Box {h:.Fixed(72.0),align:.Center,gap:10.0,pad:ui.Insets.xy(18.0,0.0),style:panel(mut v)}) {mut v =>
+        v.col("text",ui.Box {w:.Fill,gap:5.0}) {mut v =>
+            txt(mut v,"title",title,14.0,WHITE,true)
+            txt(mut v,"detail",detail,13.0,if s.tun {SOFT} else {0xf6c894},false)
+        }
+        button(mut v,"cancel","",t(s.lang,"取消"),false,.Confirm(0))
+        if !locked {
+            if debug {button(mut v,"debug","",t(s.lang,"請求檢視"),true,.Go(9))}
+            else if setup {button(mut v,"settings","",t(s.lang,"偏好設定"),true,.Go(3))}
+            else {button(mut v,"confirm","",if s.tun {t(s.lang,"關閉 TUN")} else {t(s.lang,"確認選用 TUN")},true,.Run(30))}
+        }
     }
 }
 
 fn settings(mut v: ui.View<Msg>, s: State) {
+    v.row("language",ui.Box {align:.Center,gap:12.0,pad:ui.Insets.xy(20.0,12.0),style:panel(mut v)}) {mut v =>
+        txt(mut v,"label",dracula.tr(s.lang,"Language","介面語言","界面语言"),15.0,WHITE,true)
+        v.space()
+        let active = match s.lang { .ZhHant => 0i32, .ZhHans => 1i32, .En => 2i32 }
+        dracula.segmented(mut v,"locale",["繁體中文","简体中文","English"],[0i32,1i32,2i32],active,
+            dracula.SegmentSpec {cell:100.0,track:rgb(0x292938),text:rgb(WHITE),thumb:rgb(LILAC),selected:rgb(INK)}) {i =>
+                Msg.Language(match i {1 => 1u64, 2 => 2u64, _ => 0u64})
+            }
+    }
     if s.confirm == 70 && s.packages.len()==6 && s.downloaded.len()==6 {
         v.col("packages",block(mut v)) {mut v =>
             v.row("top",ui.Box {align:.Center,gap:10.0}) {mut v =>
-                heading(mut v,"chip","下載元件","已內建 Rust Lite。選用元件從 GitHub 下載，安裝前會核對 SHA-256。")
+                heading(mut v,"chip",t(s.lang,"下載元件"),t(s.lang,"已內建 Rust Lite。選用元件從 GitHub 下載，安裝前會核對 SHA-256。"))
                 v.space()
-                button(mut v,"back","","返回偏好設定",false,.Confirm(0))
+                button(mut v,"back","",t(s.lang,"返回偏好設定"),false,.Confirm(0))
             }
-            let names: [str;6] = ["Xray-core","sing-box","mihomo","HTTPS 檢視工具","GeoIP","GeoSite"]
-            let tips: [str;6] = ["VLESS、REALITY、流量統計","TUN、Hysteria2","TUN、進階規則","擷取與改寫本機測試請求","依 IP 所屬地區分流","依網域分類分流"]
+            let names: [str;6] = ["Xray-core","sing-box","mihomo",t(s.lang,"HTTPS 檢視工具"),"GeoIP","GeoSite"]
+            let tips: [str;6] = [t(s.lang,"VLESS、REALITY、流量統計"),"TUN、Hysteria2",t(s.lang,"TUN、進階規則"),t(s.lang,"擷取與改寫本機測試請求"),t(s.lang,"依 IP 所屬地區分流"),t(s.lang,"依網域分類分流")]
             for i in 0u64..6u64 {
                 let ok = s.downloaded[i] == 1
                 let found = i < 3 && s.engines.len()>i+1 && s.engines[i+1] == 1
@@ -225,9 +270,9 @@ fn settings(mut v: ui.View<Msg>, s: State) {
                     }
                     v.space()
                     txt(mut v,"size",s.packages[i],13.0,SOFT,false)
-                    if s.busy {txt(mut v,"wait","處理中",13.0,MUTED,true)}
-                    else if s.live || s.debug_on {txt(mut v,"running","請先停止服務",13.0,MUTED,true)}
-                    else {button(mut v,"install","",if ok {"檢查與修復"} else if found {"另裝指定版"} else {"下載安裝"},!ok && !found,.RuleOp(43,i))}
+                    if s.busy {txt(mut v,"wait",t(s.lang,"處理中"),13.0,MUTED,true)}
+                    else if s.live || s.debug_on {txt(mut v,"running",t(s.lang,"請先停止服務"),13.0,MUTED,true)}
+                    else {button(mut v,"install","",if ok {t(s.lang,"檢查與修復")} else if found {t(s.lang,"另裝指定版")} else {t(s.lang,"下載安裝")},!ok && !found,.RuleOp(43,i))}
                 }
             }
         }
@@ -237,10 +282,10 @@ fn settings(mut v: ui.View<Msg>, s: State) {
         v.row("head",ui.Box {align:.Center,gap:12.0}) {mut v =>
             heading(mut v,"chip","Mimo Engine",s.core_hint)
             v.space()
-            button(mut v,"packages","","下載元件",false,.Confirm(70))
-            button(mut v,"refresh","refresh","重新檢查",false,.Run(11))
+            button(mut v,"packages","",t(s.lang,"下載元件"),false,.Confirm(70))
+            button(mut v,"refresh","refresh",t(s.lang,"重新檢查"),false,.Run(11))
         }
-        let choices: [str;5] = ["自動選擇","Xray-core","sing-box","mihomo","Rust Lite · 內建"]
+        let choices: [str;5] = [t(s.lang,"自動選擇"),"Xray-core","sing-box","mihomo",t(s.lang,"Rust Lite · 內建")]
         v.row("picker",ui.Box {gap:7.0}) {mut v =>
             for i in 0u64..5u64 {
                 let active = s.engine == i
@@ -254,55 +299,57 @@ fn settings(mut v: ui.View<Msg>, s: State) {
             }
         }
     }
-    v.col("tun",block(mut v)) {mut v =>
-        v.row("toggle",ui.Box {align:.Center,gap:12.0}) {mut v =>
-            heading(mut v,"nodes","TUN 虛擬網卡",if s.tun {"已選擇 TUN，僅限本次工作階段。"} else {"由 sing-box 或 mihomo 接管系統路由。需要管理員權限。"})
-            v.space()
-            if s.tun {button(mut v,"stop","","關閉 TUN",true,.Run(30))}
-            else if s.confirm==30 {
-                button(mut v,"dismiss","","取消",false,.Confirm(0))
-                button(mut v,"ok","","確認選用",true,.Run(30))
-            } else {button(mut v,"open","","選用 TUN",false,.Confirm(30))}
-        }
-        if s.confirm==30 || s.tun {
-            txt(mut v,"warning","啟動代理將變更系統路由，使用 Cloudflare DoH，可能影響其他 VPN。請先停止系統代理。",13.0,0xf6c894,false)
-        }
-    }
     v.col("proxy",block(mut v)) { mut v =>
-        heading(mut v,"link","本機代理","HTTP 與 SOCKS5 共用同一連接埠，僅限這台裝置存取。")
+        heading(mut v,"link",t(s.lang,"本機代理"),t(s.lang,"HTTP 與 SOCKS5 共用同一連接埠，僅限這台裝置存取。"))
         v.row("port",ui.Box {align:.Center,gap:14.0}) { mut v =>
             txt(mut v,"label","127.0.0.1",16.0,WHITE,true)
-            v.col("field",ui.Box { w:.Fixed(134.0) }) { mut v => edit(mut v,s,"連接埠") }
-            button(mut v,"set","check","套用",false,.Run(9))
+            v.col("field",ui.Box { w:.Fixed(134.0) }) { mut v => edit(mut v,s,t(s.lang,"連接埠")) }
+            button(mut v,"set","check",t(s.lang,"套用"),false,.Run(9))
             v.space()
-            button(mut v,"copy","copy","複製位址",false,.Copy)
+            button(mut v,"copy","copy",t(s.lang,"複製位址"),false,.Copy)
         }
     }
     v.col("permissions",block(mut v)) { mut v =>
-        setting(mut v,"system","系統代理",if s.system {"停止代理或正常退出時還原。"} else {"啟動後可套用到遵循系統代理設定的程式。"},s.system,16)
+        setting(mut v,s.lang,"system",t(s.lang,"系統代理"),if s.system {t(s.lang,"停止代理或正常退出時還原。")} else {t(s.lang,"啟動後可套用到遵循系統代理設定的程式。")},s.system,16)
         divider(mut v,"a")
-        setting(mut v,"traffic","流量統計","啟用後 Xray 統計及 pprof 診斷埠可供本機其他程式存取。",s.metered,22)
+        setting(mut v,s.lang,"traffic",t(s.lang,"流量統計"),t(s.lang,"僅在使用 Xray-core 時啟用。本機其他程式可存取統計及 pprof 診斷埠。"),s.metered,22)
         divider(mut v,"b")
-        setting(mut v,"targets","目的地主機","只在這次連線期間保存最多 128 個主機名稱或 IP 和次數。",s.observing,27)
-        txt(mut v,"help","請在代理停止時調整統計選項。停止後清除統計資料。",12.5,MUTED,false)
+        setting(mut v,s.lang,"targets",t(s.lang,"目的地主機"),t(s.lang,"只在這次連線期間保存最多 128 個主機名稱或 IP 和次數。"),s.observing,27)
+        txt(mut v,"help",t(s.lang,"請在代理停止時調整統計選項。停止後清除統計資料。"),12.5,MUTED,false)
     }
     v.col("runtime",block(mut v)) { mut v =>
-        v.row("stats",ui.Box {gap:18.0,align:.Center}) { mut v =>
-            txt(mut v,"ui","介面  ${s.memory}",14.0,LILAC,true)
-            txt(mut v,"process","${s.core_name}  ${s.core_ram}",14.0,GREEN,true)
-            v.space()
-            txt(mut v,"info","駐留記憶體  ·  RSS",12.5,MUTED,false)
+        if std.os.target() is .Windows {
+            v.row("total",ui.Box {gap:12.0,align:.Center}) {mut v =>
+                caption(mut v,"chip",t(s.lang,"記憶體合計"))
+                txt(mut v,"value",s.total_ram,17.0,WHITE,true)
+                v.space()
+                txt(mut v,"info",t(s.lang,"工作管理員  ·  私人工作集"),13.0,SOFT,true)
+            }
+            divider(mut v,"divider")
+            v.row("stats",ui.Box {gap:22.0,align:.Center}) {mut v =>
+                txt(mut v,"ui",dracula.format_text(t(s.lang,"介面  {0}"), ["${s.ui_ram}"]),13.5,LILAC,true)
+                txt(mut v,"tray",dracula.format_text(t(s.lang,"系統匣  {0}"), ["${s.tray_ram}"]),13.5,LILAC,true)
+                if s.system {txt(mut v,"helper",dracula.format_text(t(s.lang,"代理助手  {0}"), ["${s.helper_ram}"]),13.5,LILAC,true)}
+                txt(mut v,"process",dracula.format_text(t(s.lang,"核心  {0}"), ["${s.core_ram}"]),13.5,GREEN,true)
+            }
+        } else {
+            v.row("stats",ui.Box {gap:18.0,align:.Center}) { mut v =>
+                txt(mut v,"ui",dracula.format_text(t(s.lang,"介面  {0}"), ["${s.memory}"]),14.0,LILAC,true)
+                txt(mut v,"process","${s.core_name}  ${s.core_ram}",14.0,GREEN,true)
+                v.space()
+                txt(mut v,"info",t(s.lang,"駐留記憶體  ·  RSS"),12.5,MUTED,false)
+            }
         }
     }
 }
 
-fn setting(mut v:ui.View<Msg>, key:str,title:str,desc:str,enabled:bool,op:u64) {
+fn setting(mut v:ui.View<Msg>, lang:dracula.Locale, key:str,title:str,desc:str,enabled:bool,op:u64) {
     v.row(key,ui.Box {align:.Center,gap:14.0}) { mut v =>
         v.col("copy",ui.Box {gap:5.0}) {mut v =>
             txt(mut v,"title",title,15.0,WHITE,true)
             txt(mut v,"details",desc,13.0,SOFT,false)
         }
-        button(mut v,"toggle",if enabled {"check"} else {""},if enabled {"已開啟 · 關閉"} else {"開啟"},enabled,.Run(op))
+        button(mut v,"toggle",if enabled {"check"} else {""},if enabled {t(lang,"已開啟 · 關閉")} else {t(lang,"開啟")},enabled,.Run(op))
     }
 }
 
@@ -311,50 +358,53 @@ fn paginate(mut v:ui.View<Msg>,s:State,count:u64,step:u64) {
     if page.count <= 1 { return }
     page.keys(mut v) { offset => Msg.Page(offset) }
     v.row("pager",ui.Box {gap:12.0,align:.Center}) {mut v =>
-        if page.previous is .Some(i) { button(mut v,"prev","","上一頁",false,.Page(i)) }
+        if page.previous is .Some(i) { button(mut v,"prev","",t(s.lang,"上一頁"),false,.Page(i)) }
         v.space()
         txt(mut v,"keys","PgUp / PgDn",12.0,MUTED,false)
         txt(mut v,"current","${page.number}   /   ${page.count}",13.0,SOFT,true)
-        if page.next is .Some(i) { button(mut v,"next","","下一頁",false,.Page(i)) }
+        if page.next is .Some(i) { button(mut v,"next","",t(s.lang,"下一頁"),false,.Page(i)) }
     }
 }
 
-fn policies(mut v:ui.View<Msg>,s:State) {
+fn policies(mut v:ui.View<Msg>,s:State,w:f32) {
+    if s.share.active {rule_code_page(mut v,s,w);return}
+    if s.quick.active {quick_form(mut v,s,w);return}
     v.row("mode",ui.Box {align:.Center,gap:18.0}) {mut v =>
         modes(mut v,s,397.0)
-        txt(mut v,"scope",if s.live {"停止代理後即可修改"} else if s.tun {"TUN 進階規則使用 mihomo"} else {"只處理進入代理的連線"},13.0,SOFT,false)
+        txt(mut v,"scope",if s.live {t(s.lang,"可新增或編輯群組，手動規則需先停止代理。")} else if s.tun {t(s.lang,"TUN 進階規則使用 mihomo")} else {t(s.lang,"只處理進入代理的連線")},13.0,SOFT,false)
     }
+    quick_rules(mut v,s)
     v.col("new",block(mut v)) {mut v =>
-        heading(mut v,"rules","新增分流規則","點選下方範本，再修改程式名稱、網域或地區。第一條符合的規則會生效。")
+        heading(mut v,"rules",t(s.lang,"手動規則"),t(s.lang,"適合逐條設定例外，優先於群組比對。點選範本再修改。"))
         v.row("templates",ui.Box {gap:8.0,align:.Center}) {mut v =>
-            button(mut v,"allow","","程式直連",false,.Preset("PROCESS-NAME,example.exe,DIRECT"))
-            button(mut v,"deny","","封鎖程式",false,.Preset("PROCESS-NAME,example.exe,REJECT"))
+            button(mut v,"allow","",t(s.lang,"程式直連"),false,.Preset("PROCESS-NAME,example.exe,DIRECT"))
+            button(mut v,"deny","",t(s.lang,"封鎖程式"),false,.Preset("PROCESS-NAME,example.exe,REJECT"))
             button(mut v,"ip","","GeoIP",false,.Preset("GEOIP,TW,DIRECT"))
             button(mut v,"site","","GeoSite",false,.Preset("GEOSITE,category-ads-all,REJECT"))
-            button(mut v,"end","","其餘連線",false,.Preset("MATCH,PROXY"))
         }
         v.row("input",ui.Box {gap:12.0}) {mut v =>
             edit(mut v,s,"DOMAIN-SUFFIX,example.org,REJECT")
-            button(mut v,"add","plus","加入規則",true,.Run(14))
+            button(mut v,"add","plus",t(s.lang,"加入規則"),true,.Run(14))
         }
-        txt(mut v,"examples","PROXY 代理   ·   DIRECT 直連   ·   REJECT 封鎖   ·   MATCH 放在最後一行",12.5,MUTED,false)
+        txt(mut v,"examples",t(s.lang,"PROXY 代理   ·   DIRECT 直連   ·   REJECT 封鎖   ·   MATCH 放在最後一行"),12.5,MUTED,false)
         if s.by_geo || s.by_app {
-            txt(mut v,"advanced","進階分流使用 mihomo 或 Xray-core。程式名稱需與系統相符，GeoIP 比對已有的 IP。",12.5,LILAC,false)
+            txt(mut v,"advanced",t(s.lang,"進階分流使用 mihomo 或 Xray-core。程式名稱需與系統相符，GeoIP 比對已有的 IP。"),12.5,LILAC,false)
         }
     }
     v.col("entries",block(mut v)) {mut v =>
         v.row("actions",ui.Box {align:.Center,gap:10.0}) {mut v =>
-            caption(mut v,"sub","自訂規則  ·  ${s.rule_count}")
+            caption(mut v,"sub",dracula.format_text(t(s.lang,"手動  ·  {0}"), ["${s.rule_count}"]))
             v.space()
-            if s.rule_count>0 {button(mut v,"share","copy","複製共用規則",false,.CopyRules)}
-            button(mut v,"merge","paste","貼上合併",false,.Rules(true))
+            if s.rule_count>0 || s.list_count>0 {button(mut v,"share","copy",t(s.lang,"複製共用規則"),false,.CopyRules)}
+            button(mut v,"merge","paste",t(s.lang,"貼上合併"),false,.Rules(true))
             if s.confirm == 14 {
-                button(mut v,"cancel1","","取消",false,.Confirm(0))
-                button(mut v,"replace","","確認取代全部",false,.Rules(false))
-            } else {button(mut v,"paste","","從剪貼簿取代",false,.Confirm(14))}
-            if s.rule_count>0 {confirm_action(mut v,s,"清除全部",15)}
+                button(mut v,"cancel1","",t(s.lang,"取消"),false,.Confirm(0))
+                button(mut v,"replace","",t(s.lang,"確認取代"),false,.Rules(false))
+            } else {button(mut v,"paste","",t(s.lang,"從剪貼簿取代"),false,.Confirm(14))}
+            if s.rule_count>0 {confirm_action(mut v,s,t(s.lang,"清除手動"),15)}
         }
-        if s.rules.is_empty() {txt(mut v,"none","還沒有自訂規則。從「請求檢視」或「目的地主機」可以帶入網址。",13.0,MUTED,false)}
+        if s.confirm == 14 {txt(mut v,"warn",t(s.lang,"將取代手動規則和其餘連線設定，保留所有群組。"),13.0,LILAC,true)}
+        if s.rules.is_empty() {txt(mut v,"none",t(s.lang,"沒有手動例外。從「請求檢視」或「目的地主機」可以帶入網址。"),13.0,MUTED,false)}
         for j in 0u64..s.rules.len() {
             let i = j+s.offset
             v.row_ix(i,ui.Box {align:.Center,gap:11.0,h:.Fixed(37.0)}) {mut v =>
@@ -362,11 +412,11 @@ fn policies(mut v:ui.View<Msg>,s:State) {
                 txt(mut v,"rule",s.rules[j],13.5,WHITE,true)
                 v.space()
                 if s.confirm == 100+i {
-                    button(mut v,"cancel","","取消",false,.Confirm(0))
-                    button(mut v,"ok","","確認刪除",false,.RuleOp(23,i))
+                    button(mut v,"cancel","",t(s.lang,"取消"),false,.Confirm(0))
+                    button(mut v,"ok","",t(s.lang,"確認刪除"),false,.RuleOp(23,i))
                 } else {
-                    if i>0 {button(mut v,"up","","上移",false,.RuleOp(28,i))}
-                    button(mut v,"delete","","移除",false,.Confirm(100+i))
+                    if i>0 {button(mut v,"up","",t(s.lang,"上移"),false,.RuleOp(28,i))}
+                    button(mut v,"delete","",t(s.lang,"移除"),false,.Confirm(100+i))
                 }
             }
         }
@@ -376,25 +426,26 @@ fn policies(mut v:ui.View<Msg>,s:State) {
 
 fn diagnostics(mut v:ui.View<Msg>,s:State) {
     v.col("probe",block(mut v)) {mut v =>
-        heading(mut v,"pulse","連線測試","TCP 測試直連所選節點。HTTPS 測試會透過目前的代理模式請求 www.gstatic.com/generate_204。")
+        heading(mut v,"pulse",t(s.lang,"連線測試"),t(s.lang,"TCP 測試直連所選節點。HTTPS 測試會透過目前的代理模式請求 www.gstatic.com/generate_204。"))
         v.row("actions",ui.Box {align:.Center,gap:12.0}) {mut v =>
-            button(mut v,"tcp","pulse","TCP 延遲",false,.Run(5))
+            button(mut v,"tcp","pulse",t(s.lang,"TCP 延遲"),false,.Run(5))
             txt(mut v,"result",s.latency,14.0,LILAC,true)
             v.space()
-            if s.live {button(mut v,"https","check","測試 HTTPS",true,.Run(19))}
-            else {button(mut v,"proxy","home","回總覽啟動代理",false,.Go(0))}
+            if s.live {button(mut v,"https","check",t(s.lang,"測試 HTTPS"),true,.Run(19))}
+            else {button(mut v,"proxy","home",t(s.lang,"回總覽啟動代理"),false,.Go(0))}
         }
     }
     v.col("history",block(mut v)) {mut v =>
         v.row("header",ui.Box {align:.Center}) {mut v =>
-            caption(mut v,"clock","近期活動  ·  ${s.activity.len()} / 64")
+            caption(mut v,"clock",t(s.lang,"近期活動"))
             v.space()
-            button(mut v,"clear","","清除紀錄",false,.Run(21))
+            button(mut v,"more","log",t(s.lang,"應用程式日誌"),false,.Go(11))
         }
         for j in 0u64..s.activity.len() {
             v.row_ix(j,ui.Box {align:.Center,gap:12.0}) {mut v =>
                 dot(mut v,if j==0 {LILAC} else {0x444458})
-                txt(mut v,"action",s.activity[j],13.5,if j==0 {WHITE} else {SOFT},false)
+                v.text_box("action",s.activity[j],.Fill,.Hug,v.style(ui.Style {
+                    color:.Some(rgb(if j==0 {WHITE} else {SOFT})),font:ui.Font.sized(13.5,ui.FACE_REGULAR) }))
             }
         }
     }
@@ -405,10 +456,58 @@ fn secondary(mut v: ui.View<Msg>, s: State,w:f32) {
     if s.page == 2 { subscriptions(mut v,s) }
     if s.page == 3 { settings(mut v,s) }
     if s.page == 4 { vault_page(mut v,s) }
-    if s.page == 5 { policies(mut v,s) }
+    if s.page == 5 { policies(mut v,s,w) }
     if s.page == 6 { diagnostics(mut v,s) }
     if s.page == 7 { trends(mut v,s,w) }
     if s.page == 8 { routes(mut v,s,w) }
     if s.page == 9 { inspector(mut v,s) }
     if s.page == 10 { destinations(mut v,s) }
+}
+
+test "overview TUN switch opens and cancels without activating TUN" {
+    provide { Proxy, ui.WindowHost } {
+        let s = State {}
+        let scene = ui.Scene.open<Msg>(256,1010.0,696.0)
+        let sh = ui.FakeShell {}
+        let main = ui.key("app").child("main")
+        let details = main.child("tun-details")
+        refresh(mut s)
+        let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert scene.rect_of(details) is .None
+        assert dracula.testing.click(mut scene,mut s,main.child("controls").child("tun"),draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        assert s.confirm==30 && !s.tun && !s.live
+        let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert dracula.testing.click(mut scene,mut s,details.child("cancel"),draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert scene.rect_of(details) is .None
+        assert s.confirm==0 && !s.tun && !s.live && s.page==0
+    }
+}
+
+test "TUN confirmation requires a stopped proxy and compatible settings" {
+    let s = State {confirm:30,engines:[1,0,1,0,1]}
+    let scene = ui.Scene.open<Msg>(256,1010.0,696.0)
+    let sh = ui.FakeShell {}
+    let details = ui.key("app").child("main").child("tun-details")
+    let confirm = details.child("confirm")
+    let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+    assert scene.rect_of(confirm) is .Some(_)
+    s.engine = 4
+    scene.invalidate()
+    let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+    assert scene.rect_of(confirm) is .None
+    assert scene.rect_of(details.child("settings")) is .Some(_)
+    s.engine = 0
+    s.tun = true
+    s.live = true
+    scene.invalidate()
+    let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+    assert scene.rect_of(confirm) is .None
+    assert scene.rect_of(details.child("cancel")) is .Some(_)
+    s.live = false
+    scene.invalidate()
+    let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+    assert scene.rect_of(confirm) is .Some(_)
 }

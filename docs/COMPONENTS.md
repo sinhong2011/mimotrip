@@ -1,4 +1,4 @@
-# MimoTrip Proxy 0.3.1
+# MimoTrip Proxy 0.3.3
 
 本版支援 Windows x64、macOS arm64 和 Linux x64。請完整解壓，保留同層的程式、函式庫與授權文件。Windows 開啟 MimoTrip.exe，macOS 開啟 MimoTrip.app，Linux 執行 ./MimoTrip。Windows 發行檔沒有程式碼簽章。macOS 是本機臨時簽署，未經 Apple 公證。
 
@@ -26,6 +26,12 @@
 
 元件依內容雜湊分目錄保存。Windows 位於 `%LOCALAPPDATA%\MimoTrip\components`，macOS 位於 `~/Library/Application Support/MimoTrip/components`，Linux 位於 `$XDG_DATA_HOME/MimoTrip/components` 或 `~/.local/share/MimoTrip/components`。若要釋放已下載元件的空間，完全退出後只移除該 components 目錄，保留上層的保險庫。從完整舊版升級時建議解壓至新的目錄，以免繼續使用舊版隨附的檔案。
 
+## 快速設定分流
+
+在「規則分流」選「新增群組」，填名稱，貼上清單，例如 `example.org, api.test, 192.0.2.0/24`。也可逐行輸入，支援逗號、換行、去重和分頁預覽。要只讓這些網站經代理，選「含子網域」及「代理」，並將「其餘連線」設為「直連」，確認範圍後套用。未命中的連線會使用本機出口。手動規則優先於群組，群組按順序比對。停用單一群組仍保留「其餘連線」設定。選「自動」可還原本機及內網直連、其餘走代理。
+
+Windows 在程式完全退出時，可將只含網域和 IP 的 UTF-8 .txt 檔拖到 MimoTrip.exe 圖示上。程式會以檔名建立群組草稿，選中「含子網域」。按套用前不會更改設定。視窗最小化按鈕左方的圖示會收至系統匣，未套用的草稿會清除。
+
 ## 跨裝置共用分流
 
 將清單存為 UTF-8 文字，每行依序為類型、目標、動作，以半形逗號分隔，沒有標題列。上限 128 KiB、4,096 條。可將檔案放在 iCloud Drive、OneDrive 或 WebDAV 同步資料夾，建議由一台裝置維護。雲端服務同步檔案，MimoTrip 需手動匯入。
@@ -35,7 +41,7 @@ DOMAIN,api.example.org,PROXY
 DOMAIN-SUFFIX,example.org,DIRECT
 ```
 
-桌面「規則分流」可複製共用規則，再將檔案內容從剪貼簿合併。iPhone 和 iPad 新版原始碼在「規則分流」提供檔案匯入預覽和匯出。合併保留原順序，跳過相同規則，遇到相同條件但動作不同時停止。不會同步刪除或重排。桌面的程式、Geo 與 MATCH 規則留在本機。匯出前請檢查網域和 IP 清單是否涉及隱私。
+桌面「規則分流」可複製共用規則，再將檔案內容從剪貼簿合併。iPhone 和 iPad 新版原始碼在「規則分流」提供檔案匯入預覽和匯出。合併保留原順序，跳過相同規則，遇到相同條件但動作不同時停止。不會同步刪除或重排。匯出只包含啟用的網域及 IP 規則。群組名稱、停用項目、程式、Geo 與 MATCH 設定留在本機。匯出前請檢查網域和 IP 清單是否涉及隱私。
 
 規則依序比對。未指定最終動作時，本機網域和區網 IP 直連，其餘走代理。自訂規則只控制進入核心的流量。
 

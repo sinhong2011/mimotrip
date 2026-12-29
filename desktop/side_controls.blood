@@ -1,0 +1,130 @@
+namespace mimotrip
+
+priv fn side_power(mut v:ui.View<Msg>,s:State) {
+    let empty = !s.live && s.count==0 && s.mode!=2
+    let locked = empty && s.saved && !s.unlocked
+    let setup = !s.live && (empty || !s.ready)
+    let target = if locked {4u64} else if empty {2u64} else {3u64}
+    // Setup changes pages. Starting or stopping an existing profile stays in place.
+    let draft = s.editor.active || s.quick.active || s.confirm!=0 ||
+        (!s.field.is_empty() && !(s.page==3 && s.field=="${s.port}"))
+    let enabled = !s.busy && !(setup && (draft || s.page==target || s.preview))
+    let bg = if s.live {GREEN} else {LILAC}
+    let style = if enabled {
+        v.style(ui.Style {radius:12.0,bg:.Some(rgb(bg)),
+            hover_bg:.Some(rgb(if s.live {0x98f0d8} else {0xccc5ff})),
+            pressed_bg:.Some(rgb(if s.live {0x51bda3} else {0x9288df}))})
+    } else {fill(mut v,0x303142,12.0)}
+    v.row("power",ui.Box {w:.Fixed(36.0),h:.Fixed(36.0),align:.Center,justify:.Center,style}) {mut v =>
+        icon(mut v,"power",rgb(if !enabled {MUTED} else if s.live {0x10332c} else {0x211d40}))
+    }
+    if enabled {
+        let label = if s.live {t(s.lang,"停止代理")} else if locked {t(s.lang,"解鎖節點")} else if empty {t(s.lang,"匯入節點")}
+            else if !s.ready {t(s.lang,"下載核心")} else {t(s.lang,"啟動代理")}
+        dracula.activate(mut v,label,if setup {.Go(target)} else {.Run(4)})
+    }
+}
+
+priv fn side_tool(mut v:ui.View<Msg>,key:str,ico:str,title:str,label:str,enabled:bool,move msg:Msg) {
+    let style = if enabled {
+        v.style(ui.Style {radius:8.0,bg:.Some(rgb(0x2a2b3b)),hover_bg:.Some(rgb(0x3b3a54)),
+            pressed_bg:.Some(rgb(0x333049))})
+    } else {fill(mut v,0x252633,8.0)}
+    v.row(key,ui.Box {w:if title=="" {.Fixed(26.0)} else {.Fill},h:.Fixed(31.0),
+        align:.Center,justify:.Center,gap:4.0,style}) {mut v =>
+        icon(mut v,ico,rgb(if enabled {LILAC} else {MUTED}))
+        if title!="" {txt(mut v,"label",title,12.5,if enabled {WHITE} else {MUTED},true)}
+    }
+    if enabled {dracula.activate(mut v,label,move msg)}
+}
+
+fn side_controls(mut v:ui.View<Msg>,s:State) {
+    let panel_style = v.style(ui.Style {bg:.Some(rgb(0x1e1f2b)),radius:15.0,
+        border_w:1.0,border:.Some(rgb(0x333447))})
+    v.col("foot",ui.Box {pad:ui.Insets.all(10.0),gap:7.0,style:panel_style}) {mut v =>
+        v.row("core",ui.Box {h:.Fixed(38.0),align:.Center,gap:6.0}) {mut v =>
+            v.col("info",ui.Box {w:.Fill,gap:2.0}) {mut v =>
+                v.row("name",ui.Box {align:.Center,gap:6.0}) {mut v =>
+                    dot(mut v,if s.live {GREEN} else {MUTED})
+                    txt(mut v,"label",s.core_name,13.5,WHITE,true)
+                }
+                let status = if s.live {if s.uptime.is_empty() {t(s.lang,"運作中")} else {s.uptime.clone()}}
+                    else if s.busy {t(s.lang,"處理中…")} else {t(s.lang,"代理已停止")}
+                v.row("status",ui.Box {pad:ui.Insets {left:13.0}}) {mut v =>
+                    txt(mut v,"label",status,12.0,if s.live {GREEN} else {SOFT},true)
+                }
+            }
+            side_power(mut v,s)
+        }
+        divider(mut v,"line")
+        v.row("tools",ui.Box {gap:4.0,align:.Center}) {mut v =>
+            side_tool(mut v,"copy","copy",t(s.lang,"複製"),t(s.lang,"複製本機代理位址"),true,.Copy)
+            side_tool(mut v,"test","pulse",t(s.lang,"測試"),if s.live {t(s.lang,"測試 HTTPS 連線")} else {t(s.lang,"測試節點 TCP 延遲")},
+                !s.busy && (s.live || s.count>0),if s.live {.Run(19)} else {.Run(5)})
+            if s.tray && !(std.os.target() is .Windows) {
+                side_tool(mut v,"hide","tray","",t(s.lang,"收至系統匣"),!s.editor.active,.Tray(51,0))
+            }
+        }
+    }
+}
+
+// Record the native control's message without touching the proxy, tray or clipboard.
+priv fn capture_side_action(mut s:State,move msg:Msg,move cmds:ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Run(op) => s.notice = "run ${op}"
+        .Go(page) => s.notice = "go ${page}"
+        .Copy => s.notice = "copy"
+        _ => s.notice = "unexpected"
+    }
+    move cmds
+}
+
+test "sidebar controls fit the minimum window and dispatch only the requested action" {
+    let scene = ui.Scene.open<Msg>(256,1010.0,696.0)
+    let sh = ui.FakeShell {}
+    let side = ui.key("app").child("side")
+    let foot = side.child("foot")
+    let power = foot.child("core").child("power")
+    let copy = foot.child("tools").child("copy")
+    let probe = foot.child("tools").child("test")
+    let s = State {page:2,field:"draft",count:1,ready:true,tray:true,core_name:"Xray-core",uptime:"100:01:02"}
+    for live in [false,true] {
+        s.live = live
+        scene.invalidate()
+        let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let last = scene.rect_of(side.index(3)) ?? ui.Rect.zero()
+        let panel_rect = scene.rect_of(foot) ?? ui.Rect.zero()
+        let button_rect = scene.rect_of(power) ?? ui.Rect.zero()
+        let left = scene.rect_of(copy) ?? ui.Rect.zero()
+        let right = scene.rect_of(probe) ?? ui.Rect.zero()
+        assert panel_rect.y>=last.y+last.h && panel_rect.h<=106.0 && panel_rect.y+panel_rect.h<=696.0
+        assert button_rect.w==36.0 && button_rect.x+button_rect.w<=panel_rect.x+panel_rect.w
+        assert left.w==right.w && left.w>=50.0 && left.x+left.w<right.x && left.y==right.y
+        assert dracula.testing.click(mut scene,mut s,power,draw,capture_side_action)
+        assert s.notice=="run 4"
+        assert dracula.testing.click(mut scene,mut s,copy,draw,capture_side_action)
+        assert s.notice=="copy"
+        assert dracula.testing.click(mut scene,mut s,probe,draw,capture_side_action)
+        assert s.notice==if live {"run 19"} else {"run 5"}
+    }
+    s.busy = true
+    s.notice = ""
+    scene.invalidate()
+    let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+    assert dracula.testing.click(mut scene,mut s,power,draw,capture_side_action)
+    assert dracula.testing.click(mut scene,mut s,probe,draw,capture_side_action)
+    assert s.notice.is_empty()
+    s.busy = false
+    s.live = false
+    s.count = 0
+    s.page = 4
+    scene.invalidate()
+    let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+    assert dracula.testing.click(mut scene,mut s,power,draw,capture_side_action)
+    assert s.notice.is_empty()
+    s.field = ""
+    scene.invalidate()
+    let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+    assert dracula.testing.click(mut scene,mut s,power,draw,capture_side_action)
+    assert s.notice=="go 2"
+}

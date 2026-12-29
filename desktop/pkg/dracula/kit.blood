@@ -54,8 +54,12 @@ priv fn text_style(p: Palette, role: TextRole) -> ui.Style {
 
 /// One line in logical points. Keep whole grapheme clusters, including joined emoji.
 pub fn fit<Msg>(mut v: ui.View<Msg>, text: str, role: TextRole, width: f32) -> str {
+    fit_font(mut v, text, role.font(), width)
+}
+
+/// Measure with the same face and size used to draw the line.
+pub fn fit_font<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, width: f32) -> str {
     if !(width > 0.0) || text == "" { return "" }
-    let font = role.font()
     let line = ui.field_single_line(text)
     if v.measure_text(line, font) <= width { return line }
     if v.measure_text("…", font) > width { return "" }
@@ -71,7 +75,7 @@ pub fn fit<Msg>(mut v: ui.View<Msg>, text: str, role: TextRole, width: f32) -> s
         if v.measure_text("${line[0..ends[mid]]}…", font) <= width { lo = mid }
         else { hi = mid }
     }
-    "${line[0..ends[lo]]}…"
+    "${std.text.trim_end(line[0..ends[lo]])}…"
 }
 
 /// Intrinsic-width text, suitable for a toolbar or a short label.
@@ -153,7 +157,18 @@ pub fn field<Msg>(
         border_w: 1.0, border: .Some(p.line), hover_border: .Some(p.muted)
         pressed_border: .Some(p.ink), pad: ui.Insets.xy(12.0, 8.0), radius: 8.0
     })
-    v.text_field(key, hint, model, ui.FieldSpec { style, h: .Fixed { pt: 38.0 } }) { move change =>
+    styled_field(mut v, key, hint, model, ui.FieldSpec { style, h: .Fixed(38.0) }, move submit) { move change =>
+        edit(move change)
+    }
+}
+
+/// Custom font, height and focus treatment with the same IME rules as field().
+/// Use pressed_border and pressed_bg for neutral keyboard focus without a ring.
+pub fn styled_field<Msg>(
+    mut v: ui.View<Msg>, key: str, hint: str, model: ui.TextField, spec: ui.FieldSpec,
+    move submit: Msg, edit: |move ui.FieldChange| -> Msg,
+) {
+    v.text_field(key, hint, model, spec) { move change =>
         edit(move change)
     }
     if !model.read_only && model.marked_line == "" {

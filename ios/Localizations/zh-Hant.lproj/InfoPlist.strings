@@ -1,0 +1,2 @@
+"NSCameraUsageDescription" = "在你選擇掃描時，使用相機讀取節點、訂閱或規則群組 QR 碼。影像只在這台裝置辨識。";
+"NSLocalNetworkUsageDescription" = "在你選擇區域網路節點時，連線至指定的代理主機。";

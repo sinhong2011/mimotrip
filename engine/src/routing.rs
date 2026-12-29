@@ -66,6 +66,7 @@ pub fn validate(rules: &str) -> Result<(), String> {
 fn compile(rules: &str) -> Result<Vec<Value>, String> {
     let mut routes: Vec<Value> = Vec::new();
     let mut count = 0;
+    let mut fallback = None;
     for (index, line) in rules.trim_start_matches('\u{feff}').lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -74,6 +75,28 @@ fn compile(rules: &str) -> Result<Vec<Value>, String> {
         count += 1;
         if count > 4096 {
             return Err("最多支援 4096 條自訂規則".into());
+        }
+        if fallback.is_some() {
+            return Err(format!(
+                "規則第 {} 行位於 MATCH 之後，永遠不會生效",
+                index + 1
+            ));
+        }
+        if let Some((kind, target)) = line.split_once(',')
+            && kind.trim().eq_ignore_ascii_case("MATCH")
+        {
+            fallback = Some(match target.trim().to_ascii_uppercase().as_str() {
+                "DIRECT" => "direct",
+                "PROXY" => "proxy",
+                "REJECT" | "BLOCK" => "reject",
+                _ => {
+                    return Err(format!(
+                        "規則第 {} 行的動作必須是 DIRECT、PROXY 或 REJECT",
+                        index + 1
+                    ));
+                }
+            });
+            continue;
         }
         let (key, value, tag) =
             parse_line(line).map_err(|reason| format!("規則第 {} 行{reason}", index + 1))?;
@@ -87,6 +110,10 @@ fn compile(rules: &str) -> Result<Vec<Value>, String> {
         } else {
             routes.push(json!({"type":"field", (key):[value], "outboundTag":tag}));
         }
+    }
+    if let Some(target) = fallback {
+        routes.push(json!({"type":"field","network":"tcp,udp","outboundTag":target}));
+        return Ok(routes);
     }
     routes.push(json!({
         "type":"field", "outboundTag":"direct",

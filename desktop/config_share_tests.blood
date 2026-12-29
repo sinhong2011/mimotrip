@@ -1,0 +1,129 @@
+namespace mimotrip
+
+test "encrypted transfer edits only the masked field and keeps Unicode boundaries" {
+    let q = ConfigTransfer {phase:1}
+    edit_transfer_password(mut q,ui.FieldChange {operation:.Paste,text:" 甲乙丙丁戊己庚辛",selection:.{}})
+    assert !transfer_password_ready(q) && q.mask.value=="•".repeat(9)
+    edit_transfer_password(mut q,ui.FieldChange {operation:.Type,text:" ",selection:q.mask.selection})
+    assert q.password==" 甲乙丙丁戊己庚辛 " && transfer_password_ready(q)
+    q.mask.select_all()
+    assert q.mask.selected()=="•".repeat(10)
+    edit_transfer_password(mut q,ui.FieldChange {operation:.Cut,selection:.{anchor:6,caret:3}})
+    assert q.password==" 乙丙丁戊己庚辛 " && !transfer_password_ready(q)
+    edit_transfer_password(mut q,ui.FieldChange {operation:.Commit,text:"🔒",selection:q.mask.selection})
+    assert q.password==" 🔒乙丙丁戊己庚辛 " && transfer_password_ready(q)
+    q.mask.select_all()
+    edit_transfer_password(mut q,ui.FieldChange {operation:.Paste,text:"a".repeat(128),selection:q.mask.selection})
+    assert transfer_password_ready(q) && q.mask.value=="•".repeat(128)
+    edit_transfer_password(mut q,ui.FieldChange {operation:.Type,text:"x",selection:q.mask.selection})
+    assert q.overflow && !transfer_password_ready(q)
+    edit_transfer_password(mut q,ui.FieldChange {operation:.Backspace,selection:q.mask.selection})
+    assert transfer_password_ready(q) && q.password.len()==127
+    wipe_transfer_password(mut q)
+    assert q.password.is_empty() && q.mask.value.is_empty() && !q.overflow
+}
+
+test "encrypted transfer views fit small windows in all three languages" {
+    let scene = ui.Scene.open<Msg>(256,1010.0,696.0)
+    let sh = ui.FakeShell {}
+    let main = ui.key("app").child("main")
+    for lang in [dracula.Locale.En,dracula.Locale.ZhHans,dracula.Locale.ZhHant] {
+        let s = State {lang,page:2}
+        let root = main.child("body-2").child("transfer")
+        scene.invalidate()
+        let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let entry = scene.rect_of(root.child("receive")) ?? ui.Rect.zero()
+        assert entry.w>0.0 && entry.x+entry.w<=1010.0 && entry.y+entry.h<=696.0
+        for phase in [1u64,2u64,3u64,4u64,5u64] {
+            s.transfer = ConfigTransfer {phase,count:800,checked:7,total:128,received:77}
+            s.transfer.code = RuleCode {side:93}
+            if phase==1 || phase==4 {
+                edit_transfer_password(mut s.transfer,ui.FieldChange {operation:.Paste,text:"1234567890",selection:.{}})
+            }
+            if phase==1 || phase==5 {
+                for i in 0u64..TRANSFER_ROWS {
+                    s.transfer.rows.push(ConfigItem {index:i,kind:"subscription",title:"Example".repeat(20),
+                        detail:"Detail".repeat(40),checked:i!=3,disabled:i==3})
+                }
+            }
+            let panel = main.child("transfer-${phase}").child("config")
+            scene.invalidate()
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let control = if phase==1 || phase==4 {panel.child("unlock").child("input").child("submit")}
+                else if phase==2 {panel.child("content").child("guide").child("copy")}
+                else if phase==3 {panel.child("sources").child("paste")}
+                else {panel.child("commit").child("apply")}
+            let button_rect = scene.rect_of(control) ?? ui.Rect.zero()
+            assert button_rect.w>0.0 && button_rect.x+button_rect.w<=1010.0
+            assert button_rect.h>0.0 && button_rect.y+button_rect.h<=662.0
+        }
+    }
+}
+
+test "encrypted transfer clears the password on cancel navigation and tray" {
+    provide { Proxy, ui.WindowHost } {
+        let scene = ui.Scene.open<Msg>(256,1010.0,696.0)
+        for op in 0u64..3u64 {
+            let s = State {page:4,tray:true,transfer:ConfigTransfer {phase:4,total:1}}
+            send(mut scene,mut s,.ConfigPassword(ui.FieldChange {operation:.Paste,text:"0123456789",selection:.{}}))
+            assert s.transfer.password.len()==10 && s.field.is_empty()
+            if op==0 {send(mut scene,mut s,.Config(.Close))}
+            else if op==1 {send(mut scene,mut s,.Go(2))}
+            else {send(mut scene,mut s,.Tray(51,0))}
+            assert s.transfer.phase==0 && s.transfer.password.is_empty() && s.transfer.mask.value.is_empty()
+        }
+    }
+}
+
+test "encrypted transfer round trip previews a rule and applies only the checked item" {
+    provide { Proxy, ui.WindowHost } {
+        let s = State {}
+        let scene = ui.Scene.open<Msg>(256,1010.0,696.0)
+        let sh = ui.FakeShell {}
+        action(10,0,"")
+        defer action(10,0,"")
+        action(14,0,"DOMAIN,one.example,REJECT\nDOMAIN,two.example,DIRECT")
+        refresh(mut s)
+        send(mut scene,mut s,.Go(2))
+        send(mut scene,mut s,.Config(.Share))
+        assert s.transfer.phase==1 && s.transfer.checked>=2
+        let input = ui.key("app").child("main").child("transfer-1").child("config").child("unlock").child("input")
+        let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        scene.input_with(mut s,.Focus {id:input.child("password")},draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        for piece in [" 0123","45678 "] {
+            scene.input_with(mut s,.Commit {text:piece.clone()},draw,
+                |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        }
+        assert s.transfer.password==" 012345678 " && s.transfer.mask.value=="•".repeat(11)
+        assert dracula.testing.click(mut scene,mut s,input.child("submit"),draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        assert s.transfer.password.is_empty() && s.transfer.mask.value.is_empty()
+        let deadline = Proxy.number(91)+15000
+        while Proxy.number(70005)==1 && Proxy.number(91)<deadline {action(0,0,"")}
+        send(mut scene,mut s,.Tick)
+        assert s.transfer.phase==2 && s.transfer.code.side>=21 && s.transfer.code.error.is_empty()
+        let code = read_list(70005,0)
+        assert code.starts_with(CONFIG_PREFIX) && !code.contains("one.example") && !code.contains("012345678 ")
+        send(mut scene,mut s,.Config(.Close))
+        action(10,0,"")
+        refresh(mut s)
+        send(mut scene,mut s,.Go(4))
+        send(mut scene,mut s,.Config(.Receive))
+        assert s.transfer.phase==3
+        action(70005,0,code)
+        sync_transfer(mut s.transfer,s.lang)
+        assert s.transfer.phase==4
+        send(mut scene,mut s,.ConfigPassword(ui.FieldChange {operation:.Paste,text:" 012345678 ",selection:.{}}))
+        send(mut scene,mut s,.Config(.Unlock))
+        while Proxy.number(70005)==1 && Proxy.number(91)<deadline {action(0,0,"")}
+        send(mut scene,mut s,.Tick)
+        assert s.transfer.phase==5 && s.rule_count==0 && s.transfer.password.is_empty()
+        send(mut scene,mut s,.Config(.All(false)))
+        send(mut scene,mut s,.Config(.Toggle(1)))
+        assert s.transfer.checked==1 && s.rule_count==0 && s.transfer.rows[1].checked
+        send(mut scene,mut s,.Config(.Commit))
+        assert s.transfer.phase==0 && s.rule_count==1 && read(6,0).contains("two.example")
+    }
+}

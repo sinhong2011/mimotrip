@@ -1,31 +1,33 @@
 # MimoTrip Proxy
 
-[下載 0.3.1 桌面測試版](https://github.com/sinhong2011/mimotrip/releases/tag/v0.3.1) · [M1 Pro 實測](lab/mac-cold.md) · [建置](CONTRIBUTING.md) · [安全說明](SECURITY.md)
+Windows、macOS、Linux、iPhone 和 iPad 共用 Rust 分流引擎。桌面版內建 Rust Lite，Xray-core、sing-box、mihomo、Geo 資料和 HTTPS 工具可按需安裝。
 
-Windows、macOS、Linux、iPhone 與 iPad 共用一套 Rust 分流引擎。Blood 負責桌面介面，SwiftUI 負責 iOS 介面，Rust 管理設定與核心生命週期。支援自動選擇或手動切換 Xray-core、sing-box、mihomo 和 Rust Lite，每次只啟動一個核心。發行檔不含節點，請先核對發行頁上的 SHA-256 校驗檔。
+| 平台 | 安裝程式 | 免安裝版 |
+|---|---|---|
+| Windows x64 | [下載 EXE](https://github.com/sinhong2011/mimotrip/releases/latest/download/MimoTrip-Setup-x64.exe) | [ZIP](https://github.com/sinhong2011/mimotrip/releases/latest/download/MimoTrip-Windows-x64.zip) |
+| macOS 15+ · Apple Silicon | [下載 DMG](https://github.com/sinhong2011/mimotrip/releases/latest/download/MimoTrip.dmg) | [TAR.GZ](https://github.com/sinhong2011/mimotrip/releases/latest/download/MimoTrip-macOS-arm64.tar.gz) |
+| Ubuntu 24.04+ · amd64 | [下載 DEB](https://github.com/sinhong2011/mimotrip/releases/latest/download/MimoTrip-Linux-amd64.deb) | [TAR.GZ](https://github.com/sinhong2011/mimotrip/releases/latest/download/MimoTrip-Linux-x64.tar.gz) |
+
+[SHA-256 校驗碼](https://github.com/sinhong2011/mimotrip/releases/latest/download/SHA256SUMS.txt) · [歷史版本](https://github.com/sinhong2011/mimotrip/releases)
+
+Windows 安裝程式只安裝到目前的使用者帳號，尚未做程式碼簽署。macOS 使用臨時簽章，尚未經 Apple 公證。Linux 的 DEB 需要 glibc 2.39 或更新版本。
+
+## 0.3.3 更新
+
+- **跨裝置分享**。桌面到「訂閱管理」或「本機保險庫」，iOS 到「匯入節點」或「工具」。選擇節點、訂閱、分流群組、單條規則及連線偏好，輸入獨立密碼後顯示加密 QR 碼。較大的設定會分頁。
+- **先預覽再合併**。接收端可掃碼、從 QR 圖片讀取或貼上加密文字，解密後逐項勾選。Linux 支援圖片和文字。匯入不會自動下載、連線或改系統代理。保留至下次啟動需另存到保險庫或鑰匙圈。
+- **桌面操作**。Windows 視窗圓角隨縮放比例調整，最大化時填滿螢幕。側欄新增可搜尋、篩選、複製及清空的應用程式日誌，保留最近 64 筆事件。
+- **流量統計**。新設定預設開啟，保留之前手動關閉的選擇。目前只有 Xray-core 回報數據，不會為了計量而切換核心。目的地主機觀察預設關閉。
+
+[加密 QR 操作說明](docs/CONFIG-QR.md) · [安裝元件](docs/COMPONENTS.md) · [行動版](ios/README.md) · [建置](CONTRIBUTING.md) · [發佈流程](docs/RELEASE.md) · [安全說明](SECURITY.md)
 
 ## 快速開始
-
-[安裝元件與共用分流](docs/COMPONENTS.md) · [iPhone 和 iPad 原始碼與建置](ios/README.md) · [Mimo Engine](ENGINES.md)
-
-桌面 0.3.1 內建 **Rust Lite**，解壓後就能使用相容的節點。需要 Xray-core、sing-box 或 mihomo 時再到「偏好設定 → 下載元件」安裝。只使用一般網域分流時可略過 GeoIP、GeoSite 和 HTTPS 檢視工具。已有合適的本機核心可以直接使用。安裝時會核對下載檔與解壓後的 SHA-256。[固定版本與校驗碼](src/components.json)隨程式發行。升級時請將新版解壓至新目錄。
-
-| 下載 | 壓縮大小 |
-| --- | ---: |
-| [Windows x64](https://github.com/sinhong2011/mimotrip/releases/download/v0.3.1/MimoTrip-minimal-windows-x64.zip) | 17.46 MB |
-| [macOS arm64](https://github.com/sinhong2011/mimotrip/releases/download/v0.3.1/MimoTrip-minimal-mac-arm64.tar.gz) | 15.77 MB |
-| [Linux x64](https://github.com/sinhong2011/mimotrip/releases/download/v0.3.1/MimoTrip-minimal-linux-x64.tar.gz) | 19.30 MB |
-
-- 桌面和 iOS 均可手動建立 VLESS、VMess、Trojan、Shadowsocks 及 Hysteria2 節點，預覽後再加入。iOS 左上角可掃描 QR 碼，在清單右滑收藏，左滑編輯或移除本機節點。
-- 桌面「代理節點」與 iOS 節點資訊頁提供「編輯節點」。可更新名稱、主機、連接埠、SNI 和認證資料，或用一條分享連結替換。請在停止連線後操作，再手動儲存至保險庫或鑰匙圈。
-- 共用規則可放在雲端同步資料夾，桌面「規則分流」使用「複製共用規則」與「貼上合併」，iOS 可直接匯入和匯出 UTF-8 文字檔。合併跳過重複項目，衝突時不覆寫原設定。節點密鑰和訂閱網址不在共用清單內。
-- Linux 請安裝中文字型。若使用 C 語系時中文字呈現方框，可在有繁體中文 locale 的系統使用 LANG=zh_TW.UTF-8 ./MimoTrip。
 
 這次 macOS arm64 主程式的最低系統版本為 15.0。按需安裝的 sing-box 需要 macOS 26 或以上。在 15.x 上請選擇其他相容核心。實機建置和測試使用 Apple Silicon。
 
 | 平台 | 開啟方式 | 目前驗證範圍 |
 |---|---|---|
-| Windows x64 | 完整解壓後執行 `MimoTrip.exe`，請保留同層的 `MimoTrip-ui.exe` | Windows x64 桌面與本機轉發 |
+| Windows x64 | 安裝或完整解壓後執行 `MimoTrip.exe`，請保留同層的 `MimoTrip-ui.exe` | Windows x64 桌面與本機轉發 |
 | macOS Apple Silicon | 開啟 `MimoTrip.app` | M1 Pro、macOS 27.3，本機臨時簽署，未公證。主程式建置目標 15.0，未在舊版系統或 Intel Mac 實測 |
 | Linux x64 | 解壓並保留執行權限，執行 `./MimoTrip` | Ubuntu / WSL 的本機測試，圖形介面需要相容的顯示環境 |
 
@@ -58,7 +60,25 @@ Windows、macOS、Linux、iPhone 與 iPad 共用一套 Rust 分流引擎。Blood
 5. 行動版在總覽啟動 VPN，首次需要批准系統設定。這可能中斷其他 VPN。日常版提出 IPv4、IPv6 預設路由，DNS 設為 `1.1.1.1` 與 `1.0.0.1`。停止請在 App 中斷連線。
 6. 要保留設定，桌面手動儲存至「本機保險庫」，行動版手動儲存至本機鑰匙圈。後續異動需再次儲存。節點 QR 碼可用 MimoTrip 掃描，顯示前會提示憑證風險，60 秒後或切至背景會隱藏。
 
-桌面按 Esc 回到總覽。**Windows 和 macOS 可從側欄收至系統匣。** 在 Mac 上也可按 ⌘H 或在選單列圖示按右鍵，選「收至選單列」。 視窗程序會完整退出，代理核心與系統匣繼續運作。左鍵點系統匣圖示或再次啟動 MimoTrip 可開回原頁。已套用的設定留在本次工作階段，未送出的輸入、搜尋和確認對話框會清空。收起後仍能使用已解鎖的節點，請勿把它當成鎖定保險庫。
+### 快速設定分流群組（桌面 0.3.2 及 iOS Build 9 起）
+
+若只想讓一批網站走代理，在桌面版「規則分流」選「新增群組」，或在 iOS「分流規則」按「新增規則組」。命名後貼上清單，例如 `example.org, api.example.net, 192.0.2.0/24`，也可逐行輸入。選「代理」，按需要包含子網域。若選「其餘連線」或「其他流量」為「直連」，所有沒被規則命中的連線都會經本機出口。此設定由所有群組共用，停用單一群組不會重設它。保留「自動」則本機和內網直連，其餘走代理。
+
+桌面群組編輯器按視窗大小調整每頁行數與欄數。搜尋不分大小寫，保留清單原有編號。「複製全部」包含未顯示的項目。可用 Page Up 和 Page Down 翻頁。
+
+### 用 QR 碼分享分流
+
+在桌面版「規則分流」選群組旁的「分享」，在安裝 Build 10 或更新版本的 iPhone 或 iPad 首頁按掃描鍵，或從相片讀取。反方向可在 iOS 群組按分享，複製分享碼，到電腦的「規則分流」按「貼上分享碼」。Build 9 尚未支援群組碼。
+
+每個 QR 碼只帶一個群組的名稱、網域或 IP 清單、是否涵蓋子網域、命中動作及「其餘連線」。不會附上原有節點、密碼、訂閱或程式清單。任何看到 QR 碼的人都能讀取群組內容，請先檢查是否包含私人網域。接收端會建立新草稿，套用後預設啟用。確認前請留意「其餘連線」變更會影響所有未命中的流量。超過 1,800 位元組的分享碼需分拆群組。
+
+使用桌面本機代理時可直接新增和編輯群組。按「套用並重連」會短暫中斷連線。若已啟用系統代理或 TUN，請先停止代理。左下角電源鍵控制本機代理，旁邊可複製位址、測試連線。TUN 改在「連線總覽」設定。Windows 記憶體卡顯示介面、常駐程序及核心的私人工作集，與工作管理員的取樣時間可能不同。
+
+Windows 完全退出後，可把只含網域或 IP 的 UTF-8 .txt 檔拖到 `MimoTrip.exe` 上，程式會用檔名建立群組草稿。先核對清單和「含子網域」選項，再決定是否套用。這類清單與「共用規則」使用的三欄文字格式不同。
+
+桌面先比對手動規則，再按群組順序比對。iOS 依清單順序比對，首條命中即生效。iOS 請按右上角確認儲存，下次連線套用。要保留到下次開啟，請儲存至桌面保險庫或 iOS 鑰匙圈。跨裝置共用文字只包含啟用中的網域及 IP 規則，不會帶入群組名稱、停用項目、程式規則或其他流量設定。
+
+桌面按 Esc 回到總覽。Windows 0.3.2 的「收至系統匣」圖示位於最小化按鈕左側。macOS 可用側欄按鈕、⌘H 或在選單列圖示按右鍵，選「收至選單列」。 視窗程序會完整退出，代理核心與系統匣繼續運作。左鍵點系統匣圖示或再次啟動 MimoTrip 可開回原頁。已套用的設定留在本次工作階段，未送出的輸入、搜尋和確認對話框會清空。收起後仍能使用已解鎖的節點，請勿把它當成鎖定保險庫。
 
 一般最小化仍保留視窗，按主視窗的關閉鍵會退出整個應用程式。Mac 收起時切換成原生選單程序，還原時重建 Blood 視窗。Linux 收起時仍保留介面資源。Windows 與 macOS 左鍵顯示視窗、右鍵開啟選單，Linux 依桌面環境對 StatusNotifier 的支援而定。
 

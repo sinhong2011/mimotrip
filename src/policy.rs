@@ -38,7 +38,7 @@ pub fn needs_geo(text: &str) -> bool {
 }
 
 fn advanced(text: &str) -> bool {
-    needs_process(text) || needs_geo(text) || contains(text, &["MATCH"])
+    needs_process(text) || needs_geo(text)
 }
 
 fn label(value: &str) -> bool {

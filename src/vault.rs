@@ -15,7 +15,7 @@ use tempfile::NamedTempFile;
 use zeroize::Zeroizing;
 
 const VERSION: &[u8; 4] = b"MTR1";
-const MAX_DATA: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_DATA: usize = 4 * 1024 * 1024;
 const INVALID: &str = "密碼錯誤或本機資料已損壞";
 const WRITE_ERROR: &str = "無法儲存本機資料，請檢查磁碟空間和存取權限";
 type Header = [u8; 32];

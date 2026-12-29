@@ -3,7 +3,7 @@ import Foundation
 enum Route: String, Codable, CaseIterable, Identifiable {
     case rule, proxy, direct
     var id: String { rawValue }
-    var title: String { switch self { case .rule: "規則"; case .proxy: "全域"; case .direct: "直連" } }
+    var title: String { switch self { case .rule: MLS("規則"); case .proxy: MLS("全域"); case .direct: MLS("直連") } }
     var icon: String { switch self { case .rule: "arrow.triangle.branch"; case .proxy: "globe"; case .direct: "arrow.forward" } }
 }
 
@@ -23,6 +23,19 @@ struct Library: Codable {
     var mode: Route = .proxy
     var rules = ""
     var url: String?
+    // Older vaults store a single source. It still owns unpinned nodes
+    // unless they belong to one of the additional feeds.
+    struct Feed: Codable {
+        let url: String
+        var nodes = Set<UUID>()
+        var info: SubscriptionInfo?
+    }
+    var additionalFeeds: [Feed]?
+    var subscriptions: [String] { [url].compactMap { $0 } + (additionalFeeds ?? []).map(\.url) }
+    func source(for id: UUID) -> String? {
+        if localEdits?.contains(id) == true { return nil }
+        return additionalFeeds?.first { $0.nodes.contains(id) }?.url ?? url
+    }
     var current: ProxyNode? { nodes.first { $0.id == selected } ?? nodes.first }
 }
 
@@ -70,6 +83,9 @@ extension Library {
         if source != nil {
             if localEdits == nil { localEdits = [] }
             localEdits?.insert(original.id)
+            if let index = additionalFeeds?.firstIndex(where: { $0.nodes.contains(original.id) }) {
+                additionalFeeds?[index].nodes.remove(original.id)
+            }
         }
     }
 
@@ -106,11 +122,36 @@ extension Library {
         selected = previous.flatMap { ids.contains($0) ? $0 : nil } ?? output.first?.id
         if !append && source != url { selectedGroup = nil }
         nodes = output
+        additionalFeeds = nil
         localEdits = pinned.isEmpty ? nil : Set(pinned.values.map(\.id))
         url = source
         subscriptionInfo = details
         favorites = favorites?.intersection(ids)
         recent = recent?.filter(ids.contains)
+    }
+
+    // Run the normal identity/duplicate reconciliation with every other
+    // provider temporarily pinned. Restore their ownership on the new list.
+    mutating func refresh(_ incoming: [ProxyNode], from address: String, info: SubscriptionInfo?) throws {
+        guard subscriptions.contains(address) else { throw InputError.invalid }
+        guard var feeds = additionalFeeds, !feeds.isEmpty else {
+            return try replace(incoming, source: address, details: info, append: false)
+        }
+        let protected = nodes.filter { source(for: $0.id) != address }
+        let keep = Set(protected.map(\.id))
+        var next = self
+        next.localEdits = keep
+        next.url = address
+        try next.replace(incoming, source: address, details: info, append: false)
+        if let index = feeds.firstIndex(where: { $0.url == address }) {
+            feeds[index].nodes = Set(next.nodes.map(\.id)).subtracting(keep)
+            feeds[index].info = info
+            next.subscriptionInfo = subscriptionInfo
+        }
+        next.url = url
+        next.localEdits = localEdits
+        next.additionalFeeds = feeds
+        self = next
     }
 
     mutating func remember(_ id:UUID) {
@@ -178,6 +219,8 @@ struct SubscriptionChange: Identifiable {
     let id = UUID()
     let url: String
     private let expectedNodes:[ProxyNode]
+    private let expectedSources: [String]
+    private let incoming: [ProxyNode]
     let nodes:[ProxyNode]
     let info:SubscriptionInfo?
     let added,removed:[ProxyNode]
@@ -185,7 +228,9 @@ struct SubscriptionChange: Identifiable {
     let losesSelection:Bool
     init(prior:Library,nodes:[ProxyNode],url:String,info:SubscriptionInfo?) throws {
         var next = prior
-        try next.replace(nodes,source:url,details:info,append:false)
+        try next.refresh(nodes, from: url, info: info)
+        self.incoming = nodes
+        expectedSources = prior.subscriptions
         self.url = url
         expectedNodes = prior.nodes
         self.nodes = next.nodes
@@ -198,7 +243,7 @@ struct SubscriptionChange: Identifiable {
         losesSelection = prior.current.map{ !valid.contains($0.id) } ?? false
     }
     func apply(to library:inout Library) throws {
-        guard library.url == url, library.nodes == expectedNodes else {throw InputError.invalid}
-        try library.replace(nodes,source:url,details:info,append:false)
+        guard library.subscriptions == expectedSources, library.nodes == expectedNodes else {throw InputError.invalid}
+        try library.refresh(incoming, from: url, info: info)
     }
 }

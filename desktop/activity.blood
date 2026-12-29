@@ -1,0 +1,154 @@
+namespace mimotrip
+
+struct LogEntry { stamp:str, error:bool, message:str }
+struct EventLog {
+    rows: Vec<LogEntry> = []
+    query: str = ""
+    filter: u64 = 0
+    matches: Vec<u64> = []
+    errors: u64 = 0
+}
+
+fn filter_log(mut log: EventLog) {
+    let query = std.text.lower(log.query.trim())
+    log.matches.clear()
+    for i in 0u64..log.rows.len() {
+        let row = log.rows[i]
+        let level = if row.error {2u64} else {1u64}
+        if (log.filter==0 || log.filter==level) &&
+            (query.is_empty() || row.stamp.contains(query) || std.text.lower(row.message).contains(query)) {
+            log.matches.push(i)
+        }
+    }
+}
+
+priv fn parse_log(mut log: EventLog, data:str) {
+    log.rows.clear()
+    log.errors = 0
+    for line in data.split("\n") {
+        let parts = line.split("\t")
+        if parts.len()==3 && (parts[1]=="INFO" || parts[1]=="ERROR") {
+            let error = parts[1]=="ERROR"
+            if error { log.errors+=1 }
+            log.rows.push(LogEntry {stamp:parts[0].clone(), error, message:parts[2].clone()})
+        }
+    }
+    filter_log(mut log)
+}
+
+fn load_log(mut log: EventLog) needs { Proxy } {
+    let data = dracula.read_utf8(32768,32768) {mut out => Proxy.display(71000,0,mut out)} ?? ""
+    parse_log(mut log,data)
+}
+
+// Copy exactly the displayed snapshot. Never append live status or raw inputs.
+fn copy_log(log:EventLog) -> str {
+    let lines:Vec<str> = []
+    for i in log.matches {
+        let row = log.rows[i]
+        let level = if row.error {"ERROR"} else {"INFO"}
+        lines.push("${row.stamp} UTC  [${level}]  ${row.message}")
+    }
+    std.text.join(lines,"\n")
+}
+
+fn event_log(mut v:ui.View<Msg>,s:State) {
+    let log = s.log
+    let count = log.rows.len()
+    let found = log.matches.len()
+    v.col("logs",ui.Box {h:.Fill,gap:14.0,pad:ui.Insets.all(20.0),style:panel(mut v)}) {mut v =>
+        v.row("header",ui.Box {align:.Center,gap:10.0,h:.Fixed(44.0)}) {mut v =>
+            heading(mut v,"log",t(s.lang,"本次工作階段"),t(s.lang,"只在記憶體保留最近 64 筆事件。最新事件在上方。"))
+            if count>0 && s.confirm==21 {
+                button(mut v,"cancel","",t(s.lang,"取消"),false,.Confirm(0))
+                button(mut v,"confirm","trash",t(s.lang,"確認清除全部"),false,.Run(21))
+            } else {
+                if found>0 {button(mut v,"copy","copy",t(s.lang,"複製結果"),false,.LogCopy)}
+                if count>0 {button(mut v,"clear","trash",t(s.lang,"清除全部"),false,.Confirm(21))}
+            }
+        }
+        v.row("filters",ui.Box {align:.Center,gap:8.0}) {mut v =>
+            let labels = [t(s.lang,"全部"),t(s.lang,"一般"),t(s.lang,"錯誤")]
+            let counts = [count,count-log.errors,log.errors]
+            for i in 0u64..3u64 {
+                rule_choice(mut v,"${labels[i]}  ${counts[i]}",i,log.filter,.LogFilter(i))
+            }
+            v.spacer("gap",.Fixed(6.0),.Fixed(1.0))
+            let spec = input_spec(mut v)
+            spec.h = .Fixed(BUTTON_HEIGHT)
+            v.field("query",t(s.lang,"搜尋時間或訊息"),log.query,spec) {move text => .LogSearch(move text)}
+            if !log.query.is_empty() {button(mut v,"reset","",t(s.lang,"清除"),false,.LogSearch(""))}
+        }
+        divider(mut v,"line")
+        if found==0 {
+            v.col("empty",ui.Box {h:.Fill,gap:12.0,align:.Center,justify:.Center}) {mut v =>
+                mark(mut v,"clock",0x302c4c,LILAC)
+                txt(mut v,"hint",if count==0 {t(s.lang,"暫無活動")} else {t(s.lang,"沒有符合條件的事件")},14.0,SOFT,true)
+            }
+        } else {
+            v.scroll("entries-${log.filter}",ui.Box {h:.Fill,gap:4.0}) {mut v =>
+                for i in log.matches {
+                    let row = log.rows[i]
+                    let color = if row.error {0xffaaa8u32} else {GREEN}
+                    v.row_ix(i,ui.Box {gap:16.0,align:.Center,pad:ui.Insets.xy(12.0,11.0),
+                        style:fill(mut v,if row.error {0x352531} else {0x21222e},10.0)}) {mut v =>
+                        v.row("time",ui.Box {w:.Fixed(102.0),align:.Center,gap:5.0}) {mut v =>
+                            txt(mut v,"stamp",row.stamp,13.0,WHITE,true)
+                            txt(mut v,"zone","UTC",11.0,MUTED,true)
+                        }
+                        v.row("level",ui.Box {w:.Fixed(64.0),align:.Center,gap:7.0}) {mut v =>
+                            dot(mut v,color)
+                            txt(mut v,"tag",if row.error {t(s.lang,"錯誤")} else {t(s.lang,"一般")},12.5,color,true)
+                        }
+                        let style = v.style(ui.Style {font:ui.Font.sized(13.5,ui.FACE_REGULAR),color:.Some(rgb(WHITE))})
+                        v.text_box("message",row.message,.Fill,.Hug,style)
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "log search and severity filters also restrict copies" {
+    let log = EventLog {}
+    parse_log(mut log,"20:01:15\tERROR\tCould not start\n20:01:12\tINFO\tStarted\nbad row")
+    assert log.errors==1 && log.matches.len()==2
+    log.query = " START "
+    log.filter = 2
+    filter_log(mut log)
+    assert copy_log(log)=="20:01:15 UTC  [ERROR]  Could not start"
+    log.filter = 0
+    log.query = "01:12"
+    filter_log(mut log)
+    assert copy_log(log)=="20:01:12 UTC  [INFO]  Started"
+    parse_log(mut log,"")
+    assert copy_log(log).is_empty() && log.matches.is_empty() && log.errors==0
+}
+
+test "log navigation, filters and clear work at minimum width" {
+    provide { Proxy, ui.WindowHost } {
+        let s = State {lang:.En}
+        let scene = ui.Scene.open<Msg>(256,1010.0,696.0)
+        let sh = ui.FakeShell {}
+        let app = ui.key("app")
+        let logs = app.child("main").child("logs")
+        action(10,0,"")
+        action(21,0,"")
+        action(3,99,"")
+        refresh(mut s)
+        let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        for id in [app.child("side").index(11),logs.child("filters").index(2),
+            logs.child("header").child("clear"),logs.child("header").child("confirm")] {
+            assert dracula.testing.click(mut scene,mut s,id,draw,
+                |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert s.page==11
+            if id==logs.child("filters").index(2) {
+                assert s.log.matches.len()==1 && s.log.errors==1 && s.log.filter==2
+                let copy = scene.rect_of(logs.child("header").child("copy")) ?? ui.Rect.zero()
+                assert copy.w>0.0 && copy.x+copy.w<1010.0
+            }
+        }
+        assert s.log.rows.is_empty() && Proxy.number(17)==0
+    }
+}

@@ -27,7 +27,7 @@ PRIVATE_DIRS = {".git", ".ssh", ".aws", ".gnupg", ".mitmproxy", "secrets", "priv
 PRODUCTS = (".xcframework", ".framework", ".xcodeproj", ".xcworkspace", ".xcarchive",
             ".xcresult", ".app", ".appex", ".dsym", ".trace")
 TEXT = set("""
-    .blood .rs .swift .go .py .sh .ps1 .mjs .js .ts .h .c .m .mm .cpp .hpp
+    .blood .rs .swift .go .py .sh .ps1 .iss .mjs .js .ts .h .c .m .mm .cpp .hpp
     .md .txt .toml .lock .json .jsonl .yml .yaml .mod .sum .modulemap .plist
     .entitlements .rc .css .html .xml .csv .strings .xcstrings .xcprivacy
 """.split())
@@ -71,7 +71,7 @@ TEMPLATE_FILES = {
     "ios/App/ImportSource.swift", "ios/App/Model.swift", "ios/App/RuleQuick.swift", "ios/App/TunnelLab.swift",
     "ios/Tests/ProfilesTests.swift", "lab/services.py",
     "src/desktop_tun.rs", "src/engine_runtime.rs", "src/import.rs", "src/loopback.rs",
-    "src/policy.rs", "src/session_tests.rs", "src/tray.rs", "src/tray_linux.rs",
+    "src/policy.rs", "src/quick_route_test.rs", "src/quick_rules.rs", "src/session_tests.rs", "src/tray.rs", "src/tray_linux.rs",
 }
 
 

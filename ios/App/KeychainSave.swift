@@ -46,19 +46,20 @@ struct KeychainSave: View {
 
     private var detail: String {
         switch state {
-        case .unavailable: return "請解鎖後重新開啟，原有副本會保留。"
-        case .empty: return "加入節點或分流規則後，可儲存在這台裝置。"
-        case .failed: return "變更仍在記憶體中，解鎖後可重試。"
-        case .saving: return "正在更新本機鑰匙圈。"
-        case .saved: return "已保存在這台裝置的鑰匙圈。"
-        case .edited where app.removingStoredNodes: return "儲存後，本機副本將不再保留節點。"
+        case .unavailable: return MLS("請解鎖後重新開啟，原有副本會保留。")
+        case .empty: return MLS("加入節點或分流規則後，可儲存在這台裝置。")
+        case .failed: return MLS("變更仍在記憶體中，解鎖後可重試。")
+        case .saving: return MLS("正在更新本機鑰匙圈。")
+        case .saved: return MLS("已保存在這台裝置的鑰匙圈。")
+        case .edited where app.removingStoredNodes: return MLS("儲存後，本機副本將不再保留節點。")
         case .edited, .temporary:
             var counts: [String] = []
-            if !app.library.nodes.isEmpty { counts.append("\(app.library.nodes.count) 個節點") }
-            if app.library.url != nil { counts.append("訂閱") }
-            let rules = app.library.rules.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("#") }.count
-            if rules > 0 { counts.append("\(rules) 條規則") }
-            if counts.isEmpty { counts.append("代理設定") }
+            if !app.library.nodes.isEmpty { counts.append(MLS("%d 個節點", app.library.nodes.count)) }
+            if app.library.url != nil { counts.append(MLS("訂閱")) }
+            if app.ruleSummary.count > 0 { counts.append(app.ruleSummary.countLabel) }
+            if app.ruleSummary.fallback != .automatic { counts.append(app.ruleSummary.policyLabel) }
+            else if app.ruleSummary.count == 0 && !app.library.rules.isEmpty { counts.append(MLS("規則設定")) }
+            if counts.isEmpty { counts.append(MLS("代理設定")) }
             return counts.joined(separator: " · ")
         }
     }
@@ -76,7 +77,7 @@ struct KeychainSave: View {
                 .background(state.color.opacity(0.13), in: RoundedRectangle(cornerRadius: 13))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(state.rawValue)
+                Text(MLS(state.rawValue))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(state == .saved || state == .failed ? state.color : .white)
                 Text(detail)
@@ -84,7 +85,7 @@ struct KeychainSave: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("本機鑰匙圈")
-            .accessibilityValue(Text(state.rawValue))
+            .accessibilityValue(Text(MLS(state.rawValue)))
             .accessibilityHint(Text(detail))
             .accessibilityIdentifier("keychain.status")
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -97,14 +98,14 @@ struct KeychainSave: View {
             Button {
                 if app.removingStoredNodes { confirmingRemoval = true } else { save() }
             } label: {
-                Text(state == .failed ? "重試" : app.saved ? "儲存變更" : "存入鑰匙圈")
+                Text(state == .failed ? MLS("重試") : app.saved ? MLS("儲存變更") : MLS("存入鑰匙圈"))
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 15).frame(minHeight: 44)
                     .background(Color.lavender, in: Capsule()).foregroundStyle(Color.night)
             }
             .buttonStyle(.plain)
             .disabled(!app.canSave).opacity(app.canSave ? 1 : 0.55)
-            .accessibilityLabel(state == .failed ? "重試儲存到本機鑰匙圈" : "儲存到本機鑰匙圈")
+            .accessibilityLabel(state == .failed ? MLS("重試儲存到本機鑰匙圈") : MLS("儲存到本機鑰匙圈"))
             .accessibilityHint("只更新這台裝置的節點、訂閱、規則與設定")
             .accessibilityIdentifier("keychain.save")
             .confirmationDialog("將鑰匙圈的節點清單清空？", isPresented: $confirmingRemoval, titleVisibility: .visible) {

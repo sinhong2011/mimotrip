@@ -11,7 +11,7 @@ enum RustLite {
 
     private enum Failure: LocalizedError {
         case setup
-        var errorDescription: String? { "Rust Lite 無法啟動，請檢查節點及代理設定。" }
+        var errorDescription: String? { MLS("Rust Lite 無法啟動，請檢查節點及代理設定。") }
     }
 
     private static func check(_ status: XrayStatus) throws {

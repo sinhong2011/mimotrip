@@ -99,8 +99,8 @@ def temporary_profile(scratch):
 
 
 @contextmanager
-def isolated(exe, split, engine):
-    scratch = ROOT / "target"
+def isolated(exe, split, engine, scratch=None):
+    scratch = scratch or ROOT / "target"
     scratch.mkdir(exist_ok=True)
     with temporary_profile(scratch) as work, ExitStack() as stack:
         hashes = {}
@@ -269,7 +269,14 @@ class Trial:
             proc.TerminateProcess(child, 73)
         elif how == "button":
             scale = dpi(self.hwnd) / 96
-            x, y = int(68 * scale), gui.GetClientRect(self.hwnd)[3] - int(110 * scale)
+            _, _, width, height = gui.GetClientRect(self.hwnd)
+            top = gui.GetWindowRect(self.hwnd)[1]
+            # Unified Windows builds use a compact tray icon before the three
+            # caption buttons. Keep the legacy sidebar target for --compare.
+            if gui.ClientToScreen(self.hwnd, (0, 0))[1] - top <= 16 * scale:
+                x, y = width - round(170 * scale), round(30 * scale)
+            else:
+                x, y = int(68 * scale), height - int(110 * scale)
             for msg, key in [(con.WM_MOUSEMOVE, 0), (con.WM_LBUTTONDOWN, con.MK_LBUTTON),
                              (con.WM_LBUTTONUP, 0)]:
                 self.post(self.hwnd, "ui" if child else "parent", msg, key, x | (y << 16))

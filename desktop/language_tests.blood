@@ -1,0 +1,38 @@
+namespace mimotrip
+
+test "language picker refreshes all pages and preserves the unsaved port" {
+    provide { Proxy, ui.WindowHost } {
+        let s = State {}
+        let scene = ui.Scene.open<Msg>(256,1010.0,696.0)
+        let sh = ui.FakeShell {}
+        let old = Proxy.number(LANGUAGE)
+        defer action(LANGUAGE,old,"")
+        let mode = Proxy.number(12)
+        let preview = Proxy.number(97)
+        let picker = ui.key("app").child("main").child("body-3").child("language").child("locale").child("set")
+        let names: [str;3] = ["偏好設定","偏好设置","Preferences"]
+        for index in [1u64,2u64,0u64] {
+            send(mut scene,mut s,.Go(3))
+            s.field = "20480"
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert dracula.testing.click(mut scene,mut s,picker.child("c${index}"),draw,
+                |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+            assert s.lang == ui_locale(index) && s.field == "20480"
+            assert t(s.lang,"偏好設定") == names[index]
+            assert Proxy.number(LANGUAGE) == index
+            assert Proxy.number(12) == mode && Proxy.number(97) == preview
+            for page in 0u64..12u64 {
+                send(mut scene,mut s,.Go(page))
+                let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+                assert s.page == page && s.lang == ui_locale(index)
+            }
+        }
+    }
+}
+
+test "built-in translations do not interpret user content as labels or fields" {
+    assert ui_locale(99) == .ZhHant
+    assert t(.ZhHans,"系統代理") == "系统代理"
+    assert t(.En,"系統代理") == "System proxy"
+    assert dracula.format_text(t(.En,"編輯 {0}"),["系統代理 {1}"]) == "Edit 系統代理 {1}"
+}

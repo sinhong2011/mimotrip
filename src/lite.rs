@@ -35,6 +35,7 @@ fn saved_config(selection: Option<Selection>) -> Result<(u16, Engine, Value), St
         crate::installed(),
         false,
         false,
+        None,
     )?;
     Ok((p.port, plan.engine, plan.config))
 }

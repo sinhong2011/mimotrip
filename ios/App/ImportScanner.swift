@@ -9,6 +9,9 @@ struct ImportScanner: View {
     @Environment(\.scenePhase) private var phase
     @State private var state: CameraPhase = .checking
     @State private var retry = 0
+    @State private var processing = false
+    @State private var issue: String?
+    @State var batch: ConfigFrames? = nil
     var openImporter: (() -> Void)? = nil
     let picked: (String) -> Void
 
@@ -23,7 +26,7 @@ struct ImportScanner: View {
                     ProgressView().tint(.lavender)
                 } else if state == .ready {
                     ZStack {
-                        CameraReader(picked: picked) { state = .unavailable }
+                        CameraReader(picked: receive) { state = .unavailable }
                             .clipped()
                         Image(systemName: "viewfinder")
                             .resizable().scaledToFit().frame(maxWidth: 330, maxHeight: 330)
@@ -32,13 +35,16 @@ struct ImportScanner: View {
                             .allowsHitTesting(false).accessibilityHidden(true)
                     }
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        Label("將一個 QR 碼放進畫面，辨識後再確認匯入。", systemImage: "qrcode.viewfinder")
-                            .font(.callout.weight(.medium)).padding(20)
+                        VStack(alignment: .leading, spacing: 10) {
+                            if let batch { ConfigProgress(batch: batch) }
+                            else { Label("將一個 QR 碼放進畫面，辨識後再確認匯入。", systemImage: "qrcode.viewfinder") }
+                            if let issue { Text(issue).foregroundStyle(.orange) }
+                        }.font(.callout.weight(.medium)).padding(20)
                             .frame(maxWidth: .infinity).background(.ultraThinMaterial)
                     }
                 } else {
                     ContentUnavailableView {
-                        Label(state == .denied ? "相機權限已關閉" : "無法使用相機掃描", systemImage: "camera.fill")
+                        Label(state == .denied ? MLS("相機權限已關閉") : MLS("無法使用相機掃描"), systemImage: "camera.fill")
                     } description: {
                         Text("你仍可返回匯入畫面，選擇相片中的 QR 碼，或直接貼上連結。")
                     } actions: {
@@ -62,13 +68,23 @@ struct ImportScanner: View {
         }
         .task(id: phase == .active ? retry : -1) {
             guard phase == .active else { state = .checking; return }
-            #if targetEnvironment(simulator)
-            if ProcessInfo.processInfo.arguments.contains("--ui-scan-qr") {
+            #if targetEnvironment(simulator) || MIMO_PREVIEW
+            if ProcessInfo.processInfo.arguments.contains("--ui-config-qr") {
+                try? await Task.sleep(for: .milliseconds(450))
+                let value = await Task.detached(priority: .userInitiated) {
+                    try? ImportSource.fixtureConfigQR()
+                }.value
+                guard !Task.isCancelled else { return }
+                if let value { receive(value) } else { state = .unavailable }
+                return
+            }
+            let rules = ProcessInfo.processInfo.arguments.contains("--ui-rule-qr")
+            if rules || ProcessInfo.processInfo.arguments.contains("--ui-scan-qr") {
                 // Same handoff as the camera delegate. Exercise QR encoding,
-                // Vision decoding, sheet dismissal and the real Rust importer.
+                // Vision decoding, sheet dismissal and the real import flow.
                 try? await Task.sleep(for: .milliseconds(450))
                 guard !Task.isCancelled else { return }
-                if let link = ImportSource.fixtureQR() { picked(link) }
+                if let link = ImportSource.fixtureQR(rules: rules) { picked(link) }
                 else { state = .unavailable }
                 return
             }
@@ -84,6 +100,26 @@ struct ImportScanner: View {
             case .denied: state = .denied
             default: state = .unsupported
             }
+        }
+    }
+
+    private func receive(_ text: String) {
+        guard !processing else { return }
+        processing = true
+        guard batch != nil || ConfigFrames.recognizes(text) else { picked(text); return }
+        let previous = batch?.frames ?? []
+        Task {
+            do {
+                let next = try await Task.detached(priority: .userInitiated) {
+                    try ConfigFrames.collect(text, after: previous)
+                }.value
+                if next.complete { picked(next.frames.joined(separator: "\n")); return }
+                issue = nil
+                batch = next
+            } catch {
+                issue = (error as? EngineBridge.Failure)?.reason ?? MLS("無效的加密設定碼。")
+            }
+            processing = false
         }
     }
 }
@@ -118,6 +154,7 @@ private struct CameraReader: UIViewControllerRepresentable {
 
     @MainActor final class Coordinator: NSObject, DataScannerViewControllerDelegate {
         private let reader: CameraReader
+        private var lastValue: String?
         var done = false
         init(_ reader: CameraReader) { self.reader = reader }
 
@@ -140,7 +177,9 @@ private struct CameraReader: UIViewControllerRepresentable {
         private func recognize(_ scanner: DataScannerViewController, _ items: [RecognizedItem]) {
             for case .barcode(let barcode) in items {
                 guard let value = barcode.payloadStringValue, !value.isEmpty else { continue }
-                finish(scanner, value: value)
+                guard !done, lastValue != value else { return }
+                lastValue = value
+                reader.picked(value)
                 return
             }
         }

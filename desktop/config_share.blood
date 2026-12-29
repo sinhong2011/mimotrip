@@ -1,0 +1,182 @@
+namespace mimotrip
+
+// The host owns the transfer. Fetch only the current page of redacted previews
+// or the encrypted QR being displayed, never the decrypted configuration.
+enum ConfigAction {
+    Share, Receive, Close, Toggle(u64), All(bool), Page(u64)
+    ReadImage(bool), Paste, Copy, Unlock, Commit
+}
+
+struct ConfigItem {
+    index:u64
+    kind:str
+    title:str
+    detail:str
+    checked:bool
+    disabled:bool
+}
+
+const TRANSFER_ROWS:u64 = 6
+const CONFIG_PREFIX:str = "mimotrip://config/v1/"
+
+struct ConfigTransfer {
+    phase:u64 = 0
+    busy:bool = false
+    error:str = ""
+    count:u64 = 0
+    checked:u64 = 0
+    offset:u64 = 0
+    rows:Vec<ConfigItem> = []
+    total:u64 = 0
+    received:u64 = 0
+    code:RuleCode = RuleCode {}
+    copied:bool = false
+    mask:ui.TextField = ui.TextField {}
+    password:str = ""
+    overflow:bool = false
+}
+
+fn wipe_transfer_password(mut q:ConfigTransfer) {
+    std.text.zeroize(mut q.password)
+    q.password = ""
+    q.mask = ui.TextField {rev:q.mask.rev+1}
+    q.overflow = false
+}
+
+fn close_transfer(mut q:ConfigTransfer) needs { Proxy } {
+    if q.phase==0 && !q.busy {return}
+    wipe_transfer_password(mut q)
+    q = ConfigTransfer {}
+    action(70001,0,"")
+}
+
+// The native text field, accessibility tree, clipboard and undo history only
+// see bullets. Each bullet represents one Unicode scalar, including spaces.
+priv fn password_byte(text:str,masked_byte:u64) -> u64 {
+    let remaining = masked_byte / "•".len()
+    for (i,_char) in text.char_indices() {
+        if remaining==0 {return i}
+        remaining-=1
+    }
+    text.len()
+}
+
+fn edit_transfer_password(mut q:ConfigTransfer,move change:ui.FieldChange) {
+    defer std.text.zeroize(mut change.text)
+    if q.busy || (q.phase!=1 && q.phase!=4) {return}
+    let .Some(span) = dracula.edit_span(mut q.mask,change) else {return}
+    let start = password_byte(q.password,span.start)
+    let end = password_byte(q.password,span.end)
+    q.overflow = change.text.len()>128-(q.password.len()-(end-start))
+    if q.overflow {return}
+    let next = std.text.Builder.with_capacity(128)
+    next.push_str_range(q.password,0,start)
+    next.push_str(change.text)
+    next.push_str_range(q.password,end,q.password.len()-end)
+    std.text.zeroize(mut q.password)
+    q.password = std.text.Builder.finish(move next)
+    let cursor = span.start + "•".len()*change.text.char_count()
+    q.mask = ui.TextField {value:"•".repeat(q.password.char_count()),rev:q.mask.rev+1,selection:.{anchor:cursor,caret:cursor}}
+    q.error = ""
+}
+
+fn transfer_password_ready(q:ConfigTransfer) -> bool {
+    !q.overflow && q.password.len()<=128 && q.password.char_count()>=10 && !q.password.trim_view().is_empty()
+}
+
+fn sync_transfer(mut q:ConfigTransfer,lang:dracula.Locale) needs { Proxy } {
+    let phase = Proxy.number(70000)
+    if phase!=q.phase {
+        wipe_transfer_password(mut q)
+        q = ConfigTransfer {phase}
+    }
+    q.busy = Proxy.number(70005)==1
+    q.error = if Proxy.number(70006)==1 {read(70006,0)} else {""}
+    if q.busy || phase==0 {return}
+    if phase==1 || phase==5 {
+        q.count = Proxy.number(70001)
+        q.checked = Proxy.number(70002)
+        let page = dracula.Page.at(q.count,TRANSFER_ROWS,q.offset)
+        q.offset = page.start
+        q.rows.clear()
+        for i in page.start..page.end {
+            let state = read(70002,i)
+            q.rows.push(ConfigItem {index:i,kind:read(70007,i),title:read(70000,i),detail:read(70001,i),
+                checked:state=="1",disabled:state!="0" && state!="1"})
+        }
+    } else {
+        q.total = Proxy.number(70003)
+        q.received = Proxy.number(70004)
+        if phase==2 {
+            q.offset = dracula.Page.at(q.total,1,q.offset).start
+            let link = read_list(70003,q.offset)
+            if link.starts_with(CONFIG_PREFIX) && link.len()>CONFIG_PREFIX.len() {
+                q.code = parse_code_matrix(lang,link,read_list(70004,q.offset))
+            } else {
+                q.code = parse_code_matrix(lang,"","")
+            }
+        }
+    }
+}
+
+fn update_transfer(mut s:State,move event:ConfigAction) needs { Proxy, ui.WindowHost } {
+    if event is .Close {close_transfer(mut s.transfer);return}
+    if s.transfer.busy {return}
+    let phase = s.transfer.phase
+    let selecting = phase==1 || phase==5
+    match event {
+        .Share | .Receive => {
+            if phase!=0 || s.busy {return}
+            s.confirm = 0
+            if s.page==4 {std.text.zeroize(mut s.field);s.field = ""}
+            action(if event is .Share {70000} else {70005},0,"")
+        }
+        .Close => return
+        .Toggle(i) => {
+            if !selecting || i<s.transfer.offset || i-s.transfer.offset>=s.transfer.rows.len() {return}
+            if s.transfer.rows[i-s.transfer.offset].disabled {return}
+            action(70002,i,"")
+        }
+        .All(yes) => {
+            if !selecting {return}
+            action(70003,if yes {1} else {0},"")
+        }
+        .Page(i) => {
+            if !selecting && phase!=2 {return}
+            s.transfer.offset = i
+        }
+        .ReadImage(camera) => {
+            if phase!=3 {return}
+            action(70006,if camera {1} else {0},"")
+        }
+        .Paste => {
+            if phase!=3 {return}
+            let clip = ui.engine.host_clipboard_read(s.host) ?? ""
+            if clip.is_empty() {
+                s.transfer.error = dracula.tr(s.lang,"Copy an encrypted config code first.","請先複製加密設定碼。","请先复制加密配置码。")
+                return
+            }
+            action(70005,0,clip)
+        }
+        .Copy => {
+            if phase!=2 {return}
+            let all = read_list(70005,0)
+            s.transfer.copied = all.starts_with(CONFIG_PREFIX) && ui.engine.host_clipboard_write(s.host,all)
+            s.transfer.error = if s.transfer.copied {""} else {t(s.lang,"無法寫入剪貼簿")}
+            return
+        }
+        .Unlock => {
+            if (phase!=1 && phase!=4) || !transfer_password_ready(s.transfer) {return}
+            if phase==1 && s.transfer.checked==0 {return}
+            let bytes = std.bytes.of_str(s.transfer.password)
+            defer bytes.zeroize()
+            Proxy.action(if phase==1 {70004} else {70007},0,bytes.view_of())
+            wipe_transfer_password(mut s.transfer)
+        }
+        .Commit => {
+            if phase!=5 || s.live || s.busy || s.system || s.tun || s.debug_on || s.transfer.checked==0 {return}
+            action(70008,0,"")
+        }
+    }
+    sync_transfer(mut s.transfer,s.lang)
+}

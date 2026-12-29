@@ -83,7 +83,7 @@ pub struct Meter {
 }
 
 impl Meter {
-    pub fn start(port: u16) -> Self {
+    pub fn start(port: u16) -> Option<Self> {
         let data = Arc::new(Mutex::new(Snapshot::default()));
         let shared = Arc::clone(&data);
         let (stop, rx) = mpsc::channel();
@@ -107,8 +107,12 @@ impl Meter {
                     }
                 }
             })
-            .ok();
-        Self { data, stop, worker }
+            .ok()?;
+        Some(Self {
+            data,
+            stop,
+            worker: Some(worker),
+        })
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -238,7 +242,7 @@ mod tests {
         assert_eq!(cfg["metrics"]["listen"], format!("127.0.0.1:{metrics}"));
         drop(local);
         let _core = crate::runtime::start(&exe, &cfg, port).unwrap();
-        let meter = Meter::start(metrics);
+        let meter = Meter::start(metrics).unwrap();
         let timeout = Duration::from_secs(4);
         let mut c = TcpStream::connect_timeout(&SocketAddr::from((LOCAL, port)), timeout).unwrap();
         c.set_read_timeout(Some(timeout)).unwrap();

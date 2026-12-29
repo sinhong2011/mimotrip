@@ -4,6 +4,28 @@ import Foundation
 @main
 struct RuleFileTests {
     static func main() throws {
+        let groups = "\u{feff}  # MimoTrip-Group-v1 marker\r\nDOMAIN,one.test,DIRECT\r\n" +
+            "DOMAIN,two.test,PROXY\n# /MimoTrip-Group-v1\n  # DOMAIN,paused.test,REJECT\n  \n"
+        let automatic = RuleFile.Summary(groups)
+        precondition(automatic.count == 2 && automatic.fallback == .automatic)
+        let actions: [(String, RuleFile.Summary.Fallback)] = [
+            ("DIRECT", .direct), ("Proxy", .proxy), ("REJECT", .block), ("block", .block)
+        ]
+        for (token, policy) in actions {
+            let terminal = " match , \(token)  \n# local notes\n"
+            let summary = RuleFile.Summary(groups + terminal)
+            precondition(summary.count == 2 && summary.fallback == policy)
+            precondition(summary.fallback.explanation != automatic.fallback.explanation)
+            let only = RuleFile.Summary(terminal)
+            precondition(only.count == 0 && only.fallback == policy)
+        }
+        precondition(RuleFile.Summary("# MATCH,PROXY\n  # paused").count == 0)
+        precondition(RuleFile.Summary("# MATCH,DIRECT").fallback == .automatic)
+        precondition(RuleFile.Summary("DOMAIN,match,REJECT").count == 1)
+        precondition(RuleFile.Summary("MATCH,BLOCK\nMATCH,DIRECT").fallback == .invalid)
+        precondition(RuleFile.Summary("MATCH,PROXY\nDOMAIN,invalid.test,BLOCK").fallback == .invalid)
+        precondition(RuleFile.Summary("MATCH,").fallback == .invalid)
+
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }

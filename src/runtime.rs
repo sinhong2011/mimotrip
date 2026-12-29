@@ -428,6 +428,7 @@ pub fn start_engine(engine: Engine, exe: &Path, config: &Value, port: u16) -> Re
     if !writer.is_finished() || !matches!(writer.join(), Ok(Ok(()))) {
         return Err("無法傳送核心設定，請檢查核心版本。".into());
     }
+    let mut mihomo_settled = false;
     while Instant::now() < deadline {
         if !core.running() {
             return Err(format!(
@@ -436,11 +437,24 @@ pub fn start_engine(engine: Engine, exe: &Path, config: &Value, port: u16) -> Re
             ));
         }
         if listening(core.id(), port)? {
+            // Mihomo can acknowledge CONNECT and immediately abort it while
+            // installing the rule table. Allow its listener to settle, then
+            // recheck both child health and socket ownership before handoff.
+            if engine == Engine::Mihomo && !mihomo_settled {
+                let grace = Duration::from_millis(350);
+                if grace >= deadline.saturating_duration_since(Instant::now()) {
+                    break;
+                }
+                thread::sleep(grace);
+                mihomo_settled = true;
+                continue;
+            }
             if tun {
                 crate::desktop_tun::verify_started(&mut core)?;
             }
             return Ok(core);
         }
+        mihomo_settled = false;
         thread::sleep(Duration::from_millis(40));
     }
     Err(format!("等待 {} 開啟本機連接埠逾時。", engine.label()))

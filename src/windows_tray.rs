@@ -12,7 +12,7 @@ use std::{
     collections::VecDeque,
     env,
     hash::{DefaultHasher, Hash, Hasher},
-    io::Write,
+    io::{Read, Write},
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     process::{Child, Command, Stdio},
     ptr::{null, null_mut},
@@ -148,6 +148,7 @@ impl Drop for Worker {
 #[derive(Default)]
 struct View {
     page: u64,
+    rule_list: Option<String>,
     placement: Option<Placement>,
     reopen: bool,
     restore: bool,
@@ -155,6 +156,28 @@ struct View {
 }
 
 impl View {
+    // A dropped text file opens an editable draft, never a live policy.
+    fn preview_list(&mut self, s: &mut Session, path: &std::path::Path) -> Result<(), String> {
+        const LIMIT: u64 = 128 * 1024;
+        let invalid = "請選擇 128 KiB 以內的 UTF-8 純文字清單。";
+        let meta = path.symlink_metadata().map_err(|_| invalid)?;
+        if !meta.is_file() || meta.len() > LIMIT {
+            return Err(invalid.into());
+        }
+        let mut text = String::new();
+        std::fs::File::open(path)
+            .and_then(|f| f.take(LIMIT + 1).read_to_string(&mut text))
+            .map_err(|_| invalid)?;
+        s.act(58, 1, &text)?;
+        let title = path
+            .file_stem()
+            .and_then(|v| v.to_str())
+            .unwrap_or_default();
+        self.rule_list = Some(title.chars().filter(|c| !c.is_control()).take(32).collect());
+        self.page = 5;
+        Ok(())
+    }
+
     fn show(&mut self, s: &mut Session, op: u64) -> Result<(), String> {
         let target = match op {
             54 => Some(1),
@@ -235,6 +258,7 @@ impl View {
             self.worker = None;
             s.editor = None;
             s.ui_pid = None;
+            s.transfer = Default::default();
             if !booted {
                 return Err("視窗無法啟動，請確認 MimoTrip.exe 和 MimoTrip-ui.exe 版本相同，並檢查顯示卡驅動程式。".into());
             }
@@ -274,6 +298,7 @@ impl View {
                 };
                 value.to_le_bytes().to_vec()
             }
+            DISPLAY if key == 87 => self.rule_list.take().unwrap_or_default().into_bytes(),
             DISPLAY => {
                 let mut text = s.display(key, idx as usize);
                 text.truncate(
@@ -291,7 +316,7 @@ impl View {
                     }
                     94 => {
                         s.editor = None;
-                        self.page = if idx <= 10 { idx } else { 0 };
+                        self.page = if idx <= 11 { idx } else { 0 };
                         self.placement = Placement::capture(ui.child.id());
                         ui.closing = Some(Instant::now());
                         // A rapid Show/menu command can arrive between the last
@@ -344,6 +369,7 @@ fn activate() -> bool {
     unsafe { SetEvent(event.as_raw_handle()) != 0 }
 }
 fn error(msg: &str) {
+    let msg = crate::messages::translate(crate::language::Language::load(), msg);
     let text: Vec<u16> = msg.encode_utf16().chain([0]).collect();
     unsafe {
         MessageBoxW(
@@ -367,6 +393,17 @@ fn supervise(s: &mut Session) -> Result<(), String> {
     let event = (!raw.is_null()).then(|| unsafe { OwnedHandle::from_raw_handle(raw) });
     s.apply(0, 0, &[]);
     let mut view = View::default();
+    let mut args = env::args_os().skip(1);
+    if let Some(path) = args.next().map(std::path::PathBuf::from)
+        && args.next().is_none()
+        && path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
+        && let Err(issue) = view.preview_list(s, &path)
+    {
+        view.page = 5;
+        s.notice(&issue, true);
+    }
     if !native::pump(0) {
         return Ok(());
     }
@@ -447,6 +484,25 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_file_opens_a_deduplicated_draft_without_applying() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("AI.txt");
+        std::fs::write(&path, "a.test,b.test,\r\nA.test").unwrap();
+        let mut s = Session::new();
+        let mut view = View::default();
+        view.preview_list(&mut s, &path).unwrap();
+        assert_eq!(view.rule_list.as_deref(), Some("AI"));
+        assert_eq!(view.page, 5);
+        assert_eq!(s.value(82), 2);
+        assert!(!s.changed && s.profile.lists.is_empty() && s.profile.rules.is_empty());
+        std::fs::write(&path, vec![b'a'; 131073]).unwrap();
+        assert!(view.preview_list(&mut s, &path).is_err());
+        std::fs::write(&path, "https://bad.test/").unwrap();
+        assert!(view.preview_list(&mut s, &path).is_err());
+        assert_eq!(s.value(82), 2);
+    }
 
     #[test]
     fn no_ui_required_for_tray_mode_and_navigation() {

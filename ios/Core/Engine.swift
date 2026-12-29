@@ -6,7 +6,7 @@ enum Choice: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .auto: return "自動選擇"
+        case .auto: return MLS("自動選擇")
         case .xray: return "Xray-core"
         case .sing: return "sing-box"
         case .mihomo: return "mihomo"
@@ -19,6 +19,7 @@ enum Choice: String, Codable, CaseIterable, Identifiable {
 enum EngineBridge {
     struct Failure: LocalizedError {
         let reason: String
+        init(reason: String) { self.reason = engineMessage(reason) }
         var errorDescription: String? { reason }
     }
     typealias Object = [String: Any]

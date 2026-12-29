@@ -3,6 +3,7 @@
 #import <AppKit/AppKit.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include "mac_scan.m"
 
 @interface MimoMenuDelegate : NSObject <NSApplicationDelegate>
 @property(nonatomic) uint64_t command;
@@ -19,6 +20,48 @@
 @end
 
 static MimoMenuDelegate *menuDelegate;
+
+static void setMenuImage(NSMenuItem *item, NSImage *image) {
+    if (!image) return;
+    item.image = image;
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
+    // AppKit 27 normally hides menu images, including the app mark.
+    if (@available(macOS 27.0, *)) {
+        item.preferredImageVisibility = NSMenuItemImageVisibilityVisible;
+    }
+#endif
+}
+
+// Decorate once at creation. The native items keep their images as Rust updates
+// titles, checkmarks and availability. Leave submenu choices to AppKit.
+static void decorateMenu(NSMenu *menu) {
+    if (@available(macOS 11.0, *)) {
+        // Root commands in tray.rs order, excluding Show, separators and Quit.
+        // The menu-only process omits Hide, so Quit is always matched from the end.
+        NSArray<NSString *> *symbols = @[
+            @"power", @"desktopcomputer",
+            @"network", @"arrow.triangle.branch", @"cpu",
+            @"chart.xyaxis.line", @"waveform.path.ecg", @"doc.on.doc", @"tray.full",
+            @"menubar.arrow.up.rectangle"
+        ];
+        NSImageSymbolConfiguration *style = [NSImageSymbolConfiguration
+            configurationWithPointSize:13 weight:NSFontWeightRegular];
+        NSArray<NSMenuItem *> *items = menu.itemArray;
+        NSUInteger index = 0;
+        for (NSMenuItem *item in items) {
+            if (item == items.firstObject || item.isSeparatorItem) continue;
+            NSString *name = @"xmark.circle";
+            if (item != items.lastObject) {
+                if (index >= symbols.count) continue;
+                name = symbols[index++];
+            }
+            NSImage *symbol = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil];
+            NSImage *image = [symbol imageWithSymbolConfiguration:style];
+            image.template = YES;
+            setMenuImage(item, image);
+        }
+    }
+}
 
 // Use the existing 2×, straight-alpha sRGB raster directly for both icons.
 // The generic icon path encodes it as PNG and loads ImageIO just to decode it.
@@ -41,7 +84,8 @@ bool mimo_mac_image(const void *item, const uint8_t *rgba, size_t len, bool menu
     if (!image) return false;
     image.template = template;
     if (menu) {
-        show.image = image;
+        setMenuImage(show, image);
+        decorateMenu(status.menu);
     } else {
         status.button.image = image;
         status.button.imagePosition = NSImageLeft;

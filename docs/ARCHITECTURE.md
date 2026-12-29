@@ -15,7 +15,7 @@
 
 ## 共用規劃器
 
-1. 桌面由 [import.rs](../src/import.rs) 讀取內容及訂閱標頭，iOS 由 Model.swift 執行下載。網路錯誤、授權與大小檢查在平台入口處理。共享解析器接收文字，無須訂閱 URL 的網路存取能力。
+1. 桌面由 [import.rs](../src/import.rs) 讀取內容及訂閱標頭，iOS 由 [Model.swift](../ios/App/Model.swift) 執行下載。網路錯誤、授權與大小檢查在平台入口處理。共享解析器接收文字，無須訂閱 URL 的網路存取能力。
 2. [mimo_engine::import](../engine/src/lib.rs) 按來源選用[分享連結和 JSON 解析器](../engine/src/subscription.rs)或 [Clash 解析器](../engine/src/clash.rs)。僅擷取支援的節點欄位，最多 2 MiB、512 個節點。來源中的腳本、管理介面和整套路由不會直接成為執行設定。
 3. `Request` 描述節點、模式、規則、入站、核心偏好、可用核心及 Xray 計量需求。[routing.rs](../engine/src/routing.rs) 產生有序規則。[adapters.rs](../engine/src/adapters.rs) 檢查傳輸、協定及安全設定能否轉換，再建立 `Plan { engine, config }`。直連模式不需要遠端憑證。
 4. 自動選擇會在規劃階段依序檢查相容性，手動選擇只嘗試指定核心。這個過程沒有執行網路競速。啟動後的斷線不會自動換節點。[選擇次序及量測](../ENGINES.md)另列各模式的偏好。
@@ -58,7 +58,8 @@
 
 | 資料 | 收集與限制 |
 |---|---|
-| [流量](../src/traffic.rs) | Xray 回環統計埠提供本機入站計數。約每秒取樣、32 筆速率與 5 × 32 格熱度，門檻為每秒 1 KiB、32 KiB、256 KiB、1 MiB。小流量可能在連線結束後才反映 |
+| [流量](../src/traffic.rs) | 桌面新設定及舊設定缺少 `metered` 欄位時預設開啟。先選擇核心，僅 Xray-core 透過回環統計埠提供本機入站計數。約每秒取樣、32 筆速率與 5 × 32 格熱度，門檻為每秒 1 KiB、32 KiB、256 KiB、1 MiB。小流量可能在連線結束後才反映 |
+| [應用程式日誌](../src/activity.rs) | 常駐程序在記憶體保留最近 64 筆事件、UTC 時間與錯誤標記，儲存前檢查內建訊息格式。介面[按類型和關鍵字篩選](../desktop/activity.blood)，複製範圍與顯示結果一致 |
 | 目的地 | 從 Xray 子程序的標準輸出管線解析本機入站接受紀錄。最多 128 個主機或 IP，停止時清除。計數與 HTTP 請求數或遠端成功次數有別 |
 | [HAR](../src/har.rs) | 從使用者提供的封存檔逐筆抽出摘要，不重播請求 |
 | [即時 HTTPS](../src/inspect.rs) | 另啟動[獨立工具](../tools/mimo-inspect.py)，以逐行事件和控制管線提供單一測試端點的斷點與改寫，未接管主要代理埠 |
@@ -66,45 +67,45 @@
 
 ## iPhone 與 iPad 執行路徑
 
-0.3.0 Build 6 有三個隨 App 安裝的目標。主程式和通道負責代理工作，小工具按系統排程顯示狀態。另有獨立 UI 測試目標。預覽版只有主程式，模擬器與預覽版均不啟動 VPN。
+[0.3.0 Build 6](../ios/project.yml) 有三個隨 App 安裝的目標。主程式和通道負責代理工作，小工具按系統排程顯示狀態。另有獨立 UI 測試目標。[預覽版](../ios/preview.yml)只有主程式，模擬器與預覽版均不啟動 VPN。
 
 | 目標 | 職責 |
 |---|---|
-| MimoTrip | 管理清單、Keychain、匯入、選擇、規則及 VPN 授權。先用 EngineBridge 驗證，再把本次選定的核心、節點、模式和規則交給系統 |
-| MimoTunnel | 在序列佇列處理生命週期。TunnelPlan 重新規劃，系統套用網路設定後比對本次 utun 介面及描述符，再啟動選定的核心。世代編號避免已取消的啟動回呼重新啟動通道 |
-| MimoStatus | 由 WidgetKit 顯示小工具、鎖定畫面即時動態與動態島內容。只取得狀態摘要與活動欄位，沒有代理核心、節點庫或 VPN 控制介面 |
+| [MimoTrip](../ios/App/MimoTrip.swift) | 管理清單、Keychain、匯入、選擇、規則及 VPN 授權。先用 [EngineBridge](../ios/Core/Engine.swift) 驗證，再把本次選定的核心、節點、模式和規則交給系統 |
+| [MimoTunnel](../ios/Tunnel/PacketTunnelProvider.swift) | 在序列佇列處理生命週期。[TunnelPlan](../ios/Tunnel/Xray.swift) 重新規劃，系統套用網路設定後比對本次 utun 介面及描述符，再啟動選定的核心。世代編號避免已取消的啟動回呼重新啟動通道 |
+| [MimoStatus](../ios/Widgets/MimoStatus.swift) | 由 WidgetKit 顯示小工具、鎖定畫面即時動態與動態島內容。只取得狀態摘要與活動欄位，沒有代理核心、節點庫或 VPN 控制介面 |
 
-完整工程以 XcodeGen 從 YAML 產生。三個目標使用同一開發團隊、各自的識別碼與描述檔，並共用 `$(AppIdentifierPrefix)$(MIMO_IDENTIFIER).status` 鑰匙圈群組。主程式與通道另需 Packet Tunnel 權限。預設識別碼、建置工具與測試分層見 iOS 指南。
+完整工程以 XcodeGen 從 YAML 產生。三個目標使用同一開發團隊、各自的識別碼與描述檔，並共用 `$(AppIdentifierPrefix)$(MIMO_IDENTIFIER).status` 鑰匙圈群組。主程式與通道另需 Packet Tunnel 權限。預設識別碼、建置工具與測試分層見 [iOS 指南](../ios/README.md)。
 
 ### 匯入、更新與智慧群組
 
-1. 相機辨識取得單一 QR 碼後停止掃描。檔案、相片與貼上只讀取使用者選取或授權的內容。相片用最長邊 2,048 像素的縮圖辨識，若有多份不同結果會拒絕匯入。HTTPS 網址先顯示主機，需按「下載並預覽」才透過暫時工作階段取回內容。
-2. ImportDraft 與 SubscriptionChange保存已預覽的節點快照、原來源與節點識別碼順序。確認時核對來源及識別碼，直接套用快照。依 `link` 去重並沿用相同連線設定的識別碼，保留仍有效的收藏與最近選擇。只允許本機清單追加本機節點。訂閱手動更新，失敗保留原清單。
-3. 智慧群組保存協定、比對欄位和包含／排除字詞。節點頁依當前清單重新比對，再套用搜尋、收藏和協定篩選。切換群組會清除批次測試結果和其他篩選條件，不改目前連線節點。群組沒有傳給核心，也不會觸發背景探測。
-4. 節點詳情以全域模式分別測試四個核心能否產生設定。相容副本只適用於帶自訂 `spiderX` 的 VLESS REALITY。把該欄改成 `/` 後再經 Rust 解析，核對其餘出站設定不變且 sing-box、mihomo 均能規劃，才讓使用者確認追加。自動選核心不會代為改寫原節點。
+1. [相機辨識](../ios/App/ImportScanner.swift)取得單一 QR 碼後停止掃描。[檔案、相片與貼上](../ios/App/ImportSource.swift)只讀取使用者選取或授權的內容。相片用最長邊 2,048 像素的縮圖辨識，若有多份不同結果會拒絕匯入。HTTPS 網址先顯示主機，需按「下載並預覽」才透過暫時工作階段取回內容。
+2. [ImportDraft 與 SubscriptionChange](../ios/App/NodeIndex.swift)保存已預覽的節點快照、原來源與節點識別碼順序。確認時核對來源及識別碼，直接套用快照。依 `link` 去重並沿用相同連線設定的識別碼，保留仍有效的收藏與最近選擇。只允許本機清單追加本機節點。訂閱手動更新，失敗保留原清單。
+3. [智慧群組](../ios/App/SmartGroups.swift)保存協定、比對欄位和包含／排除字詞。[節點頁](../ios/App/NodeBrowser.swift)依當前清單重新比對，再套用搜尋、收藏和協定篩選。切換群組會清除批次測試結果和其他篩選條件，不改目前連線節點。群組沒有傳給核心，也不會觸發背景探測。
+4. [節點詳情](../ios/App/NodePreview.swift)以全域模式分別測試四個核心能否產生設定。[相容副本](../ios/Core/Profiles.swift)只適用於帶自訂 `spiderX` 的 VLESS REALITY。把該欄改成 `/` 後再經 Rust 解析，核對其餘出站設定不變且 sing-box、mihomo 均能規劃，才讓使用者確認追加。自動選核心不會代為改寫原節點。
 
 ### 儲存與狀態同步
 
 | 資料 | 寫入與讀取方式 |
 |---|---|
-| 私人清單 | 手動儲存後，主程式以 `WhenUnlockedThisDeviceOnly` 保留節點、來源、規則、收藏與群組。只有這台裝置解鎖時能讀取。訂閱更新與群組套用不會自動覆寫鑰匙圈副本 |
-| 共用狀態 | 日常版通道啟停時發布，主程式收到 VPN 狀態異動、回前景或持續前景連線時再核對。使用 `AfterFirstUnlockThisDeviceOnly`，只有起始時間、核心、模式和檢查時間四個欄位。超過 15 分鐘標記待確認 |
-| 即時動態 | 使用者啟用並獲系統允許後，由主程式在前景請求。若開啟流量計量，可另帶上下傳總計，前景取樣觸發的更新間隔至少 30 秒。背景更新與小工具排程可能延遲 |
+| [私人清單](../ios/App/Model.swift) | 手動儲存後，主程式以 `WhenUnlockedThisDeviceOnly` 保留節點、來源、規則、收藏與群組。只有這台裝置解鎖時能讀取。訂閱更新與群組套用不會自動覆寫鑰匙圈副本 |
+| [共用狀態](../ios/Core/ConnectionStatus.swift) | 日常版通道啟停時發布，主程式收到 VPN 狀態異動、回前景或持續前景連線時再核對。使用 `AfterFirstUnlockThisDeviceOnly`，只有起始時間、核心、模式和檢查時間四個欄位。超過 15 分鐘標記待確認 |
+| [即時動態](../ios/Core/MimoActivity.swift) | 使用者啟用並獲系統允許後，由主程式在前景請求。若開啟流量計量，可另帶上下傳總計，前景取樣觸發的更新間隔至少 30 秒。背景更新與小工具排程可能延遲 |
 
-系統整合依本次連線時間核對通道發布的核心及模式。捷徑和固定頁面連結只負責導覽。QR 分享則會展示實際憑證，需另行確認，60 秒後或離開作用中狀態即隱藏。
+[系統整合](../ios/App/SystemIntegration.swift)依本次連線時間核對通道發布的核心及模式。捷徑和固定頁面連結只負責導覽。[QR 分享](../ios/App/ImportShare.swift)則會展示實際憑證，需另行確認，60 秒後或離開作用中狀態即隱藏。
 
 ### 跨語言資料
 
-- Swift 端的節點結構保留舊資料的 `link` 欄位。舊資料可為 URI，新匯入資料為單一正規化出站 JSON。兩種內容都可能包含憑證。
+- [Swift 端的節點結構](../ios/Core/Profiles.swift)保留舊資料的 `link` 欄位。舊資料可為 URI，新匯入資料為單一正規化出站 JSON。兩種內容都可能包含憑證。
 - [C 標頭](../engine/include/MimoEngine.h)與 [Rust 橋接](../engine/src/bridge.rs)定義 `mimo_command_v1` 和 `mimo_release_v1`。呼叫者借出輸入緩衝區，對非空結果恰好釋放一次。請區分 4 MiB 指令封包上限、2 MiB 訂閱上限，及通道規劃時單節點 64 KiB 和規則 128 KiB 的限制。
-- GoEngines.swift 使用共用 Go 靜態庫啟動 Xray-core、sing-box 或 mihomo，以避免同一執行檔引入多個 Go 執行環境。RustLite.swift 處理 Rust 後端。日常版 App 只連結 Mimo Engine，傳輸程式庫連結至擴充。
+- [GoEngines.swift](../ios/Tunnel/GoEngines.swift) 使用[共用 Go 靜態庫](../ios/tools/gomobile/README.md)啟動 Xray-core、sing-box 或 mihomo，以避免同一執行檔引入多個 Go 執行環境。[RustLite.swift](../ios/Tunnel/RustLite.swift) 處理 Rust 後端。日常版 App 只連結 Mimo Engine，傳輸程式庫連結至擴充。
 
 ### 計量與測試邊界
 
 行動版開啟計量且在前景連線時，App 約每秒以 `stats` 訊息讀取通道的 `up`、`down`、`engine`、`footprint` 與 `peak`。流量依 utun 介面計數，和桌面 Xray 入站統計的口徑不同。記憶體使用 Mach 實體記憶體讀值，VPN 擴充的峰值可能涵蓋該程序先前的活動。主程式另外量測自身，畫面只保留最近 32 筆。
 
-在 macOS 執行 `sh ios/tools/test-host.sh` 可驗證解析與相容副本、清單、智慧群組、規則及摘要時效。這些測試不需要簽署或連接裝置。UI 測試的合成 QR 碼不經實體鏡頭，動態島案例只在指定模擬器產生畫面。實機紀錄區分開發簽署版與獨立測試版。
+在 macOS 執行 `sh ios/tools/test-host.sh` 可驗證解析與相容副本、清單、智慧群組、規則及摘要時效。這些測試不需要簽署或連接裝置。[UI 測試](../ios/UITests/MimoTripUITests.swift)的合成 QR 碼不經實體鏡頭，動態島案例只在指定模擬器產生畫面。[實機紀錄](../lab/IOS-WAN-0.3.md)區分開發簽署版與獨立測試版。
 
-[四核心測試](../engine/src/bench.rs)透過本機 SOCKS5 驗證 TCP、UDP 內容。[實機回環測試](../lab/RELEASE-0.3.md)另以實際 utun 和單一路由驗證轉發。外網實驗使用獨立的編譯旗標與工具，不能由前兩種測試推論全域路由、DNS、IPv6、長時間用量或耗電。相關資料處理和復原方式見[安全說明](../SECURITY.md)。
+[四核心測試](../engine/src/bench.rs)透過本機 SOCKS5 驗證 TCP、UDP 內容。[實機回環測試](../lab/RELEASE-0.3.md)另以實際 utun 和單一路由驗證轉發。[外網實驗](../lab/wan.md)使用獨立的編譯旗標與工具，不能由前兩種測試推論全域路由、DNS、IPv6、長時間用量或耗電。相關資料處理和復原方式見[安全說明](../SECURITY.md)。
 
-[手動出口診斷](CONNECTION-CHECK.md)只檢查指定路由及站點，規則模式可能直連。WAN 圖表離線處理分輪取樣，不接續不同輪次的計數器。兩者均無法由局部觀察證明整台裝置的所有請求都經過指定節點。
+[手動出口診斷](CONNECTION-CHECK.md)只檢查指定路由及站點，規則模式可能直連。[WAN 圖表](WAN-CHART.md)離線處理分輪取樣，不接續不同輪次的計數器。兩者均無法由局部觀察證明整台裝置的所有請求都經過指定節點。

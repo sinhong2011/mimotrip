@@ -145,6 +145,61 @@ test "overview memory card navigates at minimum and default window widths" {
     }
 }
 
+test "dashboard keeps all three switches aligned beside the routing modes" {
+    provide { Proxy, ui.WindowHost } {
+        for width in [1010.0f32,1160.0f32,1551.0f32] {
+            let scene = ui.Scene.open<Msg>(256,width,696.0)
+            let sh = ui.FakeShell {}
+            let s = State {}
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let controls = ui.key("app").child("main").child("controls")
+            let modes = scene.rect_of(controls.child("modes")) ?? ui.Rect.zero()
+            let system = scene.rect_of(controls.child("system")) ?? ui.Rect.zero()
+            let tun = scene.rect_of(controls.child("tun")) ?? ui.Rect.zero()
+            let stats = scene.rect_of(controls.child("stats")) ?? ui.Rect.zero()
+            assert modes.w>=300.0 && system.w>=145.0 && tun.w>=145.0 && stats.w>=145.0
+            assert modes.y==system.y && system.y==tun.y && tun.y==stats.y
+            assert modes.h==system.h && system.h==tun.h && tun.h==stats.h
+            assert modes.x+modes.w<system.x && system.x+system.w<tun.x
+            assert tun.x+tun.w<stats.x && stats.x+stats.w<=width
+        }
+    }
+}
+
+test "Windows caption reserves native controls and tray hint does not move actions" {
+    if !(std.os.target() is .Windows) { return }
+    provide { Proxy, ui.WindowHost } {
+        for width in [1010.0f32,1160.0f32] {
+            let scene = ui.Scene.open<Msg>(256,width,696.0)
+            let s = State {page:1,tray:true,core_name:"自動選擇"}
+            let sh = ui.FakeShell {}
+            let frame = TitleFrame {}
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let top = ui.key("app").child("main").child("top")
+            let slot = top.child("tray")
+            let hide = slot.child("hide")
+            let r = scene.rect_of(hide) ?? ui.Rect.zero()
+            assert r.x + r.w*0.5 == width-170.0 && r.y + r.h*0.5 == 30.0
+            let paste = scene.rect_of(top.child("import")) ?? ui.Rect.zero()
+            assert paste.w>0.0 && paste.x + paste.w < r.x
+            assert scene.rect_of(ui.key("app").child("side").child("hide")) is .None
+            scene.input_with(mut s,.Move {x:r.x+18.0,y:r.y+18.0},draw,
+                |mut state, move msg, move cmds| on(mut state, move msg, move cmds))
+            update_tray_tip(mut frame,mut scene,mut s,10)
+            assert !s.tray_tip
+            update_tray_tip(mut frame,mut scene,mut s,500)
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let pill = scene.rect_of(slot.child("hint").child("pill")) ?? ui.Rect.zero()
+            assert s.tray_tip && pill.w>80.0 && pill.y>r.y+r.h
+            assert (scene.rect_of(hide) ?? ui.Rect.zero())==r
+            assert (scene.rect_of(top.child("import")) ?? ui.Rect.zero())==paste
+            assert dracula.testing.click(mut scene,mut s,hide,draw,
+                |mut state, move msg, move cmds| on(mut state, move msg, move cmds))
+            assert s.hidden
+        }
+    }
+}
+
 test "tray-only scene trims and reopens the same page" {
     provide { Proxy, ui.WindowHost } {
         let s = State {}

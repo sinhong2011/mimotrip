@@ -45,7 +45,7 @@ pub fn compile(e: Engine, r: &Request<'_>, raw: &Value) -> Result<Value> {
     } else {
         Some(outbound(r.node.unwrap(), e == Engine::Mihomo)?)
     };
-    let direct = r.mode == 2;
+    let mut fallback = if r.mode == 2 { "direct" } else { "proxy" };
     let mut sing_rules = vec![];
     let mut meta_rules = vec![];
     if tunnel && r.mode == 1 {
@@ -59,6 +59,14 @@ pub fn compile(e: Engine, r: &Request<'_>, raw: &Value) -> Result<Value> {
             "reject" => "REJECT",
             _ => return Err("規則動作無法轉換"),
         };
+        if rule["network"] == "tcp,udp" {
+            fallback = action;
+            if action == "reject" {
+                // sing-box final expects a route destination, not an action.
+                sing_rules.push(json!({"network":["tcp","udp"],"action":"reject"}));
+            }
+            continue;
+        }
         for kind in ["domain", "ip"] {
             for entry in rule[kind].as_array().into_iter().flatten() {
                 let text = s(entry);
@@ -105,14 +113,14 @@ pub fn compile(e: Engine, r: &Request<'_>, raw: &Value) -> Result<Value> {
         outs.push(json!({"type":"direct","tag":"direct"}));
         Ok(
             json!({"log":{"disabled":true},"inbounds":[input],"outbounds":outs,
-            "route":{"rules":sing_rules,"final":if direct{"direct"}else{"proxy"}}}),
+            "route":{"rules":sing_rules,"final":if fallback=="direct"{"direct"}else{"proxy"}}}),
         )
     } else {
         meta_rules.push(
-            if direct {
-                "MATCH,DIRECT"
-            } else {
-                "MATCH,relay"
+            match fallback {
+                "direct" => "MATCH,DIRECT",
+                "reject" => "MATCH,REJECT",
+                _ => "MATCH,relay",
             }
             .into(),
         );

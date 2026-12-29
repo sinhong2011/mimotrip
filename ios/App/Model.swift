@@ -81,8 +81,14 @@ private func readSource(_ input: String) async throws -> ([ProxyNode], String?, 
 
 @MainActor
 final class Client: ObservableObject {
-    private var revision: UInt64 = 0
-    @Published var library = Library() { didSet { revision &+= 1 } }
+    private(set) var revision: UInt64 = 0
+    private(set) var ruleSummary = RuleFile.Summary("")
+    @Published var library = Library() {
+        didSet {
+            revision &+= 1
+            if library.rules != oldValue.rules { ruleSummary = RuleFile.Summary(library.rules) }
+        }
+    }
     @Published var status: NEVPNStatus = .disconnected
     @Published var busy = false
     @Published private(set) var saved = false
@@ -141,11 +147,11 @@ final class Client: ObservableObject {
     var locked: Bool { busy || active }
     var headline: String {
         switch status {
-        case .connected: "已連線"
-        case .connecting: "連線中"
-        case .reasserting: "重新連線中"
-        case .disconnecting: "正在中斷"
-        default: "未連線"
+        case .connected: MLS("已連線")
+        case .connecting: MLS("連線中")
+        case .reasserting: MLS("重新連線中")
+        case .disconnecting: MLS("正在中斷")
+        default: MLS("未連線")
         }
     }
     struct Sample: Identifiable {
@@ -168,6 +174,18 @@ final class Client: ObservableObject {
     func restore() async {
         guard !ready else { updateStatus(); return }
         ready = true
+        #if targetEnvironment(simulator) || MIMO_PREVIEW
+        if ProcessInfo.processInfo.arguments.contains("--ui-config-qr") {
+            // Isolated, in-memory review with no vault or VPN access.
+            library.rules = "DOMAIN,local.example.test,DIRECT\nMATCH,REJECT"
+            return
+        }
+        if ProcessInfo.processInfo.arguments.contains("--ui-rule-qr") {
+            // Keep the QR review fixture in memory, isolated from the vault.
+            library.rules = "DOMAIN,local.example.test,DIRECT\nMATCH,REJECT"
+            return
+        }
+        #endif
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("--ui-fixture") {
             let labels = ["Tokyo · Edge","Singapore · Core","Seattle · West","London · City"]
@@ -191,7 +209,7 @@ final class Client: ObservableObject {
             allowedToSave = true
         } catch {
             allowedToSave = false
-            message = "無法讀取本機鑰匙圈。請解鎖裝置後重新開啟。"
+            message = MLS("無法讀取本機鑰匙圈。請解鎖裝置後重新開啟。")
         }
         #if !targetEnvironment(simulator) && !MIMO_PREVIEW
         inactiveObserver = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification,
@@ -206,14 +224,14 @@ final class Client: ObservableObject {
             let all = try await NETunnelProviderManager.loadAllFromPreferences()
             manager = all.first { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == tunnelId }
             updateStatus()
-        } catch { message = "無法讀取 MimoTrip 的 VPN 設定。" }
+        } catch { message = MLS("無法讀取 MimoTrip 的 VPN 設定。") }
         #endif
     }
     private func updateStatus() {
         let next = manager?.connection.status ?? .disconnected
         let connectedDate = manager?.connection.connectedDate
         if next == .disconnected || next == .invalid {
-            if status == .connecting { message = "通道未能啟動。請檢查節點、規則和 VPN 授權。" }
+            if status == .connecting { message = MLS("通道未能啟動。請檢查節點、規則和 VPN 授權。") }
         }
         if next != .connected || status != next || since != connectedDate { resetCounters() }
         status = next
@@ -252,9 +270,9 @@ final class Client: ObservableObject {
             return try ImportDraft(prior: prior, incoming: nodes, source: url, details: info)
         } catch is CancellationError { return nil }
         catch let error as EngineBridge.Failure { if !Task.isCancelled { message = error.reason } }
-        catch InputError.tooMany { message = "一次最多預覽 512 個節點。" }
-        catch InputError.oversized { message = "訂閱超過 2 MiB。" }
-        catch { if !Task.isCancelled { message = "無法預覽。請確認來源及節點格式，目前的清單未變更。" } }
+        catch InputError.tooMany { message = MLS("一次最多預覽 512 個節點。") }
+        catch InputError.oversized { message = MLS("訂閱超過 2 MiB。") }
+        catch { if !Task.isCancelled { message = MLS("無法預覽。請確認來源及節點格式，目前的清單未變更。") } }
         return nil
     }
     func commitImport(_ draft: ImportDraft, append: Bool) -> Bool {
@@ -268,12 +286,24 @@ final class Client: ObservableObject {
             latency = nil
             return true
         } catch {
-            message = "清單已變更。請重新預覽後再匯入。"
+            message = MLS("清單已變更。請重新預覽後再匯入。")
             return false
         }
     }
-    func previewRefresh() async -> SubscriptionChange? {
-        guard !locked, let address = library.url else {return nil}
+    func commitConfig(_ next: Library, reviewed: UInt64) -> Bool {
+        guard !locked, !saving, revision == reviewed else { return false }
+        if library.current != next.current {
+            probe?.cancel()
+            probe = nil
+            probing = false
+            latency = nil
+        }
+        library = next
+        dirty = true
+        return true
+    }
+    func previewRefresh(_ address: String) async -> SubscriptionChange? {
+        guard !locked, library.subscriptions.contains(address) else {return nil}
         busy = true
         defer {busy = false}
         do {
@@ -281,10 +311,10 @@ final class Client: ObservableObject {
             guard source == address, !Task.isCancelled else {return nil}
             return try SubscriptionChange(prior:library,nodes:nodes,url:address,info:details)
         } catch InputError.tooMany {
-            message = "訂閱和本機編輯的節點合計超過 512 個，已保留目前清單。"
+            message = MLS("訂閱和本機編輯的節點合計超過 512 個，已保留目前清單。")
             return nil
         } catch {
-            message = "無法更新訂閱，已保留目前的節點與收藏。"
+            message = MLS("無法更新訂閱，已保留目前的節點與收藏。")
             return nil
         }
     }
@@ -297,18 +327,18 @@ final class Client: ObservableObject {
             probe = nil
             probing = false
             latency = nil
-        } catch { message = "目前清單已變更，請重新檢查訂閱。" }
+        } catch { message = MLS("目前清單已變更，請重新檢查訂閱。") }
     }
     func editNode(_ original: ProxyNode, source: String?, to update: ProxyNode) throws {
         guard !locked else {
-            throw EngineBridge.Failure(reason: "請先中斷 VPN，並等待目前的操作完成。")
+            throw EngineBridge.Failure(reason: MLS("請先中斷 VPN，並等待目前的操作完成。"))
         }
         do {
             try library.edit(original, source: source, to: update)
         } catch InputError.duplicate {
-            throw EngineBridge.Failure(reason: "清單中已有相同連線設定的節點。請改用現有節點。")
+            throw EngineBridge.Failure(reason: MLS("清單中已有相同連線設定的節點。請改用現有節點。"))
         } catch {
-            throw EngineBridge.Failure(reason: "沒有變更或原節點已更新。請重新檢查清單。")
+            throw EngineBridge.Failure(reason: MLS("沒有變更或原節點已更新。請重新檢查清單。"))
         }
         if library.current?.id == original.id {
             probe?.cancel()
@@ -352,7 +382,7 @@ final class Client: ObservableObject {
             if !dirty {
                 let token = UUID()
                 receipt = token
-                UIAccessibility.post(notification: .announcement, argument: "已儲存到本機鑰匙圈")
+                UIAccessibility.post(notification: .announcement, argument: MLS("已儲存到本機鑰匙圈"))
                 Task { [weak self] in
                     try? await Task.sleep(for: .seconds(3))
                     if self?.receipt == token { self?.receipt = nil }
@@ -360,7 +390,7 @@ final class Client: ObservableObject {
             }
         } catch {
             saveFailed = true
-            UIAccessibility.post(notification: .announcement, argument: "儲存失敗，變更仍在記憶體中")
+            UIAccessibility.post(notification: .announcement, argument: MLS("儲存失敗，變更仍在記憶體中"))
         }
     }
     func forget() {
@@ -378,7 +408,7 @@ final class Client: ObservableObject {
             probe = nil
             probing = false
             latency = nil
-        } catch { message = "無法移除本機副本。" }
+        } catch { message = MLS("無法移除本機副本。") }
     }
     func disconnect() {
         guard active, !busy else { return }
@@ -387,7 +417,7 @@ final class Client: ObservableObject {
 
     func resetVPNConsent() {
         vpnConsent.reset()
-        UIAccessibility.post(notification: .announcement, argument: "已恢復每次連線前詢問")
+        UIAccessibility.post(notification: .announcement, argument: MLS("已恢復每次連線前詢問"))
     }
 
     // A stale sheet or a mode change between the tap and this task never
@@ -396,7 +426,7 @@ final class Client: ObservableObject {
         guard !locked, library.mode == .direct || library.current != nil,
               vpnConsent.accept(intent, current: library.mode) else { return }
         #if targetEnvironment(simulator) || MIMO_PREVIEW
-        message = "此環境可以匯入及管理節點。VPN 通道需要裝有完整簽署版的 iPhone 或 iPad。"
+        message = MLS("此環境可以匯入及管理節點。VPN 通道需要裝有完整簽署版的 iPhone 或 iPad。")
         #else
         busy = true
         defer { busy = false }
@@ -420,7 +450,7 @@ final class Client: ObservableObject {
             try session.startTunnel(options: options)
             updateStatus()
         } catch let error as EngineBridge.Failure { message = error.reason }
-        catch { message = "無法啟動 VPN。請檢查裝置授權與節點格式。" }
+        catch { message = MLS("無法啟動 VPN。請檢查裝置授權與節點格式。") }
         #endif
     }
     func sample() {
@@ -487,13 +517,13 @@ final class Client: ObservableObject {
         connection.stateUpdateHandler = { state in
             Task { @MainActor in
                 switch state {
-                case .ready: finish("\(Int(Date().timeIntervalSince(start)*1000)) ms")
-                case .failed: finish("無法連線")
+                case .ready: finish(MLS("%d ms", Int(Date().timeIntervalSince(start)*1000)))
+                case .failed: finish(MLS("無法連線"))
                 default: break
                 }
             }
         }
         connection.start(queue:.main)
-        Task { try? await Task.sleep(for:.seconds(5)); finish("逾時") }
+        Task { try? await Task.sleep(for:.seconds(5)); finish(MLS("逾時")) }
     }
 }

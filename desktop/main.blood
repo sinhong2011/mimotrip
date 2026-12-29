@@ -7,9 +7,15 @@ extern service Proxy {
 }
 
 enum Msg {
+    Language(u64)
+    QuickOpen(u64), QuickField(u64,str), QuickChoice(u64,u64), QuickAdd(bool), QuickCommit, QuickClose
+    RuleQR(u64), RuleQRClose, RuleScan, RuleReview(str), RuleLinkCopy
+    Config(ConfigAction), ConfigPassword(ui.FieldChange)
+    QuickPage(u64), QuickRow(u64,bool), QuickCopy
     NodeNew, NodeChoice(u64,u64), NodeCheck, NodeStore
     NodeOpen(u64), NodeInput(u64,str), NodeApply(bool), NodeCancel, NodePaste, CopyRules
     DebugMode(u64), DebugInput(u64,str), DebugStart, DebugTab(bool), Certificate, Preset(str)
+    LogFilter(u64), LogSearch(str), LogCopy
     Boot, Tray(u64,u64), Mode(u64), Switch(u64), Rules(bool), Go(u64), Select(u64), Run(u64), Edit(str), Page(u64),
     Paste, Copy, ImportHar, RuleOp(u64,u64), Draft(u64,u64), Location(bool,u64), Tick, Clear, Confirm(u64)
 }
@@ -46,6 +52,13 @@ struct NodeEditor {
 }
 struct Record { host: str, verb: str, size: str, status: u64, ms: u64 }
 struct State {
+    lang: dracula.Locale = .ZhHant
+    quick: QuickEditor = QuickEditor {}
+    share: RuleCode = RuleCode {}
+    transfer: ConfigTransfer = ConfigTransfer {}
+    lists: Vec<Item> = []
+    list_count: u64 = 0
+    fallback: u64 = 0
     editor: NodeEditor = NodeEditor {}
     tun: bool = false
     by_app: bool = false
@@ -84,11 +97,13 @@ struct State {
     tray: bool = false
     hidden: bool = false
     system: bool = false
-    metered: bool = false
+    metered: bool = true
+    measuring: bool = false
     mode: u64 = 0
     total: u64 = 0
     rule_count: u64 = 0
     activity: Vec<str> = []
+    log: EventLog = EventLog {}
     sources: Vec<str> = []
     rules: Vec<str> = []
     up: str = ""
@@ -102,6 +117,7 @@ struct State {
     up_plot: Vec<u64> = []
     down_plot: Vec<u64> = []
     host: u64 = 0
+    tray_tip: bool = false
     offset: u64 = 0
     count: u64 = 0
     selected: u64 = 0
@@ -113,7 +129,7 @@ struct State {
     unlocked: bool = false
     remote: bool = false
     ready: bool = false
-    core_name: str = "自動選擇"
+    core_name: str = ""
     core_hint: str = ""
     engine: u64 = 0
     engines: Vec<u64> = []
@@ -125,6 +141,10 @@ struct State {
     spec: str = ""
     notice: str = ""
     memory: str = ""
+    total_ram: str = ""
+    ui_ram: str = ""
+    tray_ram: str = ""
+    helper_ram: str = ""
     core_ram: str = ""
     uptime: str = ""
     latency: str = ""
@@ -156,6 +176,9 @@ fn refresh(mut s: State) needs { Proxy } {
     s.count = Proxy.number(0)
     s.selected = Proxy.number(1)
     if s.rev != Proxy.number(10) {
+        close_transfer(mut s.transfer)
+        s.share = RuleCode {}
+        s.quick = QuickEditor {}
         s.editor = NodeEditor {}
         s.rev = Proxy.number(10)
         s.offset = 0
@@ -212,6 +235,10 @@ fn refresh(mut s: State) needs { Proxy } {
     s.live = Proxy.number(3) == 1
     s.busy = Proxy.number(4) == 1
     s.error = Proxy.number(5) == 1
+    if s.quick.applying && !s.busy {
+        if s.live && !s.error { s.quick = QuickEditor {} }
+        else { s.quick.applying = false }
+    }
     s.saved = Proxy.number(6) == 1
     s.unlocked = Proxy.number(7) == 1
     s.remote = Proxy.number(8) == 1
@@ -233,10 +260,16 @@ fn refresh(mut s: State) needs { Proxy } {
     s.changed = Proxy.number(11) == 1
     s.mode = Proxy.number(12)
     s.rule_count = Proxy.number(13)
+    s.lists.clear()
+    if s.page == 4 || s.page == 5 {
+        s.list_count = Proxy.number(80)
+        s.fallback = Proxy.number(81)
+    }
     s.system = Proxy.number(14) == 1
     s.total = Proxy.number(16)
     s.tray = Proxy.number(19) == 1
     s.metered = Proxy.number(20) == 1
+    s.measuring = s.live && s.metered && Proxy.number(71001)==1
     s.app_ratio = Proxy.number(21).to_f32() / 1000.0
     s.up = read(20,0)
     s.down = read(21,0)
@@ -245,12 +278,12 @@ fn refresh(mut s: State) needs { Proxy } {
     s.up_peak = read(24,0)
     s.down_peak = read(25,0)
     s.heat.clear()
-    if s.live && s.metered && s.page == 7 {
+    if s.measuring && s.page == 7 {
         for j in 0u64..160u64 { s.heat.push(Proxy.number(5200+j)) }
     }
     s.up_plot.clear()
     s.down_plot.clear()
-    if s.live && s.metered {
+    if s.measuring {
         for j in 0u64..32u64 {
             s.up_plot.push(Proxy.number(2000+j))
             s.down_plot.push(Proxy.number(2100+j))
@@ -259,15 +292,19 @@ fn refresh(mut s: State) needs { Proxy } {
     s.activity.clear()
     s.sources.clear()
     s.rules.clear()
+    if s.page == 11 { load_log(mut s.log) } else { s.log = EventLog {} }
     if s.page == 0 || s.page == 6 {
         let logs = Proxy.number(17)
-        for j in 0u64..logs { s.activity.push(read(8,j)) }
+        for j in 0u64..std.num.min(logs,6u64) { s.activity.push(read(8,j)) }
     }
     if s.page == 2 {
         let count = Proxy.number(15)
         for j in 0u64..count { s.sources.push(read(7,j)) }
     }
     if s.page == 5 {
+        for i in 0u64..s.list_count {
+            s.lists.push(Item {id:Proxy.number(100+i),name:read(84,i),spec:read(82,i),host:""})
+        }
         s.by_app = Proxy.number(35)==1
         s.by_geo = Proxy.number(36)==1
         let page = dracula.Page.at(s.rule_count, 4, s.offset)
@@ -279,6 +316,14 @@ fn refresh(mut s: State) needs { Proxy } {
     s.notice = read(0, 0)
     s.memory = read(1, 0)
     s.core_ram = read(2, 0)
+    if std.os.target() is .Windows {
+        if s.page==0 || s.page==3 {s.total_ram = read(88,0)}
+        if s.page==3 {
+            s.ui_ram = read(89,0)
+            s.tray_ram = read(90,0)
+            s.helper_ram = read(91,0)
+        }
+    }
     s.uptime = read(3, 0)
     s.latency = read(4, 0)
     s.title = read(14, s.selected)
@@ -302,6 +347,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
     match move msg {
         .Boot => {
             action(90,0,"")
+            s.lang = ui_locale(Proxy.number(LANGUAGE))
             s.blocked = Proxy.number(92) == 1
             if s.blocked { s.notice = read(0,0); return move cmds }
             s.page = Proxy.number(18)
@@ -310,9 +356,21 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                 s.rev = Proxy.number(10)
                 s.port = Proxy.number(2)
                 if s.page == 1 { s.offset = Proxy.number(1) }
+                if s.page == 5 {
+                    let title = read(87,0)
+                    if !title.is_empty() && Proxy.number(82)>0 {
+                        s.quick = QuickEditor {active:true,kind:1,name:move title}
+                        load_preview(mut s.quick,0)
+                    }
+                }
             }
             if s.page == 3 { s.field = "${s.port}" }
             s.next_tick = Proxy.number(91) + 900
+        }
+        .Language(i) => {
+            if i > 2 { return move cmds }
+            action(LANGUAGE,i,"")
+            s.lang = ui_locale(Proxy.number(LANGUAGE))
         }
         .Mode(m) => action(13,m,"")
         .NodeNew => {
@@ -418,12 +476,137 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
         }
         .Preset(t) => { s.field = move t; s.confirm = 0 }
         .Switch(i) => action(17,i,"")
+        .LogFilter(i) => {
+            s.log.filter = i
+            s.confirm = 0
+            filter_log(mut s.log)
+            return move cmds
+        }
+        .LogSearch(t) => {
+            s.log.query = move t
+            s.confirm = 0
+            filter_log(mut s.log)
+            return move cmds
+        }
+        .LogCopy => {
+            if s.page!=11 || s.log.matches.is_empty() {return move cmds}
+            if ui.engine.host_clipboard_write(s.host,copy_log(s.log)) {copied = 11} else {copied = 2}
+        }
+        .ConfigPassword(change) => {
+            edit_transfer_password(mut s.transfer,move change)
+            return move cmds
+        }
+        .Config(event) => {
+            if s.preview || s.hidden || (s.page!=2 && s.page!=4) {return move cmds}
+            update_transfer(mut s,move event)
+        }
+        .RuleQR(i) => {
+            if s.page!=5 || s.busy || s.quick.active || i>=s.lists.len() {return move cmds}
+            s.confirm = 0
+            s.share = build_code(s.lang,read_list(94,i),read_list(95,i))
+            s.share.name = read(80,i)
+            s.share.summary = s.lists[i].spec.clone()
+        }
+        .RuleQRClose => {s.share = RuleCode {}}
+        .RuleLinkCopy => {
+            if !s.share.link.is_empty() {
+                if ui.engine.host_clipboard_write(s.host,s.share.link) {copied = 7} else {copied = 2}
+            }
+        }
+        .RuleScan => {
+            if s.page==5 && !s.busy && !s.preview && !s.quick.active && !s.share.active {
+                cmds.send(.RuleReview(ui.engine.host_clipboard_read(s.host) ?? ""))
+            }
+            return move cmds
+        }
+        .RuleReview(link) => {
+            if s.page!=5 || s.busy || s.preview || s.quick.active || s.share.active || s.list_count>=16 {return move cmds}
+            s.confirm = 0
+            action(61,0,link.trim())
+            if Proxy.number(5)==0 {
+                s.quick = QuickEditor {active:true,id:s.list_count,name:read(96,0),kind:Proxy.number(96),
+                    route:Proxy.number(97),fallback:Proxy.number(98)}
+                load_preview(mut s.quick,0)
+            }
+        }
+        .QuickOpen(i) => {
+            if s.busy || s.preview || i>s.list_count { return move cmds }
+            s.confirm = 0
+            if i < s.lists.len() {
+                let code = s.lists[i].id
+                action(58,(code%100)/10,read_list(81,i))
+                s.quick = QuickEditor {active:true,id:i,fallback:s.fallback,kind:(code%100)/10,route:code%10,
+                    name:read(80,i)}
+                if Proxy.number(5)==0 {load_preview(mut s.quick,0)} else {s.quick = QuickEditor {}}
+            } else {
+                s.quick = QuickEditor {active:true,id:s.list_count,fallback:s.fallback,
+                    name:if s.list_count == 0 {"AI"} else {dracula.format_text(t(s.lang,"群組 {0}"), ["${s.list_count+1}"])}}
+            }
+        }
+        .QuickField(k,t) => {
+            if k == 0 {s.quick.name = move t}
+            else if k == 1 {s.quick.entry = move t}
+            else if k == 3 {
+                s.quick.query = move t
+                filter_preview(mut s.quick,0)
+            }
+            else {s.quick.entry = "";s.quick.editing = false}
+            return move cmds
+        }
+        .QuickChoice(k,i) => {
+            if k == 0 {s.quick.kind = i} else if k == 2 {s.quick.fallback = i} else {s.quick.route = i}
+            return move cmds
+        }
+        .QuickAdd(paste) => {
+            if s.quick.editing {
+                if s.quick.entry.is_empty() {return move cmds}
+                action(59,s.quick.selected,"${s.quick.kind}\n${s.quick.entry}")
+            } else {
+                let input = if paste {ui.engine.host_clipboard_read(s.host) ?? ""} else {s.quick.entry.clone()}
+                let current = std.text.join(s.quick.rows,", ")
+                action(58,s.quick.kind,if input.is_empty() {""} else {"${current}\n${input}"})
+            }
+            if Proxy.number(5)==0 {
+                let start = if s.quick.editing {s.quick.start} else {s.quick.count}
+                load_preview(mut s.quick,start)
+            }
+        }
+        .QuickPage(i) => {s.quick.start = i; return move cmds}
+        .QuickRow(i,remove) => {
+            if i>=s.quick.rows.len() {return move cmds}
+            if remove {
+                action(59,i,"")
+                if Proxy.number(5)==0 {
+                    let start = s.quick.start
+                    load_preview(mut s.quick,start)
+                }
+            } else {
+                s.quick.entry = s.quick.rows[i].clone()
+                s.quick.selected = i
+                s.quick.editing = true
+                return move cmds
+            }
+        }
+        .QuickCopy => {
+            if ui.engine.host_clipboard_write(s.host, std.text.join(s.quick.rows,", ")) {copied = 6} else {copied = 2}
+        }
+        .QuickCommit => {
+            if !s.quick.active || s.busy || s.quick.applying || s.quick.editing || !s.quick.entry.is_empty() || s.quick.count==0 {return move cmds}
+            let targets = std.text.join(s.quick.rows,", ")
+            action(if s.live {60} else {46},s.quick.id,"${s.quick.kind},${s.quick.fallback}\n${s.quick.route}\n${s.quick.name}\n${targets}")
+            if Proxy.number(5)==0 {
+                if s.live {s.quick.applying = true}
+                else {s.quick = QuickEditor {}}
+            }
+        }
+        .QuickClose => {s.quick = QuickEditor {}; action(96,5,"")}
         .RuleOp(op,i) => {
             action(op,i,"")
             if op == 28 && i > 0 && i == s.offset && Proxy.number(5) == 0 { s.offset -= 4 }
             s.confirm = if op == 43 {70} else {0}
         }
         .Draft(k,i) => {
+            s.quick = QuickEditor {}
             s.field = read(k,i)
             s.offset = 0
             s.confirm = 0
@@ -460,6 +643,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
         .Tray(op,i) => {
             if op == 50 {s.hidden = false}
             else if op == 51 && s.tray {
+                close_transfer(mut s.transfer)
                 if s.editor.active { action(40,0,""); s.editor = NodeEditor {} }
                 s.hidden = true
             }
@@ -474,6 +658,9 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
         }
         .Go(p) => {
             if s.preview { return move cmds }
+            close_transfer(mut s.transfer)
+            s.share = RuleCode {}
+            s.quick = QuickEditor {}
             s.editor = NodeEditor {}
             s.page = p
             s.field = if p == 3 { "${s.port}" } else { "" }
@@ -483,6 +670,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             action(96,p,"")
         }
         .Select(i) => {
+            close_transfer(mut s.transfer)
             action(3, i, "")
             if Proxy.number(5) == 0 && !s.busy && !s.editor.active { s.page = 0; action(20,0,""); s.field = "" }
         }
@@ -495,7 +683,8 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             s.offset = 0
         }
         .Run(op) => {
-            action(op, if op == 14 { 1u64 } else { 0u64 }, s.field)
+            if op==4 || op==5 || op==19 {action(op,0,"")}
+            else {action(op, if op == 14 { 1u64 } else { 0u64 }, s.field)}
             if op == 14 && Proxy.number(5) == 0 {
                 s.field = ""
                 let n = Proxy.number(13)
@@ -503,7 +692,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             }
             if op == 26 || op == 35 { s.field = ""; s.offset = 0 }
             if op == 1 || op == 6 || op == 7 { s.field = "" }
-            s.confirm = 0
+            if op!=4 && op!=5 && op!=19 {s.confirm = 0}
         }
         .Paste => {
             let clip = ui.engine.host_clipboard_read(s.host) ?? ""
@@ -517,6 +706,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             tick = true
             s.next_tick = 0
             action(0, 0, "")
+            if s.transfer.busy {sync_transfer(mut s.transfer,s.lang)}
         }
         .Clear => {
             s.clear_at = 0
@@ -531,16 +721,21 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
     refresh(mut s)
     if copied != 0 {
         s.error = copied == 2 || copied == 5
-        s.notice = if copied == 1 { "已複製本機代理位址" }
-            else if copied == 3 {"已複製本次公開測試憑證路徑"}
-            else if copied == 4 {"已複製共用規則，略過程式、Geo 和 MATCH"}
-            else if copied == 5 {"沒有可複製的共用規則，或內容超過 128 KiB"}
-            else { "無法寫入剪貼簿" }
+        s.notice = if copied == 1 { t(s.lang,"已複製本機代理位址") }
+            else if copied == 3 {t(s.lang,"已複製本次公開測試憑證路徑")}
+            else if copied == 4 {t(s.lang,"已複製共用規則，略過程式、Geo 和 MATCH")}
+            else if copied == 5 {t(s.lang,"沒有可複製的共用規則，或內容超過 128 KiB")}
+            else if copied == 7 {dracula.tr(s.lang,"Group code copied","已複製群組分享碼","已复制分组分享码")}
+            else if copied == 6 {t(s.lang,"已複製完整清單")}
+            else if copied == 11 {t(s.lang,"已複製篩選後的日誌")}
+            else { t(s.lang,"無法寫入剪貼簿") }
     }
     let now = Proxy.number(91)
-    if s.busy && (!pending || s.next_tick == 0) { s.next_tick = now+80 }
+    if s.transfer.busy {s.next_tick = now+80}
+    else if s.busy && (!pending || s.next_tick == 0) { s.next_tick = now+80 }
     else if s.debug_on && s.next_tick == 0 { s.next_tick = now+350 }
     else if s.live && s.next_tick == 0 { s.next_tick = now+980 }
+    else if (std.os.target() is .Windows) && !s.hidden && (s.page==0 || s.page==3) && s.next_tick==0 {s.next_tick=now+2000}
     if !s.busy && !s.notice.is_empty() && (!tick || pending || !s.live) {
         s.clear_at = now+4500
     }
@@ -554,15 +749,18 @@ fn send(mut scene: ui.Scene<Msg>, mut s: State, move msg: Msg) needs { Proxy, ui
 }
 
 pub fn main() -> u8 {
-    provide { Proxy, ui.WindowHost } {
+    provide { Proxy, ui.WindowHost, WindowCaption } {
         if Proxy.number(95) == 1 { return 0u8 }
-        let win = ui.Window.open(1160.0, 748.0, "MimoTrip", .Dark, ui.SurfaceMode.Standard {})
+        let win = ui.Window.open(1160.0, 748.0, "MimoTrip", .Dark,
+            ui.SurfaceMode.Standard { unified_toolbar: std.os.target() is .Windows })
         if !win.is_open() { return 2u8 }
         defer win.close()
         let _ = win.set_min_size(1010.0, 696.0)
+        if std.os.target() is .Windows { WindowCaption.round_window(WindowCaption.hwnd(win.host_handle())) }
         let scene = ui.Scene.open<Msg>(256u64, 1160.0, 748.0)
         let s = State { host: win.host_handle() }
         let pump = dracula.Pump.new()
+        let frame = TitleFrame {}
         send(mut scene, mut s, .Boot)
         loop {
             // Timers must also run while the host is hidden and no display link is active.
@@ -579,11 +777,27 @@ pub fn main() -> u8 {
             }
             let turn = dracula.Turn {
                 hidden: s.hidden, raise: command / 1024 == 50
-                idle_ms: if s.busy { 45u64 } else { 145u64 }
+                idle_ms: if s.busy || s.transfer.busy { 45u64 } else { 145u64 }
             }
-            if !pump.turn(mut win, mut scene, mut s, draw,
+            if std.os.target() is .Windows {
+                update_tray_tip(mut frame,mut scene,mut s,now)
+                // Register the exact client buttons before the first mouse poll.
+                // The rest of the unified header stays available for dragging.
+                if turn.hidden != frame.hidden || (turn.raise && !turn.hidden) {
+                    win.set_visible(!turn.hidden)
+                    scene.invalidate()
+                }
+                let kind = scene.step_host_with(s,mut win,draw)
+                if turn.hidden && !frame.hidden { scene.trim() }
+                frame.hidden = turn.hidden
+                if !turn.hidden && !(kind is .Idle) { sync_caption(mut frame,s.host,scene) }
+                let _ = pump.present(mut win,mut scene,kind,turn.hidden)
+                if !pump.poll(mut win,mut scene,mut s,draw,
+                    |mut state, move msg, move cmds| on(mut state, move msg, move cmds), turn.idle_ms) { break }
+            } else if !pump.turn(mut win, mut scene, mut s, draw,
                 |mut state, move msg, move cmds| on(mut state, move msg, move cmds), turn) { break }
         }
+        close_transfer(mut s.transfer)
         action(99, 0, "")
         0u8
     }

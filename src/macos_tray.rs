@@ -343,7 +343,7 @@ impl View {
                     }
                     94 if ui.window => {
                         s.editor = None;
-                        self.page = if idx <= 10 { idx } else { 0 };
+                        self.page = if idx <= 11 { idx } else { 0 };
                         ui.closing = true;
                     }
                     50 | 54..=56 if !ui.window => {
@@ -453,6 +453,7 @@ fn supervise(s: &mut Session) -> Result<(), String> {
         ui.wait_close();
         drop(ui);
         s.ui_pid = None;
+        s.transfer = Default::default();
         // A Show request may race the close. Preserve only navigation.
         while let Some(evt) = view.queue.pop_front() {
             if matches!(evt / 1024, 50 | 54..=56) {
@@ -463,6 +464,7 @@ fn supervise(s: &mut Session) -> Result<(), String> {
     }
 }
 fn error(reason: &str) {
+    let reason = crate::messages::translate(crate::language::Language::load(), reason);
     if let Ok(reason) = CString::new(reason) {
         unsafe { mimo_mac_failure(reason.as_ptr()) };
     }

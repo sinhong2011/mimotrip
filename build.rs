@@ -2,6 +2,7 @@
 use std::{env, path::PathBuf, process::Command};
 fn main() {
     println!("cargo:rerun-if-changed=src/mac_app.m");
+    println!("cargo:rerun-if-changed=src/mac_scan.m");
     println!("cargo:rustc-check-cfg=cfg(mimo_tray_lab)");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
         return;

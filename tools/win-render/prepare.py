@@ -118,6 +118,18 @@ struct UiGpu {
     path.write_text(src,encoding="utf8",newline="\n")
     path = win / "shell_win.c"
     src = path.read_text("utf8")
+    # Align Blood's Fluent window controls with the one-row application header.
+    # The same constant determines the native non-client hit-test band.
+    src = replace(src, "#define WIN_CAPTION_BTN_H               32.0f",
+                  "#define WIN_CAPTION_BTN_H               60.0f")
+    src = replace(src, "lx < WIN_SYSMENU_SIZE_PT && ly < WIN_SYSMENU_SIZE_PT",
+                  "lx >= 24.0f && lx < 58.0f && ly >= 14.0f && ly < 46.0f")
+    # The unified host has already changed its active state and repainted.
+    # DefWindowProc still draws a classic second caption on some Win32
+    # desktops even with lParam=-1. Acknowledge the activation change here.
+    src = replace(src, """                // Passing (LPARAM)-1 prevents DefWindowProcW from repainting the non-client frame.
+                return def_window_proc_unborrowed(&wb, hwnd, msg, wp, (LPARAM)-1);""",
+                  "                return TRUE;")
     src = replace(src, '#include "ui_win.h"', '''#include "ui_win.h"
 extern bool mt_compact(void);
 extern bool mt_repaint(UiGpu *gpu, HDC dc);''')
@@ -174,6 +186,8 @@ def stage_package(source, dest):
     manifest = replace(manifest, 'source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"]',
                        'allow_ffi: true')
     manifest = replace(manifest, 'name: "ui.app", source: .Blood,', 'name: "ui.app",')
+    if 'name: "motion", source: .Blood' in manifest:
+        manifest = replace(manifest, 'name: "motion", source: .Blood', 'name: "motion"')
     if 'name: "ui.tokens"' in manifest:
         manifest = replace(manifest, 'name: "ui.tokens", source: .Blood', 'name: "ui.tokens"')
     (dest / "package.blood").write_text(manifest, encoding="utf8", newline="\n")

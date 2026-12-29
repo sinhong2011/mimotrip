@@ -9,12 +9,13 @@ use tray_icon::{
     },
 };
 
-const MODES: [&str; 3] = ["全域", "規則", "直連"];
+use crate::language::Language;
 const LIMIT: usize = 8;
 
 #[derive(Copy, Clone, PartialEq, Eq)]
 #[cfg_attr(target_os = "macos", derive(serde::Serialize, serde::Deserialize))]
 struct State {
+    lang: Language,
     live: bool,
     system: bool,
     mode: u64,
@@ -27,6 +28,12 @@ struct State {
 #[cfg(windows)]
 #[path = "tray_dispatch.rs"]
 mod dispatch;
+#[cfg(windows)]
+#[path = "tray_owner.rs"]
+mod owner;
+#[cfg(windows)]
+#[path = "tray_paint.rs"]
+mod paint;
 #[cfg(not(windows))]
 pub use NativeTray as Tray;
 #[cfg(not(windows))]
@@ -36,6 +43,11 @@ pub use dispatch::{Tray, create};
 
 pub struct NativeTray {
     icon: TrayIcon,
+    show: IconMenuItem,
+    all: MenuItem,
+    subs: MenuItem,
+    hide: MenuItem,
+    quit: MenuItem,
     run: MenuItem,
     system: CheckMenuItem,
     mode: Submenu,
@@ -54,19 +66,21 @@ pub struct NativeTray {
 }
 
 pub fn create_native() -> Option<NativeTray> {
+    let lang = Language::load();
+    let text = lang.menu();
     let mark = if cfg!(windows) {
         menu::Icon::from_rgba(pixels(16, false, false), 16, 16).ok()
     } else {
         None
     };
-    let show = IconMenuItem::with_id("show", "顯示 MimoTrip", true, mark, None);
-    let run = MenuItem::with_id("run", "啟動本機代理", false, None);
-    let system = CheckMenuItem::with_id("system", "系統代理", false, false, None);
-    let mode = Submenu::new("分流模式", true);
-    let engine_menu = Submenu::new("代理核心", true);
+    let show = IconMenuItem::with_id("show", text.open, true, mark, None);
+    let run = MenuItem::with_id("run", text.start, false, None);
+    let system = CheckMenuItem::with_id("system", text.system, false, false, None);
+    let mode = Submenu::new(text.mode, true);
+    let engine_menu = Submenu::new(text.core, true);
     let engine_options = std::array::from_fn(|i| {
         CheckMenuItem::new(
-            mimo_engine::Selection::at(i).unwrap().label(),
+            lang.core(mimo_engine::Selection::at(i).unwrap()),
             true,
             false,
             None,
@@ -75,41 +89,38 @@ pub fn create_native() -> Option<NativeTray> {
     for option in &engine_options {
         engine_menu.append(option).ok()?
     }
-    let modes = MODES.map(|name| CheckMenuItem::new(name, true, false, None));
+    let modes = text
+        .modes
+        .map(|name| CheckMenuItem::new(name, true, false, None));
     for m in &modes {
         mode.append(m).ok()?;
     }
-    let all = MenuItem::with_id("all", "開啟節點列表…", true, None);
-    let nodes = Submenu::with_items("代理節點", true, &[&all]).ok()?;
-    let probe = MenuItem::with_id("probe", "測試節點延遲", false, None);
-    let traffic = MenuItem::with_id("traffic", "流量趨勢…", true, None);
-    let address = MenuItem::with_id("copy", "複製本機位址", true, None);
-    let hide = MenuItem::with_id(
-        "hide",
-        if cfg!(windows) {
-            "隱藏主視窗"
-        } else {
-            "收至選單列"
-        },
-        true,
-        None,
-    );
+    let all = MenuItem::with_id("all", text.all, true, None);
+    let nodes = Submenu::with_items(text.nodes, true, &[&all]).ok()?;
+    let probe = MenuItem::with_id("probe", text.latency, false, None);
+    let traffic = MenuItem::with_id("traffic", format!("{}…", text.traffic), true, None);
+    let address = MenuItem::with_id("copy", text.copy, true, None);
+    let hide = MenuItem::with_id("hide", text.hide, true, None);
+    let subs = MenuItem::with_id("subs", text.subs, true, None);
+    let quit = MenuItem::with_id("quit", text.quit, true, None);
+    // Keep the four groups in sync with tray_paint.rs and mac_app.m.
     let menu = Menu::with_items(&[
         &show,
         &PredefinedMenuItem::separator(),
         &run,
         &system,
+        &PredefinedMenuItem::separator(),
+        &nodes,
         &mode,
         &engine_menu,
-        &nodes,
         &PredefinedMenuItem::separator(),
         &traffic,
         &probe,
         &address,
-        &MenuItem::with_id("subs", "訂閱管理…", true, None),
+        &subs,
         &PredefinedMenuItem::separator(),
         &hide,
-        &MenuItem::with_id("quit", "結束 MimoTrip", true, None),
+        &quit,
     ])
     .ok()?;
     #[cfg(target_os = "macos")]
@@ -118,6 +129,8 @@ pub fn create_native() -> Option<NativeTray> {
     }
     let builder = TrayIconBuilder::new();
     #[cfg(windows)]
+    let popup = menu::ContextMenu::hpopupmenu(&menu);
+    #[cfg(windows)]
     let builder = builder.with_icon(tray_image(false)?);
     let icon = builder
         .with_menu(Box::new(menu))
@@ -125,6 +138,8 @@ pub fn create_native() -> Option<NativeTray> {
         .with_tooltip("MimoTrip")
         .build()
         .ok()?;
+    #[cfg(windows)]
+    owner::install(icon.window_handle().cast(), popup as _);
     #[cfg(target_os = "macos")]
     {
         // The first menu item is the Show command, independent of core state.
@@ -136,6 +151,11 @@ pub fn create_native() -> Option<NativeTray> {
     }
     Some(NativeTray {
         icon,
+        show,
+        all,
+        subs,
+        hide,
+        quit,
         run,
         system,
         mode,
@@ -154,14 +174,24 @@ pub fn create_native() -> Option<NativeTray> {
     })
 }
 
+// A tab is a native right-hand column on Windows, including when the
+// high-contrast menu is used. AppKit keeps the detail alongside the title.
+fn detail(title: &str, value: &str) -> String {
+    if cfg!(windows) {
+        format!("{title}\t{value}")
+    } else {
+        format!("{title}　{value}")
+    }
+}
+
 fn visible(count: usize, selected: usize) -> impl Iterator<Item = usize> {
     (0..count.min(LIMIT)).chain((selected >= LIMIT && selected < count).then_some(selected))
 }
 
-fn label(name: &str, index: usize) -> String {
+fn label(lang: Language, name: &str, index: usize) -> String {
     let text = name.trim();
     if text.is_empty() || text.contains("://") || text.contains('@') {
-        return format!("節點 {}", index + 1);
+        return format!("{} {}", lang.menu().node, index + 1);
     }
     // Strip control characters and escape native menu mnemonic markers.
     crate::abbreviate(text, 28).replace('&', "&&")
@@ -199,6 +229,7 @@ impl Model {
         }
         let names = names.finish();
         let state = State {
+            lang: s.language,
             live,
             system,
             mode,
@@ -210,12 +241,12 @@ impl Model {
         Self {
             state,
             labels: visible(nodes.len(), selected)
-                .map(|i| (i, label(&nodes[i].name, i)))
+                .map(|i| (i, label(s.language, &nodes[i].name, i)))
                 .collect(),
             engine: p.engine,
             available: s.available,
             locked: s.pending.is_some() || system,
-            rates: (p.metered && live).then(|| {
+            rates: (s.meter.is_some() && live).then(|| {
                 (
                     crate::size(s.traffic.up_rate),
                     crate::size(s.traffic.down_rate),
@@ -227,21 +258,48 @@ impl Model {
 }
 impl NativeTray {
     pub fn publish(&mut self, model: Model) {
-        self.engines(model.engine, model.available, model.locked);
+        let lang = model.state.lang;
+        if self.last.is_none_or(|s| s.lang != lang) {
+            // Retain native item IDs and icons. Repaint every text field even
+            // when the selected node, latency and core have not changed.
+            let text = lang.menu();
+            self.system.set_text(text.system);
+            self.all.set_text(text.all);
+            self.subs.set_text(text.subs);
+            self.hide.set_text(text.hide);
+            self.quit.set_text(text.quit);
+            self.engine_options[0].set_text(lang.core(Default::default()));
+            for (item, title) in self.modes.iter().zip(text.modes) {
+                item.set_text(title);
+            }
+            self.traffic.set_text(format!("{}…", text.traffic));
+            self.probe.set_text(text.latency);
+            self.engine_state = None;
+            self.last = None;
+            self.last_rates = None;
+            self.last_latency = None;
+        }
+        self.engines(lang, model.engine, model.available, model.locked);
         self.sync(&model);
         self.activity(
             model.rates.as_ref().map(|(a, b)| (a.as_str(), b.as_str())),
             model.latency,
         );
     }
-    pub fn engines(&mut self, selected: mimo_engine::Selection, available: u8, locked: bool) {
+    fn engines(
+        &mut self,
+        lang: Language,
+        selected: mimo_engine::Selection,
+        available: u8,
+        locked: bool,
+    ) {
         let state = (selected, available, locked);
         if self.engine_state == Some(state) {
             return;
         }
         self.engine_state = Some(state);
         self.engine_menu
-            .set_text(format!("代理核心　{}", selected.label()));
+            .set_text(detail(lang.menu().core, lang.core(selected)));
         self.engine_menu.set_enabled(!locked);
         for (i, option) in self.engine_options.iter().enumerate() {
             option.set_checked(i as u64 == selected.index());
@@ -251,6 +309,7 @@ impl NativeTray {
     pub fn sync(&mut self, model: &Model) {
         let state = model.state;
         let State {
+            lang,
             live,
             system,
             mode,
@@ -266,7 +325,8 @@ impl NativeTray {
         }
         let live_change = old.is_none_or(|s| s.live != live);
         let names_change = old.is_none_or(|s| s.names != names);
-        let mode_name = MODES.get(mode as usize).copied().unwrap_or("未設定");
+        let text = lang.menu();
+        let mode_name = text.modes.get(mode as usize).copied().unwrap_or(text.none);
         if old.map_or(live, |s| s.live != live) {
             #[cfg(windows)]
             if let Some(icon) = tray_image(live) {
@@ -280,20 +340,25 @@ impl NativeTray {
             }
         }
         if live_change || old.is_none_or(|s| (s.mode, s.port) != (mode, port)) {
-            let status = if live { "運作中" } else { "已停止" };
+            let status = if live { text.running } else { text.stopped };
             let _ = self.icon.set_tooltip(Some(format!(
                 "MimoTrip  ·  {status}  ·  {mode_name}  ·  {port}"
             )));
         }
         if live_change {
-            self.run.set_text(if live {
-                "停止本機代理"
-            } else {
-                "啟動本機代理"
-            });
+            #[cfg(windows)]
+            paint::RUNNING.set(live);
+            self.show.set_text(detail(
+                text.open,
+                if live { text.running } else { text.stopped },
+            ));
+            self.run.set_text(if live { text.stop } else { text.start });
             self.mode.set_enabled(!live);
         }
-        if live_change || names_change || old.is_none_or(|s| s.mode != mode) {
+        if live_change
+            || names_change
+            || old.is_none_or(|s| s.mode != mode || s.selected != selected)
+        {
             self.run.set_enabled(live || mode == 2 || current.is_some());
         }
         if live_change || old.is_none_or(|s| s.system != system) {
@@ -301,14 +366,14 @@ impl NativeTray {
             self.system.set_checked(system);
         }
         if old.is_none_or(|s| s.mode != mode) {
-            self.mode.set_text(format!("分流模式　{mode_name}"));
+            self.mode.set_text(detail(text.mode, mode_name));
             for (i, m) in self.modes.iter().enumerate() {
                 m.set_checked(mode == i as u64);
             }
         }
         if old.is_none_or(|s| s.port != port) {
             self.address
-                .set_text(format!("複製本機位址　127.0.0.1:{port}"));
+                .set_text(detail(text.copy, &format!("127.0.0.1:{port}")));
         }
         if old.is_none_or(|s| s.can_probe != can_probe) {
             self.probe.set_enabled(can_probe);
@@ -331,8 +396,8 @@ impl NativeTray {
             }
         }
         if names_change || old.is_none_or(|s| s.selected != selected) {
-            let text = current.map_or_else(|| "未選取".to_owned(), |(_, text)| text.clone());
-            self.nodes.set_text(format!("代理節點　{text}"));
+            let node = current.map_or(text.none, |(_, title)| title.as_str());
+            self.nodes.set_text(detail(text.nodes, node));
             for (i, item) in &self.choices {
                 item.set_checked(*i == selected);
             }
@@ -346,18 +411,19 @@ impl NativeTray {
     }
 
     pub fn activity(&mut self, rates: Option<(&str, &str)>, latency: Option<u64>) {
+        let text = self.last.map(|s| s.lang).unwrap_or_default().menu();
         let previous = self
             .last_rates
             .as_ref()
             .map(|(up, down)| (up.as_str(), down.as_str()));
         if rates != previous {
             if let Some((up, down)) = rates {
-                let title = format!("↑ {up}/s   ↓ {down}/s");
-                self.traffic.set_text(format!("流量趨勢　{title}"));
+                let title = format!("↑ {}/s  ↓ {}/s", up.replace(' ', ""), down.replace(' ', ""));
+                self.traffic.set_text(detail(text.traffic, &title));
                 #[cfg(target_os = "macos")]
                 self.icon.set_title(Some(&title));
             } else {
-                self.traffic.set_text("流量趨勢…");
+                self.traffic.set_text(format!("{}…", text.traffic));
                 // tray-icon leaves the NSStatusItem unchanged for None.
                 #[cfg(target_os = "macos")]
                 self.icon.set_title(Some(""));
@@ -366,8 +432,10 @@ impl NativeTray {
         }
         if latency != self.last_latency {
             match latency {
-                Some(ms) => self.probe.set_text(format!("測試節點延遲　{ms} ms")),
-                None => self.probe.set_text("測試節點延遲"),
+                Some(ms) => self
+                    .probe
+                    .set_text(detail(text.latency, &format!("{ms} ms"))),
+                None => self.probe.set_text(text.latency),
             }
             self.last_latency = latency;
         }
@@ -555,8 +623,37 @@ mod tests {
 
     #[test]
     fn a_share_link_is_not_a_menu_title() {
-        assert_eq!(label("vless://example@example.org", 7), "節點 8");
-        assert_eq!(label("A & B", 0), "A && B");
+        assert_eq!(
+            label(Language::Hant, "vless://example@example.org", 7),
+            "節點 8"
+        );
+        assert_eq!(label(Language::Hant, "A & B", 0), "A && B");
+    }
+
+    #[test]
+    fn language_only_change_refreshes_tray_without_translating_node_names() {
+        let mut session = crate::Session::new();
+        session.profile.nodes = crate::subscription::parse(
+            "vless://test@127.0.0.1:443?encryption=none#%E8%A6%8F%E5%89%87",
+        )
+        .unwrap();
+        session.latency = Some(42);
+        let mut previous = None;
+        for (index, title) in [(0, "分流模式"), (1, "分流模式"), (2, "Mode")] {
+            session.apply(crate::language::LANGUAGE, index, &[]);
+            let model = Model::capture(&session);
+            assert_eq!(model.state.lang.menu().mode, title);
+            assert_eq!(model.latency, Some(42));
+            assert_eq!(model.labels[0].1, "規則");
+            assert!(previous != Some(model.state));
+            #[cfg(target_os = "macos")]
+            {
+                let data = serde_json::to_vec(&model).unwrap();
+                let decoded: Model = serde_json::from_slice(&data).unwrap();
+                assert!(decoded == model);
+            }
+            previous = Some(model.state);
+        }
     }
 
     #[test]

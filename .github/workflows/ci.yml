@@ -1,13 +1,17 @@
 name: Source and native tests
 
 on:
+  push:
+    branches: ['**']
+  pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: source-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -23,6 +27,13 @@ jobs:
         run: |
           python3 tools/check-repo.py --self-test
           python3 tools/check-repo.py
+          python3 -I -B tools/installer/release.py
+          python3 -I -B -m unittest discover -s tools -p 'test_pack_minimal.py' -v
+      - name: Test WAN reports with synthetic events only
+        if: hashFiles('ios/tools/wan-report.py') != ''
+        run: |
+          python3 -I -B ios/tools/wan-report.py --self-test
+          python3 -I -B -m unittest discover -s ios/Tests -p "test_wan*.py" -v
 
   native:
     name: Rust / ${{ matrix.os }}
@@ -56,6 +67,17 @@ jobs:
           import::tests::mock_subscription_errors_are_local_and_redacted
           import::tests::probe_only_connects_to_the_selected_local_listener
           stability::five_hundred_local_probes
+      - name: Check Apple manifests, parse sources, run Swift and Rust host tests
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          plutil -lint ios/{App,Tunnel,Widgets}/Info.plist ios/{App,Tunnel,Widgets}/*.entitlements
+          files=()
+          for path in ios/{App,Core,Tunnel,Widgets,UITests}/*.swift; do
+            [[ "$path" == */WAN* ]] || files+=("$path")
+          done
+          xcrun swiftc -frontend -parse "${files[@]}"
+          sh ios/tools/test-host.sh
       - name: Build desktop and test Blood interactions on Apple Silicon
         if: runner.os == 'macOS' && runner.arch == 'ARM64'
         shell: bash

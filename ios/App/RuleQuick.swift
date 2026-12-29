@@ -9,9 +9,9 @@ enum RuleQuick {
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .reject: return "封鎖"
-            case .direct: return "直連"
-            case .proxy: return "代理"
+            case .reject: return MLS("封鎖")
+            case .direct: return MLS("直連")
+            case .proxy: return MLS("代理")
             }
         }
     }
@@ -66,7 +66,7 @@ enum RuleQuick {
         let action: Action
     }
 
-    private static let invalidPlan = Issue("目前無法讀取分流規則，請先檢查規則格式。")
+    private static let invalidPlan = Issue(MLS("目前無法讀取分流規則，請先檢查規則格式。"))
 
     private static func ip(_ text: String) -> [UInt8]? {
         guard !text.utf8.contains(0) else { return nil }
@@ -80,7 +80,7 @@ enum RuleQuick {
 
     private static func compile(_ rows: [String]) throws -> [Entry] {
         let rules = rows.joined(separator: "\n")
-        guard rules.utf8.count <= 128 * 1024 else { throw Issue("規則總長度不得超過 128 KiB。") }
+        guard rules.utf8.count <= 128 * 1024 else { throw Issue(MLS("規則總長度不得超過 128 KiB。")) }
         // plan requires a node even for an offline rules preview. Never use a saved profile.
         let (_, plan) = try EngineBridge.plan(.xray, mode: "rule",
             input: "vless://00000000-0000-4000-a000-000000000001@127.0.0.1:10818", rules: rules)
@@ -112,7 +112,9 @@ enum RuleQuick {
                 entries.append(Entry(condition: .fallback, action: action))
             } else { throw invalidPlan }
         }
-        guard entries.count > rows.count, entries.last?.condition == .fallback else { throw invalidPlan }
+        let explicit = rows.last?.split(separator:",").first?.trimmingCharacters(in:.whitespaces).uppercased() == "MATCH"
+        guard (explicit ? entries.count == rows.count : entries.count > rows.count),
+              entries.last?.condition == .fallback else { throw invalidPlan }
         return entries
     }
 
@@ -123,7 +125,7 @@ enum RuleQuick {
 
     static func test(_ input: String, rules: [String]) throws -> Match {
         let target = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        let invalidTarget = Issue("請輸入單一網域、IPv4 或 IPv6 位址，不含網址、連接埠或網段前綴。")
+        let invalidTarget = Issue(MLS("請輸入單一網域、IPv4 或 IPv6 位址，不含網址、連接埠或網段前綴。"))
         guard !target.isEmpty, target.utf8.count <= 1024, !target.contains(","),
               !target.contains(where: \.isNewline) else { throw invalidTarget }
         let address = ip(target)
@@ -134,7 +136,7 @@ enum RuleQuick {
             domain = name
         } else if let address, address.count == 16, address.prefix(10).allSatisfy({ $0 == 0 }),
                   address[10] == 255, address[11] == 255 {
-            throw Issue("IPv4 映射位址請改用原始 IPv4 位址測試。")
+            throw Issue(MLS("IPv4 映射位址請改用原始 IPv4 位址測試。"))
         }
         let rows = active(rules)
         for (index, entry) in try compile(rows).enumerated()
@@ -148,7 +150,7 @@ enum RuleQuick {
     }
 
     static func batch(_ text: String, action: Action, suffix: Bool, rules: [String]) throws -> Batch {
-        guard text.utf8.count <= 128 * 1024 else { throw Issue("每份清單最多 128 KiB。") }
+        guard text.utf8.count <= 128 * 1024 else { throw Issue(MLS("每份清單最多 128 KiB。")) }
         let kind = suffix ? "DOMAIN-SUFFIX" : "DOMAIN"
         var staged: [String] = []
         var sourceLines: [Int] = []
@@ -156,12 +158,12 @@ enum RuleQuick {
             .split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated() {
             let name = input.trimmingCharacters(in: .whitespaces)
             if name.isEmpty || name.hasPrefix("#") { continue }
-            guard !name.contains(",") else { throw Issue("第 \(i + 1) 行只可填寫一個網域。") }
-            guard staged.count < 4096 else { throw Issue("每次最多匯入 4,096 個網域。") }
+            guard !name.contains(",") else { throw Issue(MLS("第 %d 行只可填寫一個網域。", i + 1)) }
+            guard staged.count < 4096 else { throw Issue(MLS("每次最多匯入 4,096 個網域。")) }
             staged.append("\(kind),\(name),\(action.rawValue)")
             sourceLines.append(i + 1)
         }
-        guard !staged.isEmpty else { throw Issue("請先輸入網域，每行一個。") }
+        guard !staged.isEmpty else { throw Issue(MLS("請先輸入網域，每行一個。")) }
         let incoming: [Entry]
         do {
             incoming = try compile(staged)
@@ -178,7 +180,7 @@ enum RuleQuick {
                 let mid = (low + high) / 2
                 if isValid(mid) { low = mid } else { high = mid }
             }
-            throw Issue("第 \(sourceLines[low]) 行的網域無效。請移除網址、萬用字元或 IP 位址。")
+            throw Issue(MLS("第 %d 行的網域無效。請移除網址、萬用字元或 IP 位址。", sourceLines[low]))
         }
         let old = active(rules)
         var seen: [Condition: Action] = [:]
@@ -199,9 +201,9 @@ enum RuleQuick {
             seen[item.condition] = action
             result.additions.append("\(kind),\(name),\(action.rawValue)")
         }
-        guard old.count + result.additions.count <= 4096 else { throw Issue("合併後超過 4,096 條規則。") }
+        guard old.count + result.additions.count <= 4096 else { throw Issue(MLS("合併後超過 4,096 條規則。")) }
         guard (rules + result.additions).joined(separator: "\n").utf8.count <= 128 * 1024
-        else { throw Issue("合併後的規則超過 128 KiB。") }
+        else { throw Issue(MLS("合併後的規則超過 128 KiB。")) }
         return result
     }
 }

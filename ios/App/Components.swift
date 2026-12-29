@@ -4,9 +4,9 @@ struct Hero: View {
     @EnvironmentObject var app: Client
     let start: ()->Void
     private var title:String {
-        if app.library.mode == .direct { return "直連模式" }
+        if app.library.mode == .direct { return MLS("直連模式") }
         if app.active && app.library.current == nil { return "MimoTrip VPN" }
-        return app.library.current?.name ?? "準備出發"
+        return app.library.current?.name ?? MLS("準備出發")
     }
     var body: some View {
         ZStack(alignment:.leading) {
@@ -22,11 +22,11 @@ struct Hero: View {
                 }
                 Text(title).font(.system(.title,design:.rounded,weight:.bold))
                     .lineLimit(1).minimumScaleFactor(0.68).frame(maxWidth:220,alignment:.leading).privacySensitive()
-                Text(app.library.mode == .direct ? "不使用遠端代理" : app.library.current.map { "\($0.kind.uppercased()) · \($0.transport.uppercased())" } ?? "加入訂閱或分享連結")
+                Text(app.library.mode == .direct ? MLS("不使用遠端代理") : app.library.current.map { "\($0.kind.uppercased()) · \($0.transport.uppercased())" } ?? MLS("加入訂閱或分享連結"))
                     .font(.subheadline).foregroundStyle(Color.white.opacity(0.85))
                 Spacer()
                 Button(action:start) {
-                    Label(app.active ? "中斷連線" : app.library.current == nil && app.library.mode != .direct ? "匯入節點" : "啟動 VPN",
+                    Label(app.active ? MLS("中斷連線") : app.library.current == nil && app.library.mode != .direct ? MLS("匯入節點") : MLS("啟動 VPN"),
                           systemImage: app.active || app.library.current != nil || app.library.mode == .direct ? "power" : "plus").spotlight()
                 }.disabled(app.busy)
             }.padding(21)
@@ -54,13 +54,13 @@ struct SpeedCard: View {
         VStack(alignment:.leading,spacing:7) {
             HStack(spacing:6) {
                 Image(systemName:upload ? "arrow.up" : "arrow.down").foregroundStyle(color)
-                Text(upload ? "上傳" : "下載")
+                Text(upload ? MLS("上傳") : MLS("下載"))
             }.font(.subheadline.bold())
             HStack(alignment:.lastTextBaseline,spacing:4) {
                 Text(data.isEmpty ? "—" : n).font(.system(.title,design:.rounded,weight:.bold))
                 Text("\(unit)/s").font(.caption.bold()).foregroundStyle(Color.mist)
             }.monospacedDigit().minimumScaleFactor(0.75).lineLimit(1)
-            Text(!app.metered ? "圖表未開啟" : app.memory.isEmpty ? "等待取樣" : "累計 \(total) \(suffix)")
+            Text(!app.metered ? MLS("圖表未開啟") : app.memory.isEmpty ? MLS("等待取樣") : MLS("累計 %@ %@", total, suffix))
                 .font(.caption).foregroundStyle(Color.mist)
         }.padding(17).padding(.bottom,37).panel(0)
             .overlay(alignment:.bottom) {
@@ -111,7 +111,7 @@ struct MiniChart: View {
                     ctx.fill(Path(roundedRect:CGRect(x:left,y:mid+1,width:width,height:rx),cornerRadius:4),with:.color(.jade))
                 }
             }.frame(height:156).accessibilityLabel("最近 32 次流量取樣")
-            HStack { Text("最近 \(app.samples.count) 次取樣"); Spacer(); Text("現在") }.font(.caption).foregroundStyle(Color.mist)
+            HStack { Text(MLS("最近 %d 次取樣", app.samples.count)); Spacer(); Text("現在") }.font(.caption).foregroundStyle(Color.mist)
         }.panel()
     }
 }
@@ -153,8 +153,8 @@ private struct MemoryCard: View {
                 }
             }
             layout {
-                metric("主程式", color: .lavender, values: app.memory.map(\.app))
-                metric("VPN 擴充功能", color: .jade, values: app.memory.map(\.tunnel))
+                metric(MLS("主程式"), color: .lavender, values: app.memory.map(\.app))
+                metric(MLS("VPN 擴充功能"), color: .jade, values: app.memory.map(\.tunnel))
             }
             Divider()
             if let latest {
@@ -168,8 +168,8 @@ private struct MemoryCard: View {
                 Text("兩條曲線各自顯示行程的實體記憶體用量。VPN 用量包含代理核心與通道。")
                     .font(.caption).foregroundStyle(Color.mist)
             } else {
-                Text(!app.metered ? "開啟取樣即可查看兩個行程的用量。" :
-                     app.connected ? "等待通道回傳記憶體用量…" : "連上 VPN 後會開始取樣。")
+                Text(!app.metered ? MLS("開啟取樣即可查看兩個行程的用量。") :
+                     app.connected ? MLS("等待通道回傳記憶體用量…") : MLS("連上 VPN 後會開始取樣。"))
                     .font(.footnote).foregroundStyle(Color.mist)
             }
         }.panel()
@@ -207,16 +207,16 @@ private struct MemoryCard: View {
 
 struct MapContent: View {
     @EnvironmentObject var app: Client
-    let cities = [("TW","台北"),("HK","香港"),("JP","東京"),("SG","新加坡"),("US","舊金山"),("GB","倫敦"),
-                  ("DE","法蘭克福"),("AU","雪梨"),("IN","孟買"),("CA","多倫多"),("CN","上海"),("KR","首爾")]
+    let cities = [("TW",MLS("台北")),("HK",MLS("香港")),("JP",MLS("東京")),("SG",MLS("新加坡")),("US",MLS("舊金山")),("GB",MLS("倫敦")),
+                  ("DE",MLS("法蘭克福")),("AU",MLS("雪梨")),("IN",MLS("孟買")),("CA",MLS("多倫多")),("CN",MLS("上海")),("KR",MLS("首爾"))]
     var body: some View {
         ScrollView {
             VStack(spacing:18) {
                 MimoMap(origin:app.origin,endpoint:app.endpoint).aspectRatio(1.58, contentMode:.fit).clipShape(.rect(cornerRadius:23))
                 VStack(spacing:10) {
-                    city("起點",selection:$app.origin,tint:.lavender)
+                    city(MLS("起點"),selection:$app.origin,tint:.lavender)
                     Divider()
-                    city("終點",selection:$app.endpoint,tint:.jade)
+                    city(MLS("終點"),selection:$app.endpoint,tint:.jade)
                 }.panel()
                 Text("手動選擇兩個地區查看路線示意。不查詢裝置位置或 IP，不影響目前代理。")
                     .font(.footnote).foregroundStyle(Color.mist)
@@ -236,9 +236,9 @@ struct MapContent: View {
 }
 
 private enum VPNPrivacy {
-    static let local = "MimoTrip 在裝置上處理封包，記錄連線狀態與流量統計供你查看。開發者不收集、出售或分享你的瀏覽紀錄，也不使用這些資料追蹤你。"
-    static let dns = "VPN 將 DNS 設為 Cloudflare（1.1.1.1、1.0.0.1）。解析服務可能看見你查詢的網域。"
-    static let proxy = "經代理的流量會送往你選擇的節點。營運者可能看見你的 IP、連線目的地與未加密的內容。請只使用可信任的節點。"
+    static let local = MLS("MimoTrip 在裝置上處理封包，記錄連線狀態與流量統計供你查看。開發者不收集、出售或分享你的瀏覽紀錄，也不使用這些資料追蹤你。")
+    static let dns = MLS("VPN 將 DNS 設為 Cloudflare（1.1.1.1、1.0.0.1）。解析服務可能看見你查詢的網域。")
+    static let proxy = MLS("經代理的流量會送往你選擇的節點。營運者可能看見你的 IP、連線目的地與未加密的內容。請只使用可信任的節點。")
 }
 
 struct VPNDisclosure: View {
@@ -250,20 +250,24 @@ struct VPNDisclosure: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Label("\(mode.title)模式", systemImage: "shield.lefthalf.filled")
+                Label(MLS("%@模式", mode.title), systemImage: "shield.lefthalf.filled")
                     .font(.title2.bold()).foregroundStyle(Color.lavender)
                 Text("連線會套用至系統允許的流量，可能中斷其他 VPN。")
                 VStack(alignment: .leading, spacing: 14) {
                     Text(mode == .direct
-                        ? "直連模式不經遠端代理。網路服務商可能看見連線目的地。"
+                        ? MLS("直連模式不經遠端代理。網路服務商可能看見連線目的地。")
                         : VPNPrivacy.proxy)
+                    if mode == .rule {
+                        Text(app.ruleSummary.fallback.explanation)
+                            .font(.subheadline).foregroundStyle(Color.mist)
+                    }
                     Divider()
                     Text(VPNPrivacy.dns)
                 }.panel()
                 Text(VPNPrivacy.local).font(.subheadline).foregroundStyle(Color.mist)
                 Toggle(isOn: $remember) {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("記住「\(mode.title)」模式的選擇").font(.subheadline.bold())
+                        Text(MLS("記住「%@」模式的選擇", mode.title)).font(.subheadline.bold())
                         Text("下次使用此模式時略過本頁，更換節點也適用。可在「工具」重設。iOS 仍可能要求授權。")
                             .font(.caption).foregroundStyle(Color.mist)
                     }
@@ -288,14 +292,14 @@ struct AboutView:View {
     var body: some View {
         List {
             Section("代理連線") {
-                Text("由你手動啟動 VPN。分流規則依序比對，未命中時區域網路直連，其餘走代理。")
+                Text("由你手動啟動 VPN。規則模式依序比對已啟用的規則，第一條符合的規則生效。未符合任何規則時，依「其他流量」設定處理。")
                 Text(VPNPrivacy.proxy)
                 Text(VPNPrivacy.dns)
                 Text("僅從本程式啟動時傳遞連線設定。系統設定中的 VPN 項目不保存節點金鑰，請在本程式內重新連線。")
             }
             Section("本機資料") {
                 Text(VPNPrivacy.local)
-                Text("流量取樣及 HAR 摘要不寫入磁碟。手動儲存的節點、訂閱和規則放在此裝置解鎖時可用的鑰匙圈。")
+                Text("HAR 摘要只在記憶體中處理。小工具可讀取連線摘要和已啟用的流量統計。手動儲存的節點、訂閱和規則只保存在此裝置解鎖時可用的鑰匙圈。")
             }
             Section("開源授權") {
                 ForEach(["MimoGo-NOTICES.txt","RustLite-NOTICE.txt","RustLite-LICENSE","Xray-core-LICENSE"],id:\.self) { name in

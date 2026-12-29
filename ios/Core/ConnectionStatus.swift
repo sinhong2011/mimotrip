@@ -19,9 +19,9 @@ struct ConnectionStatus: Codable, Equatable {
         case proxy, rule, direct
         var title: String {
             switch self {
-            case .proxy: "全域"
-            case .rule: "規則"
-            case .direct: "直連"
+            case .proxy: MLS("全域")
+            case .rule: MLS("規則")
+            case .direct: MLS("直連")
             }
         }
     }

@@ -1,0 +1,94 @@
+namespace mimotrip
+
+// Only hold the sharing string and its drawing commands while the sheet is open.
+struct CodeRun { x:u64, end:u64, y:u64 }
+struct RuleCode {
+    active:bool = false
+    link:str = ""
+    error:str = ""
+    name:str = ""
+    summary:str = ""
+    side:u64 = 0
+    runs:Vec<CodeRun> = []
+}
+
+fn build_code(lang:dracula.Locale,link:str,bitmap:str) -> RuleCode {
+    let prefix = "mimotrip://rules/v1/"
+    if link.len()<=prefix.len() || !link.starts_with(prefix) {
+        return RuleCode {active:true,error:if link.is_empty() {dracula.tr(lang,"Cannot share this group","無法分享這個群組","无法分享这个分组")} else {link.clone()}}
+    }
+    parse_code_matrix(lang,link,bitmap)
+}
+
+fn parse_code_matrix(lang:dracula.Locale,link:str,bitmap:str) -> RuleCode {
+    let bad = RuleCode {active:true,error:dracula.tr(lang,"Could not generate a complete QR code. Please try again.","無法產生完整 QR 碼，請再試一次。","无法生成完整二维码，请重试。")}
+    let rows = bitmap.split("\n")
+    let n = rows.len()
+    if n<21 || n>177 || (n-21)%4!=0 {return bad}
+    let code = RuleCode {active:true,link:link.clone(),side:n}
+    for y in 0u64..n {
+        if rows[y].len()!=n {return bad}
+        let x = 0u64
+        while x<n {
+            if rows[y].byte(x)=='0' {x+=1;continue}
+            let start = x
+            while x<n && rows[y].byte(x)=='1' {x+=1}
+            if start==x {return bad}
+            code.runs.push(CodeRun {x:start,end:x,y})
+        }
+    }
+    if code.runs.is_empty() {return bad}
+    code
+}
+
+// Draw whole runs at native resolution. A Blood canvas has 256 stroke slots.
+// Use separate layers so larger codes never lose the lower rows.
+fn code_matrix(mut v:ui.View<Msg>,code:RuleCode,side:f32) {
+    let pitch = side/(code.side+8).to_f32()
+    let st = ui.canvas.StrokeStyle {width:pitch+0.18,ink:rgb(0x090916)}
+    v.stack("matrix",ui.Box {w:.Fixed(side),h:.Fixed(side),style:fill(mut v,0xffffff,12.0)}) {mut v =>
+        for layer in 0u64..((code.runs.len()+239)/240) {
+            let start = layer*240
+            v.canvas_static("band-${layer}",ui.Size {w:side,h:side}) {mut c =>
+                for i in start..std.num.min(start+240,code.runs.len()) {
+                    let y = (code.runs[i].y.to_f32()+4.5)*pitch
+                    let x = (code.runs[i].x.to_f32()+4.0)*pitch
+                    let end = (code.runs[i].end.to_f32()+4.0)*pitch
+                    c.line(pt(x,y),pt(end,y),st)
+                }
+            }
+        }
+    }
+}
+
+fn rule_code_page(mut v:ui.View<Msg>,s:State,w:f32) {
+    let side = std.num.min(448.0, std.num.min(w-381.0,v.height()-218.0))
+    v.col("share-rules",block(mut v)) {mut v =>
+        v.row("title",ui.Box {align:.Center,gap:12.0}) {mut v =>
+            mark(mut v,"qr",0x302c4c,LILAC)
+            txt(mut v,"heading",dracula.tr(s.lang,"Share rule group","分享分流群組","分享分流分组"),18.0,WHITE,true)
+            v.space()
+            button(mut v,"dismiss","",dracula.tr(s.lang,"Back to groups","返回群組","返回分组"),false,.RuleQRClose)
+        }
+        if !s.share.error.is_empty() {
+            txt(mut v,"error",s.share.error,14.0,0xffcb99,true)
+        } else {
+            divider(mut v,"separator")
+            v.row("content",ui.Box {gap:30.0,align:.Center,justify:.Center,pad:ui.Insets.xy(0.0,6.0)}) {mut v =>
+                code_matrix(mut v,s.share,side)
+                v.col("details",ui.Box {w:.Fixed(284.0),gap:14.0}) {mut v =>
+                    let name = dracula.fit(mut v,s.share.name,.Body,151.0)
+                    txt(mut v,"name",name,23.0,WHITE,true)
+                    txt(mut v,"summary",s.share.summary,14.0,LILAC,true)
+                    let labels:[str;4] = [t(s.lang,"自動"),t(s.lang,"直連"),t(s.lang,"代理"),t(s.lang,"封鎖")]
+                    txt(mut v,"fallback",dracula.format_text(dracula.tr(s.lang,"Other traffic  ·  {0}","其餘連線  ·  {0}","其他流量  ·  {0}"),[labels[s.fallback].clone()]),14.0,WHITE,true)
+                    divider(mut v,"line")
+                    txt(mut v,"step1",dracula.tr(s.lang,"Scan in MimoTrip on another device","用另一部裝置的 MimoTrip 掃描，","用另一部设备的 MimoTrip 扫描，"),14.0,WHITE,true)
+                    txt(mut v,"step2",dracula.tr(s.lang,"or paste the code under Routing.","或在「規則分流」貼上分享碼。","或在「规则分流」粘贴分享码。"),14.0,WHITE,true)
+                    txt(mut v,"note",dracula.tr(s.lang,"Group and fallback only. No credentials.","只含此群組與共用分流，不含節點或密碼。","仅包含此分组和默认路由，不含节点或密码。"),13.0,SOFT,false)
+                    button(mut v,"copy","copy",dracula.tr(s.lang,"Copy sharing code","複製分享碼","复制分享码"),true,.RuleLinkCopy)
+                }
+            }
+        }
+    }
+}

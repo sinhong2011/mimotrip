@@ -4,7 +4,16 @@ import MimoGo
 /// Configurations are created locally by the shared planner. The tunnel owns
 /// the utun descriptor. A descriptor of -1 is reserved for the loopback test.
 enum GoEngines {
-    enum Failure: Error { case invalidConfiguration, startup }
+    enum Failure: LocalizedError {
+        case invalidConfiguration, startup
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidConfiguration: MLS("VPN 設定無效，請檢查節點與分流規則。")
+            case .startup: MLS("核心啟動失敗，請檢查節點及核心設定。")
+            }
+        }
+    }
 
     static func start(_ engine: String, _ configuration: [String: Any], fd: Int32) throws {
         let kind: Int32

@@ -52,6 +52,8 @@ def stage_package(src, out):
     manifest = replace(manifest, 'source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"]',
                        'allow_ffi: true')
     manifest = replace(manifest, 'name: "ui.app", source: .Blood,', 'name: "ui.app",')
+    if 'name: "motion", source: .Blood' in manifest:
+        manifest = replace(manifest, 'name: "motion", source: .Blood', 'name: "motion"')
     if 'name: "ui.tokens"' in manifest:
         manifest = replace(manifest, 'name: "ui.tokens", source: .Blood', 'name: "ui.tokens"')
     (out / "package.blood").write_text(manifest, "utf8")

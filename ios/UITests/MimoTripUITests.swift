@@ -1,7 +1,129 @@
 import XCTest
 
 final class MimoTripUITests: XCTestCase {
+    @MainActor
+    func testSecureConfigQR() throws {
+        #if targetEnvironment(simulator) || MIMO_PREVIEW
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "--ui-config-qr"]
+        app.launch()
+        func tap(_ id: String) {
+            let button = app.buttons[id].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 12), id)
+            if !button.isHittable { app.swipeUp() }
+            button.tap()
+        }
+        func enterPassphrase() {
+            let field = app.secureTextFields["config.password"].firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 18))
+            field.tap()
+            field.typeText(String(repeating: "q", count: 12) + "\n")
+        }
+        func capture(_ name: String) {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        tap("import.quickScan")
+        enterPassphrase()
+        tap("config.open")
+        let excluded = app.buttons["config.subscription.1"].firstMatch
+        XCTAssertTrue(excluded.waitForExistence(timeout: 12))
+        XCTAssertTrue(excluded.isSelected)
+        tap("config.subscription.1")
+        XCTAssertFalse(excluded.isSelected)
+        capture("ConfigImportPreview")
+        tap("config.commit")
+        XCTAssertTrue(app.staticTexts["Osaka Edge"].firstMatch.waitForExistence(timeout: 8))
+        tap("Import Nodes")
+        tap("Share Encrypted Config")
+        enterPassphrase()
+        XCTAssertTrue(app.buttons["config.subscription.0"].firstMatch.waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["config.subscription.1"].firstMatch.exists)
+        tap("config.seal")
+        XCTAssertTrue(app.buttons["config.copy"].firstMatch.waitForExistence(timeout: 8))
+        capture("ConfigEncryptedQR")
+        tap("config.hide")
+        XCTAssertTrue(app.secureTextFields["config.password"].firstMatch.waitForExistence(timeout: 6))
+        #else
+        throw XCTSkip("Requires a preview or simulator with isolated fixtures")
+        #endif
+    }
+
     // Only run on a clean, disposable simulator. No clipboard, Keychain writes or VPN changes.
+    @MainActor
+    func testRulesEnglish() throws { try exerciseRules(english: true) }
+
+    @MainActor
+    func testRulesHongKong() throws { try exerciseRules(english: false) }
+
+    @MainActor
+    private func exerciseRules(english: Bool) throws {
+        #if targetEnvironment(simulator)
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let lang = english ? "EN" : "HK"
+        app.launchArguments = ["-AppleLanguages",english ? "(en)" : "(zh-Hant-HK)",
+                               "-AppleLocale",english ? "en_US" : "zh_HK","--ui-fixture"]
+        app.launch()
+        func capture(_ name: String) {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name + lang
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        let open = app.buttons["routing.open"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 8))
+        open.tap()
+        let addGroup = app.buttons["rules.group.add"].firstMatch
+        XCTAssertTrue(addGroup.waitForExistence(timeout: 6))
+        capture("Rules")
+        XCTAssertTrue(app.navigationBars[english ? "Routing rules" : "分流規則"].exists)
+        XCTAssertEqual(addGroup.label, english ? "Add group" : "新增規則組")
+        let reject = app.buttons["rules.filter.REJECT"]
+        reject.tap()
+        XCTAssertFalse(addGroup.exists)
+        app.buttons["rules.filter."].tap()
+        addGroup.tap()
+        let name = app.textFields["rules.group.name"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 4))
+        capture("NewGroup")
+        name.tap()
+        name.typeText("AI\n")
+        let input = app.textViews["rules.group.input"].firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout:4))
+        // The centre of a multiline field may be beneath the iPad keyboard.
+        input.coordinate(withNormalizedOffset:CGVector(dx:0.18,dy:0.12)).tap()
+        input.typeText("example.org,api.test,\nexample.org")
+        let done = app.toolbars.buttons[english ? "Done" : "完成"].firstMatch
+        if done.exists && done.isHittable { done.tap() }
+        app.swipeUp()
+        let other = app.buttons["rules.group.fallback"].firstMatch
+        XCTAssertTrue(other.waitForExistence(timeout:4))
+        if !other.isHittable { app.swipeUp() }
+        other.tap()
+        app.buttons[english ? "Direct" : "直連"].firstMatch.tap()
+        capture("Preview")
+        app.buttons["rules.group.apply"].tap()
+        let enabled = app.switches["rules.group.toggle"].firstMatch
+        XCTAssertTrue(enabled.waitForExistence(timeout:6))
+        if !enabled.isHittable { app.swipeUp() }
+        capture("Grouped")
+        XCTAssertEqual(enabled.value as? String, "1")
+        enabled.coordinate(withNormalizedOffset:CGVector(dx:0.75,dy:0.5)).tap()
+        XCTAssertEqual(enabled.value as? String, "0")
+        app.buttons["rules.save"].tap()
+        XCTAssertTrue(open.waitForExistence(timeout: 6))
+        open.tap()
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5))
+        XCTAssertEqual(enabled.value as? String, "0")
+        XCTAssertTrue(app.buttons["rules.fallback"].firstMatch.label.contains(english ? "Direct" : "直連"))
+        #else
+        throw XCTSkip("Requires isolated fixtures")
+        #endif
+    }
     @MainActor
     func testRoutingAndTools() throws {
         #if targetEnvironment(simulator)
@@ -23,7 +145,7 @@ final class MimoTripUITests: XCTestCase {
         button("關閉").tap()
         button("編輯規則").tap()
         button("新增規則").tap()
-        let target = app.textFields["規則目標"]
+        let target = app.textFields["rules.target"]
         XCTAssertTrue(target.waitForExistence(timeout:5))
         target.tap()
         target.typeText("example.org")
@@ -130,6 +252,76 @@ final class MimoTripUITests: XCTestCase {
         button("關閉").tap()
         #else
         throw XCTSkip("Isolated simulators only")
+        #endif
+    }
+
+    @MainActor
+    func testRuleGroupQR() throws {
+        #if targetEnvironment(simulator) || MIMO_PREVIEW
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "--ui-rule-qr"]
+        app.launch()
+        addTeardownBlock { @MainActor [weak self] in
+            guard let self, (self.testRun?.failureCount ?? 0) > 0, app.state == .runningForeground else { return }
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "RuleGroupQRFailure"
+            shot.lifetime = .keepAlways
+            self.add(shot)
+        }
+        func tap(_ id: String) {
+            let button = app.buttons[id].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 8), id)
+            if !button.isHittable { app.swipeUp() }
+            button.tap()
+        }
+        func capture(_ name: String) {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        func review(fromHome: Bool) {
+            if fromHome { tap("import.quickScan") }
+            else { tap("Import Nodes"); tap("import.scanAgain") }
+            let name = app.textFields["rules.group.name"].firstMatch
+            XCTAssertTrue(name.waitForExistence(timeout: 12))
+            XCTAssertEqual(name.value as? String, "AI")
+            XCTAssertTrue(app.buttons["rules.group.apply"].isEnabled)
+            XCTAssertFalse(app.buttons["import.commit"].exists)
+        }
+        let fallback = app.buttons["rules.fallback"].firstMatch
+        let share = app.buttons["rules.group.share"].firstMatch
+        review(fromHome: true)
+        capture("RuleGroupQRReview")
+        tap("Cancel")
+        XCTAssertTrue(fallback.waitForExistence(timeout: 6))
+        XCTAssertTrue(fallback.label.contains("Block"))
+        XCTAssertFalse(share.exists)
+        tap("Close")
+
+        review(fromHome: false)
+        tap("rules.group.apply")
+        XCTAssertTrue(share.waitForExistence(timeout: 6))
+        XCTAssertTrue(fallback.label.contains("Direct"))
+        tap("rules.group.share")
+        let copy = app.buttons["rules.group.copy"]
+        XCTAssertTrue(app.navigationBars["Rule Group QR Code"].waitForExistence(timeout: 5))
+        XCTAssertFalse(copy.exists)
+        tap("I Understand, Show Code")
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        capture("RuleGroupQRShare")
+        // The fixture checks availability without touching the system clipboard.
+        tap("Hide Now")
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 5))
+        tap("Close")
+        tap("rules.save")
+        tap("routing.open")
+        XCTAssertTrue(share.waitForExistence(timeout: 6))
+        XCTAssertTrue(fallback.label.contains("Direct"))
+        XCTAssertFalse(app.textFields["rules.group.name"].exists)
+        #else
+        throw XCTSkip("Requires the simulator or an isolated preview build.")
         #endif
     }
 

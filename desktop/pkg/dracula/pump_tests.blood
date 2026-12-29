@@ -42,6 +42,49 @@ priv fn turn_draw(n: u64, mut v: ui.View<PumpMsg>) {
     v.button("item-$n", "Item", .Arm)
 }
 
+test "restoration runs after mounting and only the final scene is presented" {
+    provide { ui.WindowHost } {
+        let win = ui.Window.headless(.Dark)
+        defer win.close()
+        let scene = ui.Scene.open<PumpMsg>(16, 240.0, 120.0)
+        let n = 0u64
+        let _ = step_restored(mut win, mut scene, mut n, turn_draw, { mut value, mut mounted =>
+            assert mounted.rect_of(ui.key("item-0")) is .Some(_)
+            value += 1
+            true
+        })
+        assert n == 1 && scene.rect_of(ui.key("item-1")) is .Some(_)
+        assert scene.rect_of(ui.key("item-0")) is .None
+        assert !scroll_to(mut scene, ui.key("unknown"), 32.0)
+    }
+}
+
+priv fn hotkey_draw(_n: u64, mut v: ui.View<PumpMsg>) {
+    v.key(.Enter, ui.Mods {}, .Fired)
+    v.button("button", "Button", .Arm)
+}
+
+test "only a native host opting in sees a consumed shortcut after dispatch" {
+    provide { ui.WindowHost } {
+        if ui.host_capabilities().is_empty() { return }
+        for policy in [ShortcutPolicy.Unhandled, ShortcutPolicy.IncludeHandled] {
+            let pump = Pump.ordered(policy)
+            let win = ui.Window.open(200.0, 100.0, "Keys", .Dark, .Headless {})
+            defer win.close()
+            assert win.is_open()
+            let n = 0u64
+            let scene = ui.Scene.open<PumpMsg>(16, 200.0, 100.0)
+            let _ = scene.step_host_with(n, mut win, hotkey_draw)
+            let code = ui.engine.HOST_KEY_ENTER
+            assert ui.WindowHost.post_event(win.host_handle(), ui.engine.EV_KEY.to_u64(), 0, code.to_i64(), 0) == 1
+            assert pump.poll(mut win, mut scene, mut n, hotkey_draw, pump_on, 0)
+            assert n == 1 && scene.key_handled
+            if policy is .Unhandled { assert pump.event is .None }
+            else { assert pump.event == .Shortcut { code, mods: 0u32 } }
+        }
+    }
+}
+
 test "turn trims only on hide, polls hidden timers and raises an already visible window" {
     provide { ui.WindowHost } {
         let pump = Pump.new()

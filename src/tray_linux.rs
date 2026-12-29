@@ -11,7 +11,7 @@ use std::{
 };
 
 type Event = (u64, u64);
-const MODES: [&str; 3] = ["全域", "規則", "直連"];
+use crate::language::Language;
 
 pub struct Tray {
     handle: Handle<Indicator>,
@@ -22,6 +22,7 @@ pub struct Tray {
 }
 
 struct Indicator {
+    lang: Language,
     send: SyncSender<Event>,
     live: bool,
     system: bool,
@@ -36,6 +37,7 @@ struct Indicator {
 pub fn create() -> Option<Tray> {
     let (send, events) = mpsc::sync_channel(16);
     let item = Indicator {
+        lang: Language::load(),
         send,
         live: false,
         system: false,
@@ -66,10 +68,10 @@ fn visible_nodes(nodes: &[Node], selected: usize) -> impl Iterator<Item = (usize
     )
 }
 
-fn label(i: usize, node: &Node) -> String {
+fn label(lang: Language, i: usize, node: &Node) -> String {
     let name = node.name.trim();
     if name.is_empty() || name == node.host || name.contains("://") || name.contains(['@', '?']) {
-        return format!("節點 {}", i + 1);
+        return format!("{} {}", lang.menu().node, i + 1);
     }
     crate::abbreviate(name, 28).replace('_', "__")
 }
@@ -88,6 +90,7 @@ impl Tray {
 
     pub fn sync(
         &mut self,
+        lang: Language,
         live: bool,
         system: bool,
         mode: u64,
@@ -99,7 +102,7 @@ impl Tray {
             .get(selected)
             .is_some_and(|n| !matches!(n.protocol.as_str(), "hysteria" | "hysteria2"));
         let mut hash = DefaultHasher::new();
-        (live, system, mode, selected, port, tcp).hash(&mut hash);
+        (lang, live, system, mode, selected, port, tcp).hash(&mut hash);
         for (i, n) in visible_nodes(nodes, selected) {
             (i, &n.name, n.name == n.host).hash(&mut hash);
         }
@@ -108,9 +111,10 @@ impl Tray {
             return;
         }
         let names = visible_nodes(nodes, selected)
-            .map(|(i, n)| (i, label(i, n)))
+            .map(|(i, n)| (i, label(lang, i, n)))
             .collect();
         self.handle.update(|item| {
+            item.lang = lang;
             item.live = live;
             item.system = system;
             item.mode = mode;
@@ -142,7 +146,11 @@ impl ksni::Tray for Indicator {
         "mimotrip".into()
     }
     fn title(&self) -> String {
-        "MimoTrip".into()
+        let t = self.lang.menu();
+        format!(
+            "MimoTrip · {}",
+            if self.live { t.running } else { t.stopped }
+        )
     }
     fn activate(&mut self, _: i32, _: i32, _: Option<String>) {
         let _ = self.send.try_send((50, 0));
@@ -185,6 +193,7 @@ impl ksni::Tray for Indicator {
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
+        let t = self.lang.menu();
         let action = |label: &str, enabled, op| {
             StandardItem {
                 label: label.into(),
@@ -223,37 +232,34 @@ impl ksni::Tray for Indicator {
         if !nodes.is_empty() {
             nodes.push(MenuItem::Separator);
         }
-        nodes.push(action("開啟節點列表…", true, 54));
+        nodes.push(action(t.all, true, 54));
         let current = self
             .names
             .iter()
             .find(|(i, _)| *i == self.selected)
             .map(|(_, name)| name.as_str());
-        let mode = MODES.get(self.mode as usize).copied().unwrap_or("未設定");
-        let modes = MODES
+        let mode = t.modes.get(self.mode as usize).copied().unwrap_or(t.none);
+        let modes = t
+            .modes
             .iter()
             .zip(0..)
             .map(|(name, i)| check(name, i == self.mode, !self.live && i != self.mode, (13, i)))
             .collect();
         vec![
-            action("顯示 MimoTrip", true, 50),
+            action(t.open, true, 50),
             MenuItem::Separator,
             action(
-                if self.live {
-                    "停止本機代理"
-                } else {
-                    "啟動本機代理"
-                },
+                if self.live { t.stop } else { t.start },
                 self.live || self.mode == 2 || current.is_some(),
                 4,
             ),
-            check("系統代理", self.system, self.live, (16, 0)),
+            check(t.system, self.system, self.live, (16, 0)),
             Submenu {
-                label: format!("代理核心　{}", self.engines.0.label()),
+                label: format!("{}　{}", t.core, self.lang.core(self.engines.0)),
                 submenu: (0..=4)
                     .map(|i| {
                         check(
-                            mimo_engine::Selection::at(i).unwrap().label(),
+                            self.lang.core(mimo_engine::Selection::at(i).unwrap()),
                             i as u64 == self.engines.0.index(),
                             i == 0 || self.engines.1 & (1 << (i - 1)) != 0,
                             (29, i as u64),
@@ -265,29 +271,30 @@ impl ksni::Tray for Indicator {
             }
             .into(),
             Submenu {
-                label: format!("分流模式　{mode}"),
+                label: format!("{}　{mode}", t.mode),
                 submenu: modes,
                 enabled: !self.live,
                 ..Default::default()
             }
             .into(),
             Submenu {
-                label: format!("代理節點　{}", current.unwrap_or("未選取")),
+                label: format!("{}　{}", t.nodes, current.unwrap_or(t.none)),
                 submenu: nodes,
                 ..Default::default()
             }
             .into(),
             MenuItem::Separator,
-            action("測試節點延遲", self.tcp, 5),
+            action(t.latency, self.tcp, 5),
             action(
-                &format!("複製本機位址　127.0.0.1:{}", self.port),
+                &format!("{}　127.0.0.1:{}", t.copy, self.port),
                 self.port != 0,
                 53,
             ),
-            action("訂閱管理…", true, 55),
+            action(t.subs, true, 55),
+            action(t.traffic, true, 56),
             MenuItem::Separator,
-            action("隱藏主視窗", true, 51),
-            action("結束 MimoTrip", true, 52),
+            action(t.hide, true, 51),
+            action(t.quit, true, 52),
         ]
     }
 }
@@ -303,5 +310,5 @@ fn limits_tray_names_and_omits_credentials() {
     let nodes = vec![node; 12];
     assert_eq!(visible_nodes(&nodes, 5).count(), 8);
     assert_eq!(visible_nodes(&nodes, 11).last().unwrap().0, 11);
-    assert_eq!(label(0, &nodes[0]), "節點 1");
+    assert_eq!(label(Language::Hant, 0, &nodes[0]), "節點 1");
 }

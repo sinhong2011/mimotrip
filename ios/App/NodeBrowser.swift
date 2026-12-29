@@ -117,14 +117,17 @@ struct NodeBrowser<Header: View>: View {
         app.select(node)
         selected()
     }
-    private func subscription(_ url:String) -> some View {
-        let info = app.library.subscriptionInfo
+    private func subscription(_ url: String, number: Int, info: SubscriptionInfo?) -> some View {
         return VStack(alignment:.leading,spacing:10) {
             HStack {
-                Label("目前訂閱",systemImage:"rectangle.stack").font(.headline)
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(MLS("訂閱 %d", number), systemImage:"rectangle.stack").font(.headline)
+                    Text(verbatim: URL(string: url)?.host ?? MLS("HTTPS 訂閱"))
+                        .font(.footnote).lineLimit(2).foregroundStyle(Color.mist).privacySensitive()
+                }
                 Spacer()
                 SubscriptionQRButton(url:url)
-                Button { Task { update = await app.previewRefresh() } } label: {
+                Button { Task { update = await app.previewRefresh(url) } } label: {
                     if app.busy {ProgressView().frame(width:44,height:44)}
                     else {Image(systemName:"arrow.triangle.2.circlepath").frame(width:44,height:44)}
                 }.disabled(app.locked || batch.running).accessibilityLabel("更新訂閱")
@@ -132,24 +135,19 @@ struct NodeBrowser<Header: View>: View {
             if let info {
                 if let total = info.total,let left = info.remaining {
                     let format = ByteCountFormatter()
-                    Text("剩餘 \(format.string(fromByteCount:Int64(clamping:left))) / \(format.string(fromByteCount:Int64(clamping:total)))")
+                    Text(MLS("剩餘 %@ / %@", format.string(fromByteCount: Int64(clamping: left)), format.string(fromByteCount: Int64(clamping: total))))
                         .font(.subheadline.weight(.semibold))
                     ProgressView(value:1-Double(left)/Double(total)).tint(.jade)
                 }
                 if let until = info.expires {
-                    Text("到期日 \(until.formatted(date:.abbreviated,time:.omitted))")
+                    Text(MLS("到期日 %@", until.formatted(date: .abbreviated, time: .omitted)))
                         .font(.caption).foregroundStyle(until < .now ? Color.orange : .mist)
                 }
-                Text("最近更新 \(info.fetched.formatted(date:.abbreviated,time:.shortened))" +
-                     (info.hours.map{" · 建議每 \($0) 小時更新"} ?? ""))
+                Text(MLS("最近更新 %@", info.fetched.formatted(date: .abbreviated, time: .shortened)) +
+                     (info.hours.map { " · " + MLS("建議每 %d 小時更新", $0) } ?? ""))
                     .font(.caption).foregroundStyle(Color.mist)
             }
         }.panel(16)
-        .sheet(item:$update) { change in
-            SubscriptionReview(change:change)
-                .presentationBackground(Color.night)
-                .presentationDetents([.medium,.large])
-        }
     }
     var body: some View {
         let list = matches
@@ -159,7 +157,13 @@ struct NodeBrowser<Header: View>: View {
         List {
             Group {
                 header.padding(.top, 7).padding(.bottom, 6).buttonStyle(.borderless)
-                if let url = app.library.url {subscription(url).buttonStyle(.borderless)}
+                if let url = app.library.url {
+                    subscription(url, number: 1, info: app.library.subscriptionInfo).buttonStyle(.borderless)
+                }
+                let feeds = app.library.additionalFeeds ?? []
+                ForEach(feeds.indices, id: \.self) { index in
+                    subscription(feeds[index].url, number: index + 2, info: feeds[index].info).buttonStyle(.borderless)
+                }
                 VStack(spacing:14) {
                     HStack(spacing:12) {
                         Image(systemName:"magnifyingglass").foregroundStyle(Color.mist)
@@ -169,7 +173,7 @@ struct NodeBrowser<Header: View>: View {
                     }.padding(12).background(Color.night,in:RoundedRectangle(cornerRadius:14))
                     groupFilter
                     Picker("節點篩選",selection:$filter) {
-                        ForEach(Filter.allCases,id:\.self){Text($0.rawValue).tag($0)}
+                        ForEach(Filter.allCases,id:\.self){Text(MLS($0.rawValue)).tag($0)}
                     }.pickerStyle(.segmented)
                     HStack {
                         Menu {
@@ -178,21 +182,21 @@ struct NodeBrowser<Header: View>: View {
                                 ForEach(kinds,id:\.self) {Text($0.uppercased()).tag($0)}
                             }
                             Picker("排序",selection:$sort) {
-                                ForEach(Order.allCases,id:\.self) {Text($0.rawValue).tag($0)}
+                                ForEach(Order.allCases,id:\.self) {Text(MLS($0.rawValue)).tag($0)}
                             }
                         } label:{
-                            Label(kind.isEmpty ? "\(list.count) 個節點" : "\(kind.uppercased()) · \(list.count)",systemImage:"line.3.horizontal.decrease.circle")
+                            Label(kind.isEmpty ? MLS("%d 個節點", list.count) : "\(kind.uppercased()) · \(list.count)",systemImage:"line.3.horizontal.decrease.circle")
                         }.accessibilityLabel("協定和排序")
                         Spacer()
                         if batch.running {
-                            Button("停止 \(batch.done)/\(batch.total)") {batch.stop()}
+                            Button(MLS("停止 %d/%d", batch.done, batch.total)) {batch.stop()}
                         } else {
                             Button {confirm = true} label:{Label("批次測試",systemImage:"waveform.path.ecg")}
                                 .disabled(app.locked || candidates.isEmpty)
                         }
                     }.font(.subheadline.weight(.medium))
                     if candidates.count < list.count {
-                        Text("略過 \(list.count - candidates.count) 個不適用 TCP 握手的節點。請連線後使用出口診斷。")
+                        Text(MLS("略過 %d 個不適用 TCP 握手的節點。請連線後使用出口診斷。", list.count - candidates.count))
                             .font(.footnote).foregroundStyle(Color.mist)
                     }
                     if batch.running {
@@ -222,15 +226,20 @@ struct NodeBrowser<Header: View>: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .confirmationDialog("測試 \(candidates.count) 個節點的 TCP 延遲？",isPresented:$confirm,titleVisibility:.visible) {
+        .sheet(item:$update) { change in
+            SubscriptionReview(change:change)
+                .presentationBackground(Color.night)
+                .presentationDetents([.medium,.large])
+        }
+        .confirmationDialog(MLS("測試 %d 個節點的 TCP 延遲？", candidates.count),isPresented:$confirm,titleVisibility:.visible) {
             Button("開始測試"){ batch.run(candidates) }
         } message:{ Text("會直接連線至清單中的伺服器，每次最多 4 個。僅測量 TCP 握手，不代表代理可用性或 UDP 速度。") }
         .alert("移除此節點？",isPresented:Binding(get:{ removing != nil },set:{ if !$0 { removing=nil }}),presenting:removing) {node in
             Button("移除",role:.destructive){app.removeNode(node)}
             Button("取消",role:.cancel){}
         } message:{_ in
-            Text(app.library.url == nil ? "這只會修改目前清單。要保留變更，請另外儲存到鑰匙圈。" :
-                 "只移除此本機編輯。更新訂閱時，來源提供的節點會重新出現。要保留變更，請另外儲存到鑰匙圈。")
+            Text(app.library.url == nil ? MLS("這只會修改目前清單。要保留變更，請另外儲存到鑰匙圈。") :
+                 MLS("只移除此本機編輯。更新訂閱時，來源提供的節點會重新出現。要保留變更，請另外儲存到鑰匙圈。"))
         }
         .sheet(isPresented: $groupEditor) {
             GroupEditor(groups: app.library.smartGroups ?? [], nodes: app.library.nodes,
@@ -279,7 +288,7 @@ struct NodeBrowser<Header: View>: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "rectangle.stack.fill")
-                    Text(verbatim: app.library.activeGroup?.name ?? "所有群組").lineLimit(1).privacySensitive()
+                    Text(verbatim: app.library.activeGroup?.name ?? MLS("所有群組")).lineLimit(1).privacySensitive()
                     Image(systemName: "chevron.down").font(.caption.bold())
                 }.frame(minHeight: 42)
             }.accessibilityLabel("選擇智慧群組")
@@ -306,7 +315,7 @@ struct NodeBrowser<Header: View>: View {
                             Label("本機編輯", systemImage: "pencil").font(.caption).foregroundStyle(Color.lavender)
                         }
                         if let ms = batch.times[node.id] {
-                            Text(ms < 0 ? "TCP 無回應" : "TCP · \(ms) ms")
+                            Text(ms < 0 ? MLS("TCP 無回應") : "TCP · \(ms) ms")
                                 .font(.caption.weight(.semibold)).foregroundStyle(ms < 0 ? Color.orange : .jade)
                         }
                     }
@@ -316,7 +325,7 @@ struct NodeBrowser<Header: View>: View {
             Button {app.library.star(node.id); app.dirty = true} label:{
                 Image(systemName:star ? "star.fill" : "star").foregroundStyle(star ? Color.yellow : .mist)
                     .frame(width:44,height:44)
-            }.accessibilityLabel(star ? "取消收藏" : "加入收藏")
+            }.accessibilityLabel(star ? MLS("取消收藏") : MLS("加入收藏"))
             Button { details = NodeEditTarget(node: node, source: app.library.url) } label: {
                 Image(systemName:"info.circle").frame(width:44,height:44)
             }.accessibilityLabel("節點詳情").accessibilityHint(Text(verbatim: node.name))
@@ -324,7 +333,7 @@ struct NodeBrowser<Header: View>: View {
         }.panel(12).buttonStyle(.borderless)
         .swipeActions(edge:.leading, allowsFullSwipe:true) {
             Button { app.library.star(node.id); app.dirty = true } label: {
-                Label(star ? "取消收藏" : "加入收藏", systemImage:star ? "star.slash" : "star.fill")
+                Label(star ? MLS("取消收藏") : MLS("加入收藏"), systemImage:star ? "star.slash" : "star.fill")
             }.tint(.orange)
         }
         .swipeActions(edge:.trailing, allowsFullSwipe:false) {
@@ -360,22 +369,22 @@ private struct SubscriptionReview:View {
             List {
                 Section {
                     HStack {
-                        Label("新增 \(change.added.count)",systemImage:"plus.circle.fill").foregroundStyle(Color.jade)
+                        Label(MLS("新增 %d", change.added.count),systemImage:"plus.circle.fill").foregroundStyle(Color.jade)
                         Spacer()
-                        Label("移除 \(change.removed.count)",systemImage:"minus.circle.fill").foregroundStyle(Color.orange)
+                        Label(MLS("移除 %d", change.removed.count),systemImage:"minus.circle.fill").foregroundStyle(Color.orange)
                     }
                     if change.losesSelection, let first = change.nodes.first {
-                        Text("目前選取的節點將移除。套用後會改選「\(first.name)」。").foregroundStyle(.orange).privacySensitive()
+                        Text(MLS("目前選取的節點將移除。套用後會改選「%@」。", first.name)).foregroundStyle(.orange).privacySensitive()
                     }
-                    if change.lostFavorites>0 { Text("將移除 \(change.lostFavorites) 個收藏").foregroundStyle(.orange) }
+                    if change.lostFavorites>0 { Text(MLS("將移除 %d 個收藏", change.lostFavorites)).foregroundStyle(.orange) }
                     if let count = app.library.localEdits?.count, count > 0 {
-                        Text("已保留 \(count) 個本機編輯的節點。").foregroundStyle(Color.jade)
+                        Text(MLS("已保留 %d 個本機編輯的節點。", count)).foregroundStyle(Color.jade)
                     }
-                    Text("更新後共 \(change.nodes.count) 個節點。連線設定改變時會列為移除和新增。套用後仍需手動儲存到鑰匙圈。")
+                    Text(MLS("更新後共 %d 個節點。連線設定改變時會列為移除和新增。套用後仍需手動儲存到鑰匙圈。", change.nodes.count))
                         .font(.footnote).foregroundStyle(Color.mist)
                 }.listRowBackground(Color.plate)
-                if !change.removed.isEmpty {list("移除的節點",change.removed)}
-                if !change.added.isEmpty {list("新增的節點",change.added)}
+                if !change.removed.isEmpty {list(MLS("移除的節點"),change.removed)}
+                if !change.added.isEmpty {list(MLS("新增的節點"),change.added)}
             }.scrollContentBackground(.hidden).background(Color.night)
             .navigationTitle("預覽訂閱更新").navigationBarTitleDisplayMode(.inline)
             .toolbar {

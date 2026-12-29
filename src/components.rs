@@ -220,7 +220,7 @@ pub fn install(index: usize) -> Result<&'static str> {
         .https_only(true)
         .timeout(Duration::from_secs(240))
         .connect_timeout(Duration::from_secs(15))
-        .user_agent("MimoTrip-Components/0.3.1")
+        .user_agent(concat!("MimoTrip-Components/", env!("CARGO_PKG_VERSION")))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             let u = attempt.url();
             if attempt.previous().len() >= 5

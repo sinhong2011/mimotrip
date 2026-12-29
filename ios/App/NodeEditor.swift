@@ -65,16 +65,16 @@ struct NodeEditor: View {
             }
         }
         .scrollContentBackground(.hidden).background(Color.night)
-        .navigationTitle(preview == nil ? "編輯節點" : "確認節點")
+        .navigationTitle(preview == nil ? MLS("編輯節點") : MLS("確認節點"))
         .navigationBarTitleDisplayMode(.inline).navigationBarBackButtonHidden()
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button(preview == nil ? "取消" : "返回") {
+                Button(preview == nil ? MLS("取消") : MLS("返回")) {
                     if preview == nil { dismiss() } else { preview = nil }
                 }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button(preview == nil ? "預覽" : "套用變更", action: advance)
+                Button(preview == nil ? MLS("預覽") : MLS("套用變更"), action: advance)
                     .disabled(!loaded || !changed || app.locked)
             }
         }
@@ -86,7 +86,7 @@ struct NodeEditor: View {
                 serverName = originalSNI ?? ""
             } catch {
                 replace = true
-                self.error = "無法讀取原節點，請改用新的分享連結。"
+                self.error = MLS("無法讀取原節點，請改用新的分享連結。")
             }
             loaded = true
         }
@@ -127,7 +127,7 @@ struct NodeEditor: View {
                 .privacySensitive().autocorrectionDisabled().textInputAutocapitalization(.never)
                 .accessibilityIdentifier("node.credential")
         } header: {
-            Text(["vless", "vmess"].contains(target.node.kind) ? "新的使用者 ID" : "新的密碼")
+            Text(["vless", "vmess"].contains(target.node.kind) ? MLS("新的使用者 ID") : MLS("新的密碼"))
         } footer: {
             Text("只在需要更換時輸入。原有認證資料不會顯示。")
         }.listRowBackground(Color.plate)
@@ -140,7 +140,7 @@ struct NodeEditor: View {
                 .accessibilityIdentifier("node.link")
             PasteButton(payloadType: String.self) { values in
                 guard values.count == 1, let value = values.first else {
-                    error = "一次請貼上一條分享連結。"
+                    error = MLS("一次請貼上一條分享連結。")
                     return
                 }
                 link = value
@@ -154,9 +154,9 @@ struct NodeEditor: View {
         Section {
             NodeSummary(node: updated)
             if let previewSNI {
-                LabeledContent("SNI", value: previewSNI.isEmpty ? "預設" : previewSNI).privacySensitive()
+                LabeledContent("SNI", value: previewSNI.isEmpty ? MLS("預設") : previewSNI).privacySensitive()
             }
-            Label(replace || !credential.isEmpty ? "更新認證資料" : "沿用原有認證資料", systemImage: "lock.fill")
+            Label(replace || !credential.isEmpty ? MLS("更新認證資料") : MLS("沿用原有認證資料"), systemImage: "lock.fill")
                 .font(.subheadline).foregroundStyle(Color.lavender)
             if updated.host != target.node.host || updated.port != target.node.port {
                 Text("伺服器或連接埠已變更。請確認你信任新的連線目的地。").font(.footnote).foregroundStyle(.orange)
@@ -186,7 +186,7 @@ struct NodeEditor: View {
         } catch let failure as EngineBridge.Failure {
             error = failure.reason
         } catch {
-            self.error = "請確認節點格式後再試。"
+            self.error = MLS("請確認節點格式後再試。")
         }
     }
 }

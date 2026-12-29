@@ -23,12 +23,12 @@ extension View {
 enum SectionID: Int, Identifiable, CaseIterable {
     case home, nodes, trends, tools
     var id: Int { rawValue }
-    var title: String { ["總覽","節點","流量","工具"][rawValue] }
+    var title: String { [MLS("總覽"),MLS("節點"),MLS("流量"),MLS("工具")][rawValue] }
     var symbol: String { ["square.grid.2x2.fill","globe","chart.bar.fill","square.grid.3x3.square"][rawValue] }
-    var name: String { ["連線總覽","代理節點","流量趨勢","工具與設定"][rawValue] }
+    var name: String { [MLS("連線總覽"),MLS("代理節點"),MLS("流量趨勢"),MLS("工具與設定")][rawValue] }
 }
 enum Panel: String, Identifiable {
-    case add, rules, inspector, map, privacy, check, vpn
+    case add, rules, inspector, map, privacy, check, vpn, config
     var id: String { rawValue }
 }
 
@@ -46,7 +46,6 @@ struct MimoTripApp: App {
             #else
             MainView().environmentObject(client)
                 .preferredColorScheme(.dark).tint(.lavender)
-                .environment(\.locale, Locale(identifier:"zh-Hant"))
             #endif
         }
     }
@@ -63,6 +62,7 @@ struct MainView: View {
     @State var draft = ""
     @State private var deleting = false
     @State private var nextSheet: Panel?
+    @State private var incomingRules: RuleGroupModel.Shared?
     @State private var scanning = false
     @State private var scannedLink: String?
     @State private var showImporter = false
@@ -101,9 +101,9 @@ struct MainView: View {
                             .listRowSeparator(.hidden).listRowBackground(Color.clear)
                         }
                         Section("網路工具") {
-                            sideButton("路線地圖","map",.map)
-                            sideButton("規則分流","arrow.triangle.branch",.rules).disabled(app.locked)
-                            sideButton("請求檢視","list.bullet.rectangle",.inspector)
+                            sideButton(MLS("路線地圖"),"map",.map)
+                            sideButton(MLS("規則分流"),"arrow.triangle.branch",.rules).disabled(app.locked)
+                            sideButton(MLS("請求檢視"),"list.bullet.rectangle",.inspector)
                         }
                     }
                     .listStyle(.sidebar).scrollContentBackground(.hidden).background(Color.plate)
@@ -130,10 +130,19 @@ struct MainView: View {
             showImporter = false
             guard !app.locked else {
                 scannedLink = nil
-                app.message = "請先中斷連線再匯入節點。"
+                app.message = MLS("請先中斷連線再匯入節點。")
                 return
             }
-            sheet = .add
+            // A home scan has already dismissed the camera. Present a valid
+            // group directly instead of dismissing the importer during onAppear.
+            if let value = scannedLink, let rules = try? RuleGroupModel.Shared.decode(value) {
+                scannedLink = nil
+                draft = ""
+                incomingRules = rules
+                sheet = .rules
+            } else {
+                sheet = .add
+            }
         }) {
             ImportScanner(openImporter: { showImporter = true }) { value in
                 scannedLink = value
@@ -144,26 +153,34 @@ struct MainView: View {
         .sheet(item:$sheet,onDismiss:{
             scannedLink = nil
             if let target = nextSheet { nextSheet = nil; sheet = target }
+            else { incomingRules = nil }
         }) { panel in
             NavigationStack {
                 Group {
                     switch panel {
-                    case .add: ImportView(quickScan: $scannedLink) { tab = .home }
+                    case .add:
+                        ImportView(quickScan: $scannedLink, reviewRules: { rules in
+                            draft = ""
+                            incomingRules = rules
+                            nextSheet = .rules
+                            sheet = nil
+                        }) { tab = .home }
                     case .rules:
-                        RulesEditor(initial:app.library.rules,draft:draft) { updated in
-                            guard !app.locked else { app.message = "請先中斷 VPN 再調整規則。"; return }
+                        RulesEditor(initial:app.library.rules,draft:draft,incoming:$incomingRules) { updated in
+                            guard !app.locked else { app.message = MLS("請先中斷 VPN 再調整規則。"); return }
                             app.library.rules = updated
                             app.library.mode = .rule
                             app.dirty = true
                         }
                     case .inspector:
                         HARInspector { rule in
-                            guard !app.locked else { app.message = "請先中斷 VPN，再從請求建立規則。"; sheet = nil; return }
+                            guard !app.locked else { app.message = MLS("請先中斷 VPN，再從請求建立規則。"); sheet = nil; return }
                             draft = rule
                             nextSheet = .rules
                             sheet = nil
                         }
                     case .map: MapContent().navigationTitle("路線地圖")
+                    case .config: ConfigExport()
                     case .privacy: AboutView()
                     case .check: ConnectionCheck()
                     case .vpn:
@@ -174,8 +191,10 @@ struct MainView: View {
                         }
                     }
                 }.toolbar {
-                    ToolbarItem(placement:.cancellationAction) {
-                        Button(panel == .vpn ? "取消" : "關閉") { sheet = nil }
+                    if panel != .rules {
+                        ToolbarItem(placement:.cancellationAction) {
+                            Button(panel == .vpn ? MLS("取消") : MLS("關閉")) { sheet = nil }
+                        }
                     }
                 }.navigationBarTitleDisplayMode(.inline)
             }.presentationBackground(Color.night)
@@ -237,7 +256,7 @@ struct MainView: View {
         case .tools: tab = .tools
         case .add:
             tab = .nodes
-            guard !app.locked else { app.message = "請先中斷連線，或等目前操作完成後再匯入。"; return }
+            guard !app.locked else { app.message = MLS("請先中斷連線，或等目前操作完成後再匯入。"); return }
             sheet = .add
         }
     }
@@ -256,7 +275,7 @@ struct MainView: View {
         .disabled(app.locked)
         .accessibilityLabel("掃描 QR 碼")
         .accessibilityIdentifier("import.quickScan")
-        .accessibilityHint("掃描後先預覽節點")
+        .accessibilityHint("掃描後先預覽節點或規則群組")
     }
     private func pageHeader(_ item:SectionID) -> some View {
         ZStack {
@@ -349,7 +368,7 @@ struct MainView: View {
             HStack {
                 Label("分流模式",systemImage:"arrow.triangle.branch").font(.subheadline.weight(.semibold))
                 Spacer()
-                Button("編輯規則") { draft = ""; sheet = .rules }.font(.footnote).disabled(app.locked)
+                Button("編輯規則") { draft = ""; sheet = .rules }.font(.footnote).disabled(app.locked).accessibilityIdentifier("routing.open")
             }
             HStack(spacing:6) {
                 ForEach(Route.allCases) { m in
@@ -369,6 +388,11 @@ struct MainView: View {
                     }.buttonStyle(.plain).disabled(app.locked)
                 }
             }
+            if app.library.mode == .rule {
+                Label(app.ruleSummary.detail, systemImage: "arrow.turn.down.right")
+                    .font(.footnote).foregroundStyle(Color.mist)
+                    .accessibilityIdentifier("routing.summary")
+            }
             Divider()
             Menu {
                 ForEach(Choice.allCases) { value in
@@ -384,7 +408,7 @@ struct MainView: View {
                     Image(systemName:"cpu").foregroundStyle(Color.jade)
                     Text("代理核心").foregroundStyle(Color.white)
                     Spacer()
-                    Text(app.engine == .auto ? app.resolved.map { "自動 · \($0.title)" } ?? "自動選擇" : app.engine.title)
+                    Text(app.engine == .auto ? app.resolved.map { MLS("自動 · %@", $0.title) } ?? MLS("自動選擇") : app.engine.title)
                         .lineLimit(1).minimumScaleFactor(0.85)
                     Image(systemName:"chevron.up.chevron.down").font(.caption.bold())
                 }.font(.subheadline.weight(.medium)).frame(minHeight:36).contentShape(Rectangle())
@@ -400,7 +424,7 @@ struct MainView: View {
                         .background(Color.lavender.opacity(0.12),in:RoundedRectangle(cornerRadius:14))
                     VStack(alignment:.leading,spacing:4) {
                         Text("目前節點").font(.caption).foregroundStyle(Color.mist)
-                        Text(app.library.current?.name ?? "選擇代理節點").font(.headline).lineLimit(1).privacySensitive()
+                        Text(app.library.current?.name ?? MLS("選擇代理節點")).font(.headline).lineLimit(1).privacySensitive()
                     }
                     Spacer()
                     Image(systemName:"chevron.right").font(.footnote.bold()).foregroundStyle(Color.mist)
@@ -421,7 +445,7 @@ struct MainView: View {
                 HStack {
                     Label("TCP 延遲",systemImage:"waveform.path.ecg").font(.footnote).foregroundStyle(Color.mist)
                     Spacer()
-                    Button(app.probing ? "連線中…" : app.latency ?? "測試延遲") { app.test() }
+                    Button(app.probing ? MLS("連線中…") : app.latency ?? MLS("測試延遲")) { app.test() }
                         .font(.subheadline.bold()).disabled(app.locked || app.probing)
                 }
             } else if app.library.current != nil {
@@ -447,24 +471,27 @@ struct MainView: View {
         VStack(spacing:14) {
             KeychainSave()
             VStack(spacing:0) {
-                tool("network","出口診斷","透過目前通道檢查 HTTPS、IPv4 與 IPv6") { sheet = .check }
+                tool("lock.rectangle.stack", MLS("加密分享設定"), MLS("將節點、訂閱及分流規則轉成 QR 碼")) { sheet = .config }
+                    .accessibilityIdentifier("config.export")
                 Divider()
-                tool("map","路線地圖","選擇起點和終點，離線查看路線示意") { sheet = .map }
+                tool("network",MLS("出口診斷"),MLS("透過目前通道檢查 HTTPS、IPv4 與 IPv6")) { sheet = .check }
                 Divider()
-                tool("list.bullet.rectangle","請求檢視","匯入 HAR、篩選狀態與耗時") { sheet = .inspector }
+                tool("map",MLS("路線地圖"),MLS("選擇起點和終點，離線查看路線示意")) { sheet = .map }
                 Divider()
-                tool("arrow.triangle.branch","規則分流","\(app.library.rules.split(separator:"\n").count) 條自訂規則") { draft = ""; sheet = .rules }.disabled(app.locked)
+                tool("list.bullet.rectangle",MLS("請求檢視"),MLS("匯入 HAR、篩選狀態與耗時")) { sheet = .inspector }
+                Divider()
+                tool("arrow.triangle.branch",MLS("規則分流"),app.ruleSummary.detail) { draft = ""; sheet = .rules }.disabled(app.locked)
             }.panel(16)
             VStack(spacing:0) {
-                tool("hand.raised","隱私與授權","連線方式、DNS 與開源授權") { sheet = .privacy }
+                tool("hand.raised",MLS("隱私與授權"),MLS("連線方式、DNS 與開源授權")) { sheet = .privacy }
                 Divider()
                 HStack(spacing: 14) {
                     Image(systemName: "shield.lefthalf.filled").font(.title3)
                         .foregroundStyle(Color.lavender).frame(width: 28)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("連線前確認").font(.headline)
-                        Text(app.vpnConsent.modes.isEmpty ? "每次連線前詢問" :
-                             "已略過 · " + app.vpnConsent.modes.map(\.title).joined(separator: "、"))
+                        Text(app.vpnConsent.modes.isEmpty ? MLS("每次連線前詢問") :
+                             MLS("已略過 · %@", app.vpnConsent.modes.map(\.title).joined(separator: MLS("、"))))
                             .font(.caption).foregroundStyle(Color.mist)
                     }
                     Spacer()

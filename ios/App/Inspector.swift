@@ -131,7 +131,7 @@ struct HARInspector: View {
                 filter = .all
                 query = ""
             } catch {
-                problem = ((error as? HARFailure) ?? .invalid).rawValue
+                problem = MLS(((error as? HARFailure) ?? .invalid).rawValue)
             }
         }
     }
@@ -169,8 +169,8 @@ struct HARInspector: View {
     private func summary(_ results: [HARRecord]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("\(results.count) 筆請求").font(.headline)
-                Text("\(Set(results.map(\.host)).count) 個主機").foregroundStyle(.secondary)
+                Text(MLS("%d 筆請求", results.count)).font(.headline)
+                Text(MLS("%d 個主機", Set(results.map(\.host)).count)).foregroundStyle(.secondary)
                 Spacer()
                 Button("清空") {
                     records = []
@@ -182,7 +182,7 @@ struct HARInspector: View {
             }
             .font(.subheadline)
             Picker("請求狀態", selection: $filter) {
-                ForEach(HARFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                ForEach(HARFilter.allCases, id: \.self) { Text(MLS($0.rawValue)).tag($0) }
             }
             .pickerStyle(.segmented)
             HStack {
@@ -203,7 +203,7 @@ struct HARInspector: View {
 
     private func row(_ item: HARRecord) -> some View {
         let rule = item.domainRule
-        let code = item.status == 0 ? "失敗" : String(item.status)
+        let code = item.status == 0 ? MLS("失敗") : String(item.status)
         let color = item.failed ? Color.orange : mint
         let duration = item.milliseconds.map { $0.formatted(.number.precision(.fractionLength(0))) + " ms" }
         let size = item.bytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
@@ -233,7 +233,7 @@ struct HARInspector: View {
         }
         .buttonStyle(.plain)
         .disabled(rule == nil || loading)
-        .accessibilityHint(rule == nil ? "此主機無法建立網域規則" : "建立封鎖此網域的規則草稿")
+        .accessibilityHint(rule == nil ? MLS("此主機無法建立網域規則") : MLS("建立封鎖此網域的規則草稿"))
     }
 
     var body: some View {
@@ -261,7 +261,7 @@ struct HARInspector: View {
         .fileImporter(isPresented: $picker, allowedContentTypes: [.data]) { result in
             switch result {
             case .success(let url): inspect { try HARArchive.read(url) }
-            case .failure: problem = "無法開啟檔案，請重新選取。"
+            case .failure: problem = MLS("無法開啟檔案，請重新選取。")
             }
         }
     }

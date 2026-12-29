@@ -18,10 +18,10 @@ struct NodeSummary: View {
                 Spacer(minLength: 0)
             }
             Divider()
-            field("伺服器", node.host)
-            field("連接埠", String(node.port))
-            field("傳輸", node.transport.isEmpty ? "預設" : node.transport.uppercased())
-            field("安全層", node.security.isEmpty || node.security == "none" ? "未指定" : node.security.uppercased())
+            field(MLS("伺服器"), node.host)
+            field(MLS("連接埠"), String(node.port))
+            field(MLS("傳輸"), node.transport.isEmpty ? MLS("預設") : node.transport.uppercased())
+            field(MLS("安全層"), node.security.isEmpty || node.security == "none" ? MLS("未指定") : node.security.uppercased())
         }.privacySensitive().accessibilityElement(children: .contain)
     }
     private func field(_ label: String, _ value: String) -> some View {
@@ -92,7 +92,7 @@ struct NodeDetails: View {
                 guard let compatible, !app.locked, app.library.nodes.contains(node),
                       let draft = try? ImportDraft(prior: app.library, incoming: [compatible], source: nil, details: nil),
                       draft.canAppend, app.commitImport(draft, append: true) else {
-                    error = "清單已變更，無法新增副本。"
+                    error = MLS("清單已變更，無法新增副本。")
                     return
                 }
                 dismiss()
@@ -132,7 +132,7 @@ struct ImportPreview: View {
             HStack {
                 Label("匯入預覽", systemImage: "doc.text.magnifyingglass").font(.headline)
                 Spacer()
-                Text("\(draft.nodes.count) 個節點").font(.subheadline.weight(.medium)).foregroundStyle(Color.jade)
+                Text(MLS("%d 個節點", draft.nodes.count)).font(.subheadline.weight(.medium)).foregroundStyle(Color.jade)
             }
             if let url = draft.url, let host = URL(string: url)?.host {
                 Label(host, systemImage: "globe").privacySensitive().font(.footnote).foregroundStyle(Color.mist)
@@ -163,7 +163,7 @@ struct ImportPreview: View {
                     }
                 }.frame(height: CGFloat(min(draft.nodes.count, 5)) * 56 + (expanded == nil ? 0 : 220))
             }
-            if draft.duplicates > 0 { Text("已合併 \(draft.duplicates) 筆重複資料。").font(.footnote) }
+            if draft.duplicates > 0 { Text(MLS("已合併 %d 筆重複資料。", draft.duplicates)).font(.footnote) }
             if draft.url == nil && draft.added == 0 {
                 Label("所有節點已在目前清單中。", systemImage: "checkmark.circle").foregroundStyle(Color.jade).font(.footnote)
             }

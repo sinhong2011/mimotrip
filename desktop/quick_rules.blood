@@ -1,0 +1,361 @@
+namespace mimotrip
+
+struct QuickEditor {
+    active: bool = false
+    applying: bool = false
+    id: u64 = 0
+    kind: u64 = 0
+    route: u64 = 2
+    fallback: u64 = 0
+    name: str = ""
+    entry: str = ""
+    editing: bool = false
+    selected: u64 = 0
+    start: u64 = 0
+    count: u64 = 0
+    rows: Vec<str> = []
+    query: str = ""
+    matches: Vec<u64> = []
+}
+
+// Preserve the original row indices so filtering never changes which item is edited.
+fn filter_preview(mut draft:QuickEditor,offset:u64) {
+    let query = std.text.lower(draft.query.trim())
+    draft.matches.clear()
+    for i in 0u64..draft.rows.len() {
+        if query.is_empty() || std.text.lower(draft.rows[i]).contains(query) {draft.matches.push(i)}
+    }
+    draft.start = if draft.matches.is_empty() {0} else {std.num.min(offset,draft.matches.len()-1)}
+}
+
+fn load_preview(mut draft:QuickEditor,offset:u64) needs { Proxy } {
+    let text = read_list(83,0)
+    if text.is_empty() {draft.rows.clear()} else {draft.rows = text.split(", ")}
+    draft.count = draft.rows.len()
+    filter_preview(mut draft,offset)
+    draft.entry = ""
+    draft.editing = false
+}
+
+// Only request the full list when editing, never on each dashboard refresh.
+fn read_list(key:u64,i:u64) -> str needs { Proxy } {
+    dracula.read_utf8(131072,131072) {mut out => Proxy.display(key,i,mut out)} ?? ""
+}
+
+fn rule_choice(mut v:ui.View<Msg>,label:str,idx:u64,selected:u64,move msg:Msg) {
+    let active = idx == selected
+    let st = v.style(ui.Style {radius:10.0,bg:.Some(rgb(if active {LILAC} else {0x2c2c3c})),
+        hover_bg:.Some(rgb(if active {0xcac2ff} else {0x393a50}))})
+    v.row_ix(idx,ui.Box {w:.Hug,h:.Fixed(34.0),pad:ui.Insets.xy(10.0,0.0),align:.Center,style:st}) {mut v =>
+        txt(mut v,"label",label,13.0,if active {0x211e38} else {0xd5d4e4},true)
+    }
+    dracula.activate(mut v,label,move msg,.Radio(active))
+}
+
+fn quick_icon(mut v:ui.View<Msg>,key:str,ico:str,label:str,move msg:Msg) {
+    let st = v.style(ui.Style {radius:8.0,hover_bg:.Some(rgb(if ico=="trash" {0x50303e} else {0x393856})),
+        pressed_bg:.Some(rgb(0x46455d))})
+    v.row(key,ui.Box {w:.Fixed(32.0),h:.Fixed(32.0),align:.Center,justify:.Center,style:st}) {mut v =>
+        icon(mut v,ico,rgb(SOFT))
+    }
+    dracula.activate(mut v,label,move msg)
+}
+
+// The editor sits inside the workspace scroll view. Keep the toolbar and the
+// footer visible, then budget one 34 pt row and a 2 pt gutter per item.
+fn quick_capacity(height:f32) -> u64 {
+    if height<443.0 {return 1}
+    std.num.min(64u64,((height-407.0)/36.0).to_u64())
+}
+
+fn quick_columns(w:f32) -> u64 {
+    if w>=1450.0 {3} else if w>=730.0 {2} else {1}
+}
+
+fn quick_form(mut v:ui.View<Msg>,s:State,w:f32) {
+    if s.quick.applying {
+        v.col("reconnecting",block(mut v)) {mut v =>
+            heading(mut v,"refresh",t(s.lang,"正在套用分流並重新連線"),t(s.lang,"若啟動失敗，會嘗試恢復原有連線並保留草稿。"))
+        }
+        return
+    }
+    let ready = !s.quick.editing && s.quick.entry.is_empty()
+    let found = s.quick.matches.len()
+    let columns = quick_columns(w)
+    let page = dracula.Page.at(found,quick_capacity(v.height())*columns,s.quick.start)
+    let changing = s.quick.fallback!=s.fallback
+    let locked = s.live && (s.system || s.tun)
+    let hint = if locked {t(s.lang,"請先停止本機代理，再套用群組。")}
+        else if s.live && changing {t(s.lang,"將更改共用分流，重連時會短暫中斷。")}
+        else if s.live {t(s.lang,"套用時會短暫中斷連線並切換至規則模式。")}
+        else if changing {t(s.lang,"套用會同時更改所有群組共用的「其餘連線」")}
+        else {t(s.lang,"套用後將切換至規則模式")}
+    let spec = input_spec(mut v)
+    spec.h = .Fixed(BUTTON_HEIGHT)
+    v.col("quick-form",ui.Box {gap:12.0}) {mut v =>
+        v.row("head",ui.Box {gap:12.0,align:.Center,h:.Fixed(44.0)}) {mut v =>
+            txt(mut v,"heading",if s.quick.id<s.list_count {t(s.lang,"編輯群組")} else {t(s.lang,"新增群組")},17.0,WHITE,true)
+            txt(mut v,"hint",hint,13.0,if locked {0xf6c894} else if changing {LILAC} else {SOFT},false)
+            v.space()
+            button(mut v,"cancel","",t(s.lang,"取消"),false,.QuickClose)
+            if ready && s.quick.count>0 && !locked && !s.busy {
+                button(mut v,"commit",if s.live {"refresh"} else {"check"},if s.live {t(s.lang,"套用並重連")} else if changing {t(s.lang,"套用群組及分流")} else {t(s.lang,"套用群組")},true,.QuickCommit)
+            }
+        }
+        v.col("settings",ui.Box {pad:ui.Insets.xy(16.0,12.0),gap:8.0,style:panel(mut v)}) {mut v =>
+            v.row("options",ui.Box {gap:if w>=940.0 {32.0} else {14.0}}) {mut v =>
+                v.col("name",ui.Box {w:.Fill,gap:6.0}) {mut v =>
+                    txt(mut v,"label",t(s.lang,"群組名稱"),13.0,SOFT,true)
+                    v.field("name",t(s.lang,"例如 AI 或工作"),s.quick.name,spec) {move t => .QuickField(0,move t)}
+                }
+                v.col("match",ui.Box {w:.Fixed(207.0),gap:6.0}) {mut v =>
+                    txt(mut v,"label",t(s.lang,"比對方式"),13.0,SOFT,true)
+                    v.row("kinds",ui.Box {gap:6.0,align:.Center}) {mut v =>
+                        rule_choice(mut v,t(s.lang,"完整網域"),0,s.quick.kind,.QuickChoice(0,0))
+                        rule_choice(mut v,t(s.lang,"含子網域"),1,s.quick.kind,.QuickChoice(0,1))
+                        rule_choice(mut v,t(s.lang,"程式"),2,s.quick.kind,.QuickChoice(0,2))
+                    }
+                }
+                v.col("route",ui.Box {w:.Fixed(155.0),gap:6.0}) {mut v =>
+                    txt(mut v,"label",t(s.lang,"符合這個群組"),13.0,SOFT,true)
+                    v.row("actions",ui.Box {gap:6.0,align:.Center}) {mut v =>
+                        rule_choice(mut v,t(s.lang,"代理"),2,s.quick.route,.QuickChoice(1,2))
+                        rule_choice(mut v,t(s.lang,"直連"),1,s.quick.route,.QuickChoice(1,1))
+                        rule_choice(mut v,t(s.lang,"封鎖"),3,s.quick.route,.QuickChoice(1,3))
+                    }
+                }
+                v.col("other",ui.Box {w:.Fixed(207.0),gap:6.0}) {mut v =>
+                    txt(mut v,"label",t(s.lang,"其餘連線  ·  所有群組共用"),13.0,if changing {LILAC} else {SOFT},true)
+                    v.row("fallback",ui.Box {gap:6.0,align:.Center}) {mut v =>
+                        let choices: [str;4] = [t(s.lang,"自動"),t(s.lang,"直連"),t(s.lang,"代理"),t(s.lang,"封鎖")]
+                        for i in 0u64..4u64 {rule_choice(mut v,choices[i],i,s.quick.fallback,.QuickChoice(2,i))}
+                    }
+                }
+            }
+            v.row("explain",ui.Box {align:.Center}) {mut v =>
+                txt(mut v,"scope",if s.quick.kind == 2 {t(s.lang,"以程式名稱比對，需 mihomo 或 Xray-core。")}
+                    else if s.quick.kind == 1 {t(s.lang,"含子網域會同時比對 example.com 和 api.example.com。")}
+                    else {t(s.lang,"只比對相同網域，亦可加入 IP 或 CIDR。")},12.5,MUTED,false)
+                v.space()
+                let hints: [str;4] = [t(s.lang,"本機及內網直連，其餘走代理。"),t(s.lang,"所有未命中的連線使用本機出口 IP。"),
+                    t(s.lang,"未命中的連線都走代理，包括內網。"),t(s.lang,"未命中的連線都會封鎖，包括內網。")]
+                txt(mut v,"help",hints[s.quick.fallback],12.5,if changing {LILAC} else {MUTED},false)
+            }
+        }
+        v.col("preview",ui.Box {pad:ui.Insets.xy(16.0,12.0),gap:8.0,style:panel(mut v)}) {mut v =>
+            v.row("find",ui.Box {gap:9.0,h:.Fixed(BUTTON_HEIGHT),align:.Center}) {mut v =>
+                caption(mut v,"search",if s.quick.query.is_empty() {dracula.format_text(t(s.lang,"清單  ·  {0} 項"), ["${s.quick.count}"])}
+                    else {dracula.format_text(t(s.lang,"符合 {0} / {1} 項"), ["${found}", "${s.quick.count}"])})
+                v.field("query",t(s.lang,"搜尋清單"),s.quick.query,spec) {move t => .QuickField(3,move t)}
+                if !s.quick.query.is_empty() {button(mut v,"reset","",t(s.lang,"清除"),false,.QuickField(3,""))}
+                if s.quick.count>0 {button(mut v,"copy","",t(s.lang,"複製全部"),false,.QuickCopy)}
+                if page.count>1 {
+                    page.keys(mut v) { i => Msg.QuickPage(i) }
+                    if page.previous is .Some(i) {button(mut v,"prev","",t(s.lang,"上一頁"),false,.QuickPage(i))}
+                    txt(mut v,"pos","${page.number} / ${page.count}",13.0,SOFT,true)
+                    if page.next is .Some(i) {button(mut v,"next","",t(s.lang,"下一頁"),false,.QuickPage(i))}
+                }
+            }
+            v.row("paste",ui.Box {gap:9.0,h:.Fixed(BUTTON_HEIGHT),align:.Center}) {mut v =>
+                if s.quick.editing {txt(mut v,"current",dracula.format_text(t(s.lang,"修改第 {0} 項"), ["${s.quick.selected+1}"]),13.0,LILAC,true)}
+                v.field("targets",if s.quick.kind == 2 {t(s.lang,"加入程式名稱，例如 msedge.exe, Firefox")}
+                    else {t(s.lang,"加入網域、IP 或 CIDR，用逗號或換行分隔，自動去重")},s.quick.entry,spec) {move t => .QuickField(1,move t)}
+                if ready {
+                    button(mut v,"paste","paste",if s.quick.count == 0 {t(s.lang,"貼上清單")} else {t(s.lang,"貼上追加")},false,.QuickAdd(true))
+                } else {
+                    button(mut v,"clear","",t(s.lang,"取消修改"),false,.QuickField(2,""))
+                    if !s.quick.entry.is_empty() {
+                        button(mut v,"add","check",if s.quick.editing {t(s.lang,"更新")} else {t(s.lang,"加入")},true,.QuickAdd(false))
+                    }
+                }
+            }
+            if found==0 {
+                v.col("empty",ui.Box {pad:ui.Insets.all(21.0),gap:10.0,align:.Center}) {mut v =>
+                    if s.quick.count==0 {
+                        mark(mut v,"paste",0x302c4c,LILAC)
+                        txt(mut v,"label",t(s.lang,"貼上整份清單，或在上方逐項輸入"),14.0,WHITE,true)
+                        txt(mut v,"detail",t(s.lang,"套用前，可以在這裡檢查和修改。"),13.0,SOFT,false)
+                    } else {
+                        txt(mut v,"label",t(s.lang,"沒有相符的項目，請試試其他關鍵字。"),14.0,SOFT,false)
+                    }
+                }
+            } else {
+                let used = if page.end-page.start<=4 {1u64} else {columns}
+                let span = (page.end-page.start+used-1)/used
+                let colw = (w-32.0-14.0*(used-1).to_f32())/used.to_f32()
+                v.row("grid",ui.Box {gap:14.0}) {mut v =>
+                    for k in 0u64..used {
+                        let first = page.start+k*span
+                        v.col_ix(k,ui.Box {w:.Fill,gap:2.0}) {mut v =>
+                            for j in first..std.num.min(first+span,page.end) {
+                                let i = s.quick.matches[j]
+                                let editing = s.quick.editing && s.quick.selected==i
+                                let st = v.style(ui.Style {radius:8.0,bg:.Some(rgb(if editing {0x302c4c}
+                                    else if (j-first)%2==0 {0x232430} else {SURFACE})),hover_bg:.Some(rgb(0x2b2c3b))})
+                                v.row_ix(i,ui.Box {gap:6.0,align:.Center,h:.Fixed(34.0),pad:ui.Insets.xy(8.0,0.0),style:st}) {mut v =>
+                                    v.row("index",ui.Box {w:.Fixed(32.0),justify:.Center}) {mut v =>
+                                        txt(mut v,"number","${i+1}",12.5,LILAC,true)
+                                    }
+                                    let label = dracula.fit(mut v,s.quick.rows[i],.Body,colw-145.0)
+                                    txt(mut v,"value",label,14.0,WHITE,false)
+                                    v.space()
+                                    if ready {
+                                        quick_icon(mut v,"edit","pencil",dracula.format_text(t(s.lang,"修改 {0}"), ["${s.quick.rows[i]}"]),.QuickRow(i,false))
+                                        quick_icon(mut v,"remove","trash",dracula.format_text(t(s.lang,"移除 {0}"), ["${s.quick.rows[i]}"]),.QuickRow(i,true))
+                                    } else if editing {
+                                        txt(mut v,"editing",t(s.lang,"修改中"),12.0,LILAC,true)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn quick_rules(mut v:ui.View<Msg>,s:State) {
+    v.col("lists",block(mut v)) {mut v =>
+        v.row("head",ui.Box {gap:10.0,align:.Center}) {mut v =>
+            caption(mut v,"rules",dracula.format_text(t(s.lang,"分流群組  ·  {0}"), ["${s.list_count}"]))
+            v.space()
+            if s.changed {button(mut v,"vault","lock",t(s.lang,"前往儲存"),false,.Go(4))}
+            if !s.busy && s.list_count<16 {button(mut v,"receive","paste",dracula.tr(s.lang,"Paste code","貼上分享碼","粘贴分享码"),false,.RuleScan)}
+            if s.list_count<16 {button(mut v,"add","plus",if s.busy {t(s.lang,"處理中…")} else {t(s.lang,"新增群組")},true,.QuickOpen(s.list_count))}
+        }
+        if s.lists.is_empty() {
+            txt(mut v,"empty",t(s.lang,"只讓 AI 走代理？新增群組、貼上網域並選「代理」，再將其餘連線設為「直連」。"),13.0,SOFT,false)
+        }
+        for i in 0u64..s.lists.len() {
+            let enabled = s.lists[i].id >= 100
+            v.row_ix(i,ui.Box {gap:10.0,align:.Center}) {mut v =>
+                dot(mut v,if enabled {GREEN} else {MUTED})
+                v.col("copy",ui.Box {w:.Fill,gap:5.0}) {mut v =>
+                    txt(mut v,"name",s.lists[i].name,14.5,if enabled {WHITE} else {MUTED},true)
+                    txt(mut v,"summary",s.lists[i].spec,12.5,SOFT,false)
+                }
+                if !s.busy {dracula.activate(mut v,dracula.format_text(t(s.lang,"編輯 {0}"), ["${s.lists[i].name}"]),.QuickOpen(i))}
+                if !s.busy && (s.lists[i].id%100)/10<2 && s.confirm!=5000+i {
+                    button(mut v,"share","qr",dracula.tr(s.lang,"Share","分享","分享"),false,.RuleQR(i))
+                }
+                if s.live || s.busy {
+                    if !s.busy {button(mut v,"edit","pencil",t(s.lang,"編輯"),false,.QuickOpen(i))}
+                    txt(mut v,"state",if enabled {t(s.lang,"已啟用")} else {t(s.lang,"已停用")},13.0,SOFT,true)
+                } else if s.confirm == 5000+i {
+                    button(mut v,"cancel","",t(s.lang,"取消"),false,.Confirm(0))
+                    button(mut v,"remove","",t(s.lang,"確認刪除群組"),false,.RuleOp(48,i))
+                } else {
+                    if i>0 {button(mut v,"up","",t(s.lang,"上移"),false,.RuleOp(57,i))}
+                    button(mut v,"edit","",t(s.lang,"編輯"),false,.QuickOpen(i))
+                    button(mut v,"delete","",t(s.lang,"移除"),false,.Confirm(5000+i))
+                    button(mut v,"toggle",if enabled {"check"} else {""},if enabled {t(s.lang,"已啟用")} else {t(s.lang,"已停用")},enabled,.RuleOp(47,i))
+                }
+            }
+        }
+        divider(mut v,"line")
+        v.row("fallback",ui.Box {gap:8.0,align:.Center}) {mut v =>
+            txt(mut v,"label",t(s.lang,"其餘連線"),14.0,WHITE,true)
+            v.space()
+            let choices: [str;4] = [t(s.lang,"自動"),t(s.lang,"直連"),t(s.lang,"代理"),t(s.lang,"封鎖")]
+            for i in 0u64..4u64 {
+                rule_choice(mut v,choices[i],i,s.fallback,.Confirm(if s.live || s.busy || s.fallback==i {0} else {80+i}))
+            }
+        }
+        let hints: [str;4] = [t(s.lang,"自動模式會直連本機及內網，其餘流量走代理。"),t(s.lang,"未命中的連線將直連，使用本機出口 IP。"),
+            t(s.lang,"未命中的連線都走代理，可能影響內網服務。"),t(s.lang,"未命中的連線都會封鎖，部分服務可能無法使用。")]
+        if s.confirm>=80 && s.confirm<=83 {
+            let next = s.confirm-80
+            v.row("confirm",ui.Box {gap:10.0,align:.Center}) {mut v =>
+                txt(mut v,"warning",hints[next],13.0,LILAC,true)
+                v.space()
+                button(mut v,"back","",t(s.lang,"取消"),false,.Confirm(0))
+                button(mut v,"apply","",t(s.lang,"確認切換"),true,.RuleOp(49,next))
+            }
+        } else {
+            txt(mut v,"priority",dracula.format_text(t(s.lang,"手動規則 → 啟用群組 → 其餘連線   ·   {0}"), ["${hints[s.fallback]}"]),12.5,SOFT,false)
+        }
+    }
+}
+
+test "group preview fits the viewport and preserves the visible item when resized" {
+    let compact = quick_capacity(696.0)*quick_columns(785.0)
+    let large = quick_capacity(1004.0)*quick_columns(1196.0)
+    assert compact==16 && large>=32
+    assert quick_capacity(300.0)>0 && quick_columns(720.0)==1 && quick_columns(1500.0)==3
+    let second = dracula.Page.at(32,compact,16)
+    assert second.start==16 && second.end==32 && second.count==2
+    let resized = dracula.Page.at(32,large,second.start)
+    assert resized.start==0 && resized.end==32 && resized.count==1
+    let last = dracula.Page.at(4096,large,4095)
+    assert last.start<=4095 && last.end==4096
+}
+
+test "rule groups review, revise and explicitly confirm fallback" {
+    provide { Proxy, ui.WindowHost } {
+        let s = State {}
+        let scene = ui.Scene.open<Msg>(384,1010.0,696.0)
+        let sh = ui.FakeShell {}
+        action(10,0,"")
+        refresh(mut s)
+        send(mut scene,mut s,.Go(5))
+        let page = ui.key("app").child("main").child("body-5")
+        let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert dracula.testing.click(mut scene,mut s,page.child("lists").child("head").child("add"),draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        assert s.quick.active && s.quick.name=="AI"
+        send(mut scene,mut s,.QuickField(1,"a.test, A.test, b.test, c.test, d.test, e.test, f.test, g.test"))
+        send(mut scene,mut s,.QuickAdd(false))
+        assert s.quick.count==7 && s.list_count==0
+        send(mut scene,mut s,.QuickPage(6))
+        assert s.quick.start==6 && s.quick.rows.len()==7 && s.quick.rows[6]=="g.test"
+        send(mut scene,mut s,.QuickField(3," G.TEST "))
+        assert s.quick.start==0 && s.quick.matches.len()==1 && s.quick.matches[0]==6
+        let edit = s.quick.matches[0]
+        send(mut scene,mut s,.QuickRow(edit,false))
+        assert s.quick.entry=="g.test"
+        send(mut scene,mut s,.QuickField(1,"new.test"))
+        send(mut scene,mut s,.QuickAdd(false))
+        assert s.quick.rows[6]=="new.test" && s.quick.matches.is_empty()
+        send(mut scene,mut s,.QuickField(3,"NeW."))
+        assert s.quick.matches.len()==1 && s.quick.matches[0]==6
+        let remove = s.quick.matches[0]
+        send(mut scene,mut s,.QuickRow(remove,true))
+        assert s.quick.count==6 && s.quick.start==0 && s.quick.matches.is_empty()
+        send(mut scene,mut s,.QuickField(3,""))
+        assert s.quick.matches.len()==6 && s.quick.matches[5]==5 && s.quick.rows[5]=="f.test"
+        let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let head = page.child("quick-form").child("head")
+        let .Some(cancel) = scene.rect_of(head.child("cancel")) else {assert false;return}
+        let .Some(commit) = scene.rect_of(head.child("commit")) else {assert false;return}
+        assert cancel.y==commit.y && cancel.h==commit.h && commit.h==BUTTON_HEIGHT
+        assert dracula.testing.click(mut scene,mut s,head.child("commit"),draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        assert !s.quick.active && !s.error && s.list_count==1 && s.lists[0].id==102
+        send(mut scene,mut s,.Confirm(81))
+        assert s.fallback==0
+        let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert dracula.testing.click(mut scene,mut s,page.child("lists").child("confirm").child("apply"),draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        assert s.fallback==1 && s.mode==1
+        send(mut scene,mut s,.RuleQR(0))
+        assert s.share.active && !s.share.link.is_empty() && s.share.side>=21 && s.share.runs.len()>240
+        let wire = s.share.link.clone()
+        let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let .Some(matrix) = scene.rect_of(page.child("share-rules").child("content").child("matrix")) else {assert false;return}
+        assert matrix.w==matrix.h && matrix.w>300.0 && matrix.x+matrix.w<1010.0 && matrix.y+matrix.h<696.0
+        send(mut scene,mut s,.RuleQRClose)
+        assert !s.share.active && s.share.link.is_empty() && s.share.runs.is_empty()
+        send(mut scene,mut s,.RuleReview("mimotrip://rules/v1/broken"))
+        assert !s.quick.active && s.error && s.list_count==1
+        send(mut scene,mut s,.RuleReview(move wire))
+        assert s.quick.active && s.quick.id==1 && s.quick.name=="AI" && s.quick.kind==0 && s.quick.route==2
+        assert s.quick.count==6 && s.quick.fallback==1 && s.list_count==1
+        send(mut scene,mut s,.QuickClose)
+        assert s.list_count==1
+        send(mut scene,mut s,.QuickOpen(0))
+        assert s.quick.count==6 && s.quick.rows[0]=="a.test"
+        send(mut scene,mut s,.QuickClose)
+        action(10,0,"")
+    }
+}

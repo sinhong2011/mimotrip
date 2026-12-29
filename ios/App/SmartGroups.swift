@@ -16,7 +16,7 @@ struct SmartGroup: Codable, Equatable, Identifiable {
         case limit = "最多可建立 24 個群組。請先刪除不需要的群組。"
         case duplicate = "已有同名的群組，請換個名稱。"
         case identity = "群組識別碼重複，請重新建立群組。"
-        var errorDescription: String? { rawValue }
+        var errorDescription: String? { MLS(rawValue) }
     }
 
     static let limit = 24

@@ -1,0 +1,217 @@
+namespace mimotrip
+
+fn transfer_entry(mut v:ui.View<Msg>,s:State) {
+    if s.preview {return}
+    v.row("transfer",ui.Box {pad:ui.Insets.xy(20.0,18.0),gap:10.0,align:.Center,style:panel(mut v)}) {mut v =>
+        heading(mut v,"qr",dracula.tr(s.lang,"Encrypted config QR","加密設定 QR Code","加密配置二维码"),
+            dracula.tr(s.lang,"Nodes, subscriptions and routing rules","節點、訂閱與分流規則","节点、订阅与分流规则"))
+        v.space()
+        if s.busy {txt(mut v,"busy",t(s.lang,"請等待目前工作完成"),13.0,MUTED,true)}
+        else {
+            button(mut v,"share","lock",dracula.tr(s.lang,"Share","分享設定","分享配置"),false,.Config(.Share))
+            button(mut v,"receive","qr",dracula.tr(s.lang,"Scan or paste","掃碼或貼上","扫码或粘贴"),false,.Config(.Receive))
+        }
+    }
+}
+
+priv fn transfer_kind(lang:dracula.Locale,kind:str) -> str {
+    match kind {
+        "node" => dracula.tr(lang,"Node","節點","节点")
+        "subscription" => dracula.tr(lang,"Subscription","訂閱","订阅")
+        "group" => dracula.tr(lang,"Rule group","分流群組","分流分组")
+        "rule" => dracula.tr(lang,"Rule","分流規則","分流规则")
+        "fallback" => dracula.tr(lang,"Default route","其餘連線","默认路由")
+        "mode" => t(lang,"分流模式")
+        "engine" => dracula.tr(lang,"Engine","核心","内核")
+        "selected" => dracula.tr(lang,"Active node","選用節點","当前节点")
+        _ => dracula.tr(lang,"Setting","設定","配置")
+    }
+}
+
+priv fn transfer_pager(mut v:ui.View<Msg>,lang:dracula.Locale,page:dracula.Page,items:bool) {
+    page.keys(mut v) {i => Msg.Config(.Page(i))}
+    let jump = items && page.count>4
+    v.row("pages",ui.Box {w:.Hug,align:.Center,gap:7.0}) {mut v =>
+        if jump && page.number>1 {button(mut v,"first","",dracula.tr(lang,"First","首頁","首页"),false,.Config(.Page(0)))}
+        if page.previous is .Some(i) {button(mut v,"prev","",t(lang,"上一頁"),false,.Config(.Page(i)))}
+        txt(mut v,"counter","${page.number}  /  ${page.count}",14.0,WHITE,true)
+        if page.next is .Some(i) {button(mut v,"next","",t(lang,"下一頁"),false,.Config(.Page(i)))}
+        if jump && page.number<page.count {button(mut v,"last","",dracula.tr(lang,"Last","末頁","末页"),false,.Config(.Page((page.count-1)*TRANSFER_ROWS)))}
+    }
+}
+
+priv fn transfer_row(mut v:ui.View<Msg>,lang:dracula.Locale,row:ConfigItem,w:f32) {
+    let st = v.style(ui.Style {radius:10.0,bg:.Some(rgb(if row.checked {0x2b2943} else {0x22232f})),
+        hover_bg:.Some(rgb(if row.disabled {0x22232f} else {0x37364e}))})
+    let kind = transfer_kind(lang,row.kind)
+    let label_w = w - (if row.disabled {332.0} else {207.0})
+    v.row_ix(row.index,ui.Box {h:.Fixed(46.0),gap:12.0,align:.Center,pad:ui.Insets.xy(12.0,0.0),style:st}) {mut v =>
+        let check = v.style(ui.Style {radius:6.0,bg:.Some(rgb(if row.checked {LILAC} else {INK})),
+            border_w:1.0,border:.Some(rgb(if row.checked {LILAC} else {0x525468}))})
+        v.row("mark",ui.Box {w:.Fixed(21.0),h:.Fixed(21.0),align:.Center,justify:.Center,style:check}) {mut v =>
+            if row.checked {icon(mut v,"check",rgb(INK))}
+        }
+        v.col("type",ui.Box {w:.Fixed(96.0)}) {mut v =>
+            txt(mut v,"kind",kind,13.0,if row.checked {LILAC} else {SOFT},true)
+        }
+        v.col("item",ui.Box {gap:2.0}) {mut v =>
+            let name = dracula.fit_font(mut v,row.title,ui.Font.sized(14.0,ui.FACE_SEMIBOLD),label_w)
+            txt(mut v,"title",name,14.0,if row.disabled {MUTED} else {WHITE},true)
+            if !row.detail.is_empty() {
+                let detail = dracula.fit(mut v,row.detail,.Body,label_w)
+                txt(mut v,"detail",detail,12.0,SOFT,false)
+            }
+        }
+        if row.disabled {txt(mut v,"disabled",dracula.tr(lang,"Unavailable","不適用","不适用"),12.5,0xffcb99,true)}
+    }
+    if !row.disabled {dracula.activate(mut v,"${kind}  ${row.title}",.Config(.Toggle(row.index)),.Switch(row.checked))}
+}
+
+priv fn transfer_selection(mut v:ui.View<Msg>,s:State,w:f32) {
+    let q = s.transfer
+    let page = dracula.Page.at(q.count,TRANSFER_ROWS,q.offset)
+    v.row("select",ui.Box {gap:10.0,align:.Center}) {mut v =>
+        txt(mut v,"total",dracula.format_text(dracula.tr(s.lang,"{0} of {1} selected","已選 {0} / {1} 項","已选 {0} / {1} 项"),
+            ["${q.checked}","${q.count}"]),14.0,LILAC,true)
+        button(mut v,"all","",dracula.tr(s.lang,"Select all","全選","全选"),false,.Config(.All(true)))
+        button(mut v,"none","",dracula.tr(s.lang,"Clear all","取消全選","取消全选"),false,.Config(.All(false)))
+        v.space()
+        if page.count>1 {transfer_pager(mut v,s.lang,page,true)}
+    }
+    v.col("rows",ui.Box {gap:4.0}) {mut v =>
+        for item in q.rows {transfer_row(mut v,s.lang,item,w)}
+        if q.count==0 {txt(mut v,"empty",dracula.tr(s.lang,"No items available","沒有可用項目","没有可用项目"),14.0,SOFT,false)}
+    }
+    divider(mut v,"cut")
+    if q.phase==1 {transfer_password(mut v,s)}
+    else {
+        v.row("commit",ui.Box {gap:10.0,align:.Center}) {mut v =>
+            if s.live || s.busy || s.tun || s.debug_on || s.system {
+                let reason = if s.live {dracula.tr(s.lang,"Stop the proxy to import.","停止代理後即可匯入。","停止代理后即可导入。")}
+                    else if s.tun {dracula.tr(s.lang,"Turn off TUN in Overview before importing.","請先在「連線總覽」關閉 TUN，再匯入。","请先在「连接概览」关闭 TUN，再导入。")}
+                    else if s.debug_on {t(s.lang,"請先在「請求檢視」停止 HTTPS 偵錯")}
+                    else if s.system {t(s.lang,"請先關閉系統代理")}
+                    else {t(s.lang,"請等待目前工作完成")}
+                txt(mut v,"stop",reason,13.0,0xffcb99,true)
+            } else if q.checked==0 {
+                txt(mut v,"pick",dracula.tr(s.lang,"Select at least one item.","請至少選一項。","请至少选择一项。"),13.0,SOFT,false)
+            } else {
+                txt(mut v,"session",dracula.tr(s.lang,"Save to the local vault to keep these changes.","若要保留變更，匯入後請另存到本機保險庫。","如需保留更改，导入后请另存到本地保险库。"),13.0,SOFT,false)
+                v.space()
+                button(mut v,"apply","check",dracula.tr(s.lang,"Import selected","匯入所選項目","导入所选项目"),true,.Config(.Commit))
+            }
+        }
+    }
+}
+
+priv fn transfer_password(mut v:ui.View<Msg>,s:State) {
+    let q = s.transfer
+    let sharing = q.phase==1
+    let ready = transfer_password_ready(q) && (!sharing || q.checked>0)
+    let label = if sharing {dracula.tr(s.lang,"Set a sharing password","設定分享密碼","设置分享密码")}
+        else {dracula.tr(s.lang,"Enter the sharing password","輸入分享密碼","输入分享密码")}
+    let title = if sharing {dracula.tr(s.lang,"Generate QR","產生加密 QR Code","生成加密二维码")}
+        else {dracula.tr(s.lang,"Decrypt and preview","解密並預覽","解密并预览")}
+    v.col("unlock",ui.Box {gap:7.0}) {mut v =>
+        v.row("label",ui.Box {align:.Center,gap:10.0}) {mut v =>
+            txt(mut v,"name",label,13.5,WHITE,true)
+            if q.overflow {
+                txt(mut v,"invalid",dracula.tr(s.lang,"Over 128 bytes. Edit the password.","超過 128 位元組，請修改密碼。","超过 128 字节，请修改密码。"),12.5,0xff9e9d,true)
+            } else {
+                txt(mut v,"hint",dracula.tr(s.lang,"At least 10 characters, up to 128 bytes","至少 10 個字元，最多 128 位元組","至少 10 个字符，最多 128 字节"),12.5,SOFT,false)
+            }
+        }
+        v.row("input",ui.Box {align:.Center,gap:12.0}) {mut v =>
+            let spec = input_spec(mut v)
+            v.text_field("password",label,q.mask,spec) {move change => .ConfigPassword(move change)}
+            if ready {
+                v.on_key(.Enter,ui.Mods {},.Config(.Unlock))
+                button(mut v,"submit",if sharing {"qr"} else {"lock"},title,true,.Config(.Unlock))
+            } else {
+                v.row("disabled",ui.Box {w:.Hug,h:.Fixed(36.0),align:.Center,gap:8.0,pad:ui.Insets.xy(19.0,0.0),style:fill(mut v,0x2a2b38,10.0)}) {mut v =>
+                    icon(mut v,if sharing {"qr"} else {"lock"},rgb(MUTED))
+                    txt(mut v,"title",title,14.0,MUTED,true)
+                }
+            }
+        }
+    }
+}
+
+priv fn transfer_code(mut v:ui.View<Msg>,s:State,w:f32) {
+    let q = s.transfer
+    let side = std.num.min(512.0,std.num.min(w-386.0,v.height()-220.0))
+    v.row("content",ui.Box {gap:28.0,align:.Center,justify:.Center}) {mut v =>
+        if q.code.error.is_empty() {
+            v.col_ix(q.offset,ui.Box {w:.Fixed(side)}) {mut v => code_matrix(mut v,q.code,side)}
+        }
+        v.col("guide",ui.Box {w:.Fixed(290.0),gap:16.0}) {mut v =>
+            if !q.code.error.is_empty() {dracula.notice(mut v,dracula.palette(true),"matrix-error",q.code.error,.Error)}
+            txt(mut v,"label",dracula.tr(s.lang,"Scan in MimoTrip","用 MimoTrip 掃描","用 MimoTrip 扫描"),20.0,WHITE,true)
+            dracula.paragraph(mut v,dracula.palette(true),"steps",dracula.tr(s.lang,
+                "On the receiving device, scan every page, then enter the sharing password.",
+                "在接收裝置上掃描每一頁，再輸入分享密碼。","在接收设备上扫描每一页，再输入分享密码。"),.Body)
+            if q.total>1 {
+                transfer_pager(mut v,s.lang,dracula.Page.at(q.total,1,q.offset),false)
+                dracula.progress(mut v,"pager","filled",ui.Size {w:290.0,h:5.0},rgb(0x424261),rgb(LILAC),(q.offset+1).to_f32()/q.total.to_f32())
+            }
+            divider(mut v,"line")
+            dracula.paragraph(mut v,dracula.palette(true),"warn",dracula.tr(s.lang,
+                "Send the password separately. Anyone with both can access the selected credentials.",
+                "請另行傳送密碼。取得分享碼和密碼的人可以讀取所選憑證。","请单独发送密码。拿到分享码和密码的人可以读取所选凭据。"),.Muted)
+            button(mut v,"copy",if q.copied {"check"} else {"copy"},
+                if q.copied {dracula.tr(s.lang,"Encrypted code copied","已複製加密分享碼","已复制加密分享码")}
+                else {dracula.tr(s.lang,"Copy all encrypted pages","複製所有加密分享碼","复制全部加密分享码")},false,.Config(.Copy))
+        }
+    }
+}
+
+priv fn transfer_receive(mut v:ui.View<Msg>,s:State,w:f32) {
+    let q = s.transfer
+    if q.total>0 {
+        txt(mut v,"pages",dracula.format_text(dracula.tr(s.lang,"Received {0} of {1} pages","已收到 {0} / {1} 頁","已收到 {0} / {1} 页"),
+            ["${q.received}","${q.total}"]),16.0,GREEN,true)
+        v.describe_live_polite()
+        dracula.progress(mut v,"progress","received",ui.Size {w:w-48.0,h:6.0},rgb(0x424261),rgb(GREEN),q.received.to_f32()/q.total.to_f32())
+    }
+    if q.phase==4 {
+        transfer_password(mut v,s)
+    } else {
+        txt(mut v,"how",dracula.tr(s.lang,"Scan each page or paste the encrypted code.","請逐頁掃描，或貼上加密分享碼。","请逐页扫描，或粘贴加密分享码。"),14.0,WHITE,true)
+        v.row("sources",ui.Box {align:.Center,gap:12.0}) {mut v =>
+            let camera = (std.os.target() is .Windows) || (std.os.target() is .MacOs)
+            if camera {button(mut v,"camera","qr",dracula.tr(s.lang,"Scan with camera","使用相機掃描","使用相机扫描"),true,.Config(.ReadImage(true)))}
+            button(mut v,"file","",dracula.tr(s.lang,"Open QR image","開啟 QR 圖片","打开二维码图片"),!camera,.Config(.ReadImage(false)))
+            button(mut v,"paste","paste",dracula.tr(s.lang,"Paste code","貼上分享碼","粘贴分享码"),false,.Config(.Paste))
+        }
+    }
+}
+
+fn transfer_page(mut v:ui.View<Msg>,s:State,w:f32) {
+    let q = s.transfer
+    let title = match q.phase {
+        1 => dracula.tr(s.lang,"Share configuration","分享設定","分享配置")
+        2 => dracula.tr(s.lang,"Encrypted config QR","加密設定 QR Code","加密配置二维码")
+        5 => dracula.tr(s.lang,"Import preview","匯入預覽","导入预览")
+        _ => dracula.tr(s.lang,"Receive configuration","接收設定","接收配置")
+    }
+    let detail = match q.phase {
+        1 => dracula.tr(s.lang,"Choose what to encrypt. Share the password separately.","選擇要加密的項目，請另外傳送分享密碼。","选择要加密的项目，请单独发送分享密码。")
+        2 => dracula.tr(s.lang,"Keep this window open until all pages are scanned.","所有頁面掃描完成前，請保持此視窗開啟。","所有页面扫描完成前，请保持此窗口打开。")
+        5 => dracula.tr(s.lang,"Review the source and choose which items to import.","請確認來源可信，再勾選要匯入的項目。","请确认来源可信，再勾选要导入的项目。")
+        _ => dracula.tr(s.lang,"Decrypt to review and choose items before importing.","解密後可以先預覽，再決定匯入哪些項目。","解密后可以先预览，再决定导入哪些项目。")
+    }
+    v.col("config",ui.Box {pad:ui.Insets.all(20.0),gap:13.0,style:panel(mut v)}) {mut v =>
+        v.row("head",ui.Box {gap:12.0,align:.Center}) {mut v =>
+            heading(mut v,if q.phase==5 {"check"} else {"qr"},title,detail)
+            v.space()
+            button(mut v,"close","",if q.phase==2 {dracula.tr(s.lang,"Done","完成","完成")} else {t(s.lang,"取消")},false,.Config(.Close))
+        }
+        if !q.error.is_empty() {dracula.notice(mut v,dracula.palette(true),"error",q.error,.Error)}
+        if q.busy {
+            txt(mut v,"busy",t(s.lang,"處理中…"),15.0,LILAC,true)
+            v.describe_live_polite()
+        } else if q.phase==1 || q.phase==5 {transfer_selection(mut v,s,w)}
+        else if q.phase==2 {transfer_code(mut v,s,w)}
+        else {transfer_receive(mut v,s,w)}
+    }
+}

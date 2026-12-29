@@ -287,7 +287,7 @@ struct MimoMap: View {
             .padding(.bottom, 10)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("路線示意圖，起點 \(a == nil ? "未選取" : from)，終點 \(b == nil ? "未選取" : to)")
+        .accessibilityLabel(MLS("路線示意圖，起點 %@，終點 %@", a == nil ? MLS("未選取") : from, b == nil ? MLS("未選取") : to))
         .allowsHitTesting(false)
     }
 }

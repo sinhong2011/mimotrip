@@ -63,20 +63,20 @@ fn manual_node(mut v: ui.View<Msg>,s: State) {
     let n = s.editor
     if n.review {
         v.col("review",block(mut v)) {mut v =>
-            heading(mut v,"nodes","確認新增節點",n.spec)
+            heading(mut v,"nodes",t(s.lang,"確認新增節點"),n.spec)
             divider(mut v,"line")
             txt(mut v,"title",n.verified_name,18.0,WHITE,true)
             txt(mut v,"addr",n.verified_host,14.0,SOFT,false)
             if n.secure!=0 && !n.sni.is_empty() {txt(mut v,"sni","SNI   ·   ${n.sni}",13.0,SOFT,false)}
             if n.vision {txt(mut v,"flow","Flow   ·   xtls-rprx-vision",13.0,SOFT,false)}
             divider(mut v,"line2")
-            txt(mut v,"safe",if s.remote {"確認後將切換到新的本機來源。原訂閱與節點會保留在「訂閱管理」。"} else if s.count>0 {"新節點會加到清單末尾，保留目前選取的節點。"} else {"確認後會將此節點加入本機清單。"},14.0,LILAC,true)
-            txt(mut v,"tip","已檢查格式，尚未連線。若要下次繼續使用，加入後請另存至本機保險庫。",13.0,SOFT,false)
+            txt(mut v,"safe",if s.remote {t(s.lang,"確認後將切換到新的本機來源。原訂閱與節點會保留在「訂閱管理」。")} else if s.count>0 {t(s.lang,"新節點會加到清單末尾，保留目前選取的節點。")} else {t(s.lang,"確認後會將此節點加入本機清單。")},14.0,LILAC,true)
+            txt(mut v,"tip",t(s.lang,"已檢查格式，尚未連線。若要下次繼續使用，加入後請另存至本機保險庫。"),13.0,SOFT,false)
         }
         return
     }
     v.col("manual",ui.Box {gap:14.0,pad:ui.Insets.all(21.0),style:panel(mut v)}) {mut v =>
-        heading(mut v,"nodes","手動新增節點","選擇協定後填入伺服器提供的資料。切換協定會清空密碼或 ID。")
+        heading(mut v,"nodes",t(s.lang,"手動新增節點"),t(s.lang,"選擇協定後填入伺服器提供的資料。切換協定會清空密碼或 ID。"))
         v.row("protocol",ui.Box {gap:7.0}) {mut v =>
             option_chip(mut v,0,0,"VLESS",n.kind)
             option_chip(mut v,0,1,"VMess",n.kind)
@@ -85,19 +85,19 @@ fn manual_node(mut v: ui.View<Msg>,s: State) {
             option_chip(mut v,0,4,"Hysteria2",n.kind)
         }
         v.row("server",ui.Box {gap:12.0}) {mut v =>
-            node_input(mut v,0,"顯示名稱","選填，預設用主機名稱",n.name)
-            node_input(mut v,1,"伺服器位址","主機名稱或 IP 位址",n.address)
+            node_input(mut v,0,t(s.lang,"顯示名稱"),t(s.lang,"選填，預設用主機名稱"),n.name)
+            node_input(mut v,1,t(s.lang,"伺服器位址"),t(s.lang,"主機名稱或 IP 位址"),n.address)
             v.col("port",ui.Box {w:.Fixed(120.0)}) {mut v =>
-                node_input(mut v,2,"連接埠","1 – 65535",n.port)
+                node_input(mut v,2,t(s.lang,"連接埠"),"1 – 65535",n.port)
             }
         }
-        let label = if n.kind<2 {"使用者 ID  ·  UUID"} else {"密碼"}
+        let label = if n.kind<2 {t(s.lang,"使用者 ID  ·  UUID")} else {t(s.lang,"密碼")}
         v.col("auth",ui.Box {gap:8.0}) {mut v =>
             txt(mut v,"label",label,13.0,SOFT,true)
-            masked_input(mut v,label,if n.kind<2 {"輸入或貼上使用者 ID"} else {"輸入或貼上密碼"},n.secret,true)
+            masked_input(mut v,label,if n.kind<2 {t(s.lang,"輸入或貼上使用者 ID")} else {t(s.lang,"輸入或貼上密碼")},n.secret,true)
         }
         if n.kind==3 {
-            txt(mut v,"cipher","加密方法",13.0,SOFT,true)
+            txt(mut v,"cipher",t(s.lang,"加密方法"),13.0,SOFT,true)
             v.row("method",ui.Box {gap:7.0}) {mut v =>
                 option_chip(mut v,3,0,"AES-128-GCM",n.method)
                 option_chip(mut v,3,1,"AES-256-GCM",n.method)
@@ -108,11 +108,11 @@ fn manual_node(mut v: ui.View<Msg>,s: State) {
     if n.kind==3 {return}
     v.col("transport",ui.Box {gap:14.0,pad:ui.Insets.all(21.0),style:panel(mut v)}) {mut v =>
         v.row("security",ui.Box {align:.Center,gap:8.0}) {mut v =>
-            txt(mut v,"title",if n.kind==4 {"傳輸安全性   ·   QUIC + TLS"} else if n.kind==2 {"傳輸安全性   ·   TLS"} else {"傳輸安全性"},14.0,WHITE,true)
+            txt(mut v,"title",if n.kind==4 {t(s.lang,"傳輸安全性   ·   QUIC + TLS")} else if n.kind==2 {t(s.lang,"傳輸安全性   ·   TLS")} else {t(s.lang,"傳輸安全性")},14.0,WHITE,true)
             if n.kind<2 {
                 option_chip(mut v,2,1,"TLS",n.secure)
                 if n.kind==0 { option_chip(mut v,2,2,"REALITY",n.secure) }
-                option_chip(mut v,2,0,"無",n.secure)
+                option_chip(mut v,2,0,t(s.lang,"無"),n.secure)
             }
             if n.kind==0 && n.net==0 && n.secure!=0 {
                 button(mut v,"vision",if n.vision {"check"} else {"plus"},"Vision",n.vision,.NodeChoice(4,0))
@@ -120,7 +120,7 @@ fn manual_node(mut v: ui.View<Msg>,s: State) {
         }
         if n.kind<3 {
             v.row("network",ui.Box {align:.Center,gap:8.0}) {mut v =>
-                txt(mut v,"label","傳輸方式",14.0,WHITE,true)
+                txt(mut v,"label",t(s.lang,"傳輸方式"),14.0,WHITE,true)
                 option_chip(mut v,1,0,"TCP",n.net)
                 if n.secure!=2 {option_chip(mut v,1,1,"WebSocket",n.net)}
                 option_chip(mut v,1,2,"gRPC",n.net)
@@ -130,27 +130,27 @@ fn manual_node(mut v: ui.View<Msg>,s: State) {
         }
         if n.secure!=0 {
             v.row("tls",ui.Box {gap:12.0}) {mut v =>
-                node_input(mut v,3,"伺服器名稱  ·  SNI",if n.secure==2 {"必填，輸入伺服器名稱"} else {"選填"},n.sni)
-                if n.kind!=4 {node_input(mut v,5,"指紋  ·  Fingerprint","選填，例如 chrome",n.fp)}
-                if n.secure==1 {node_input(mut v,6,"ALPN","選填，半形逗號分隔",n.alpn)}
+                node_input(mut v,3,t(s.lang,"伺服器名稱  ·  SNI"),if n.secure==2 {t(s.lang,"必填，輸入伺服器名稱")} else {t(s.lang,"選填")},n.sni)
+                if n.kind!=4 {node_input(mut v,5,t(s.lang,"指紋  ·  Fingerprint"),t(s.lang,"選填，例如 chrome"),n.fp)}
+                if n.secure==1 {node_input(mut v,6,"ALPN",t(s.lang,"選填，半形逗號分隔"),n.alpn)}
             }
         }
         if n.secure==2 {
-            node_input(mut v,7,"公鑰  ·  Public key","貼上伺服器公鑰",n.pbk)
+            node_input(mut v,7,t(s.lang,"公鑰  ·  Public key"),t(s.lang,"貼上伺服器公鑰"),n.pbk)
             v.row("reality",ui.Box {gap:12.0}) {mut v =>
-                node_input(mut v,8,"Short ID","選填，十六進位",n.sid)
-                node_input(mut v,9,"SpiderX","選填，預設 /",n.spx)
+                node_input(mut v,8,"Short ID",t(s.lang,"選填，十六進位"),n.sid)
+                node_input(mut v,9,"SpiderX",t(s.lang,"選填，預設 /"),n.spx)
             }
         }
         if n.net==2 {
             v.row("grpc",ui.Box {gap:12.0}) {mut v =>
-                node_input(mut v,12,"Service name","gRPC 服務名稱",n.service)
-                node_input(mut v,13,"Authority","選填",n.authority)
+                node_input(mut v,12,"Service name",t(s.lang,"gRPC 服務名稱"),n.service)
+                node_input(mut v,13,"Authority",t(s.lang,"選填"),n.authority)
             }
         } else if n.net!=0 {
             v.row("web",ui.Box {gap:12.0}) {mut v =>
-                node_input(mut v,10,"Host","選填，HTTP 主機名稱",n.web)
-                node_input(mut v,11,"路徑  ·  Path","選填，預設 /",n.path)
+                node_input(mut v,10,"Host",t(s.lang,"選填，HTTP 主機名稱"),n.web)
+                node_input(mut v,11,t(s.lang,"路徑  ·  Path"),t(s.lang,"選填，預設 /"),n.path)
             }
         }
     }

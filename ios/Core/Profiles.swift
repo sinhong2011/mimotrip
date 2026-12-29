@@ -29,7 +29,7 @@ enum ProfileParser {
     private static func decode(_ request: EngineBridge.Object) throws -> [ProxyNode] {
         let response = try EngineBridge.command(request)
         guard let nodes = response["nodes"] as? [EngineBridge.Object], !nodes.isEmpty else {
-            throw EngineBridge.Failure(reason:"找不到可用的節點。")
+            throw EngineBridge.Failure(reason:MLS("找不到可用的節點。"))
         }
         return try nodes.map { node in
             var data = node
@@ -47,7 +47,7 @@ enum ProfileParser {
     static func edit(_ node: ProxyNode, name: String, host: String, port: String,
                      serverName: String?, credential: String = "") throws -> ProxyNode {
         guard let value = UInt16(port.trimmingCharacters(in: .whitespacesAndNewlines)), value > 0 else {
-            throw EngineBridge.Failure(reason: "連接埠請填入 1 到 65535 的整數。")
+            throw EngineBridge.Failure(reason: MLS("連接埠請填入 1 到 65535 的整數。"))
         }
         var request: EngineBridge.Object = ["op":"edit_node", "input":node.link,
                                             "name":name,"host":host,"port":Int(value)]
@@ -67,7 +67,7 @@ enum ProfileParser {
     private static func single(_ request: EngineBridge.Object) throws -> ProxyNode {
         let nodes = try decode(request)
         guard nodes.count == 1, let only = nodes.first else {
-            throw EngineBridge.Failure(reason:"一次只能編輯一個節點。")
+            throw EngineBridge.Failure(reason:MLS("一次只能編輯一個節點。"))
         }
         return only
     }
@@ -152,7 +152,7 @@ extension ProfileParser {
     // this helper. Keep every field except Xray's custom spider path identical
     // and reject any lossy round trip through the normal Rust allowlist.
     static func portableReality(_ original: ProxyNode) throws -> ProxyNode {
-        let invalid = EngineBridge.Failure(reason: "這個節點無法建立相容副本。")
+        let invalid = EngineBridge.Failure(reason: MLS("這個節點無法建立相容副本。"))
         let records = try parse(original.link)
         guard records.count == 1, let node = records.first,
               node.kind == "vless", node.security == "reality",
@@ -167,7 +167,7 @@ extension ProfileParser {
         guard let converted = try parse(String(decoding: data, as: UTF8.self)).first,
               let checked = try JSONSerialization.jsonObject(with: Data(converted.link.utf8)) as? EngineBridge.Object,
               NSDictionary(dictionary: output).isEqual(to: checked) else { throw invalid }
-        return ProxyNode(id: UUID(), name: original.name + " · 相容", host: converted.host, port: converted.port,
+        return ProxyNode(id: UUID(), name: original.name + " · " + MLS("相容"), host: converted.host, port: converted.port,
                          kind: converted.kind, transport: converted.transport, security: converted.security, link: converted.link)
     }
 }

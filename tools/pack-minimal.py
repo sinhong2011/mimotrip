@@ -21,6 +21,13 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 WINDOWS, LINUX, MAC = "windows-x64", "linux-x64", "mac-arm64"
 PLATFORMS = WINDOWS, LINUX, MAC
+# Immutable sources for the bundled Rust Lite, its notices and native runtimes.
+# The app, UI, CLI, plist, and current dependency supplement always come from this build.
+RUNTIME_SHA256 = {
+    WINDOWS: "29fdd40970d00860ca173ef94647b4bc1b850e8f1835a1006443e47657b19b68",
+    MAC: "97784c06f949d06ab6e1574aeeaf5ddf2dfcd2b2d23a7ab52b9952c1e824d47f",
+    LINUX: "19d3611fd0aab505176283f342913a6e8a6907632e49782445160a61e0851d08",
+}
 ENGINES = ("xray", "sing-box", "mihomo")
 ASSETS = ("mimo-inspect",)
 APP = "MimoTrip-mac-arm64/MimoTrip.app"
@@ -154,10 +161,12 @@ def write_package(tree, modes, path):
                     raise ValueError("Unexpected staged file type")
 
 
-def package(platform, dist, out, binaries=None):
+def package(platform, dist, out, binaries=None, runtime=False):
     suffix = ".zip" if platform == WINDOWS else ".tar.gz"
-    source = dist / f"MimoTrip-{platform}{suffix}"
+    source = dist / f"MimoTrip-{'minimal-' if runtime else ''}{platform}{suffix}"
     original = metadata(source)
+    if runtime and (not binaries or original["sha256"] != RUNTIME_SHA256[platform]):
+        raise ValueError("Release requires fresh binaries and the pinned v0.3.1 runtime archive")
     sums = dist / "SHA256SUMS.txt"
     if sums.is_file() and f"{original['sha256']}  {source.name}" not in sums.read_text(encoding="utf-8").splitlines():
         raise ValueError(f"Missing or incorrect source checksum for {source.name}")
@@ -167,10 +176,13 @@ def package(platform, dist, out, binaries=None):
         raise ValueError("--mac-bin requires macOS for ad-hoc signing")
     record = {"source": original, "components": {}, "archive": None}
     modes, seen = {}, set()
+    notice_name = (APP + "/Contents/Resources/" if platform == MAC else "") + "component-dependencies.txt"
     with TemporaryDirectory(dir=out) as temporary:
         tree = Path(temporary)
         for name, mode, size, stream in entries(source):
             safe_name(name, seen)
+            if runtime and name == notice_name:
+                continue
             if len(seen) > 512 or size > 128 * 1024 * 1024:
                 raise ValueError("Unexpected release archive size")
             if name in components:
@@ -192,7 +204,7 @@ def package(platform, dist, out, binaries=None):
                 path.mkdir(parents=True, exist_ok=True)
                 continue
             path.parent.mkdir(parents=True, exist_ok=True)
-            if binaries and name == lite_path(platform) and (binaries / name).exists():
+            if binaries and not runtime and name == lite_path(platform) and (binaries / name).exists():
                 replacement = binaries / name
                 if not replacement.is_file() or replacement.is_symlink():
                     raise ValueError("Invalid Rust Lite executable")
@@ -210,7 +222,7 @@ def package(platform, dist, out, binaries=None):
                 with path.open("xb") as file:
                     shutil.copyfileobj(stream, file)
             path.chmod(modes[name])
-        if set(record["components"]) != set(components.values()):
+        if set(record["components"]) != (set() if runtime else set(components.values())):
             raise ValueError("Incomplete component set in source archive")
         if not can_pack:
             return record
@@ -238,6 +250,8 @@ def package(platform, dist, out, binaries=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dist", type=Path, default=ROOT / "dist")
+    parser.add_argument("--runtime", action="store_true",
+                        help="Use the pinned v0.3.1 minimal archive only for runtime dependencies")
     parser.add_argument("--out", type=Path, default=ROOT / "target/on-demand")
     parser.add_argument("--platform", action="append", choices=PLATFORMS)
     for os_name in ("windows", "linux", "mac"):
@@ -254,7 +268,7 @@ def main():
         staging = Path(temporary)
         for platform in dict.fromkeys(args.platform or PLATFORMS):
             replacement = getattr(args, platform.split("-")[0] + "_bin")
-            records[platform] = package(platform, dist, staging, replacement)
+            records[platform] = package(platform, dist, staging, replacement, args.runtime)
             print(platform, records[platform]["archive"] or "payloads only (sign on macOS)")
         for file in staging.iterdir():
             file.replace(out / file.name)

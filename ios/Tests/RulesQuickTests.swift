@@ -30,6 +30,13 @@ struct RulesQuickTests {
         try check("169.254.123.12", .direct, nil)
         try check("::1", .direct, nil)
         try check("100.64.0.1", .proxy, nil)
+        let named = ["DOMAIN-SUFFIX,ai.test,PROXY", "MATCH,DIRECT"]
+        let member = try RuleQuick.test("chat.ai.test", rules: named)
+        let other = try RuleQuick.test("unrelated.test", rules: named)
+        precondition(member.action == .proxy && member.number == 1)
+        precondition(other.action == .direct && other.line == "MATCH,DIRECT")
+        let unreachable = try? RuleQuick.test("ai.test", rules: Array(named.reversed()))
+        precondition(unreachable == nil)
         let allV4 = try RuleQuick.test("127.0.0.1", rules: ["IP-CIDR,0.0.0.0/0,PROXY"])
         precondition(allV4.action == .proxy && allV4.number == 1)
         let importList = "\u{feff}# ignore\r\nEXAMPLE.org.\r\nmusic.test\r\nMusic.Test.\nfirst.test\nlocal\n"

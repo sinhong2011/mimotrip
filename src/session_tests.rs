@@ -57,7 +57,7 @@ fn node_editor_preserves_secrets_and_updates_only_the_intended_row() {
         "old-key"
     );
     assert_eq!(s.profile.selected, 1);
-    assert!(s.log.iter().all(|v| !v.contains("-key")));
+    assert!(s.log.iter().all(|v| !v.message.contains("-key")));
 }
 
 #[test]
@@ -196,15 +196,52 @@ fn requests_filter_to_a_draft_without_applying_it() {
 }
 
 #[test]
-fn settings_are_opt_in_and_hosts_are_ephemeral() {
+fn only_traffic_stats_default_on_and_hosts_are_ephemeral() {
     let mut s = Session::new();
-    assert_eq!((s.value(14), s.value(20), s.value(22)), (0, 0, 0));
+    assert_eq!((s.value(14), s.value(20), s.value(22)), (0, 1, 0));
+    assert_eq!(s.value(71001), 0);
+    s.act(22, 0, "").unwrap();
+    let mut data = serde_json::to_value(&s.profile).unwrap();
+    assert!(
+        !serde_json::from_value::<Profile>(data.clone())
+            .unwrap()
+            .metered
+    );
+    data.as_object_mut().unwrap().remove("metered");
+    assert!(serde_json::from_value::<Profile>(data).unwrap().metered);
     s.act(27, 0, "").unwrap();
     assert!(s.observing);
     s.destinations.push(("192.0.2.1".to_owned(), 1));
     assert_eq!(s.display(35, 0), "IP-CIDR,192.0.2.1/32,REJECT");
     s.act(99, 0, "").unwrap();
     assert!(s.destinations.is_empty());
+}
+
+#[test]
+fn traffic_preference_does_not_force_an_engine_or_block_tun() {
+    let mut s = editable_session();
+    assert!(s.profile.metered);
+    s.available = Engine::RustLite.mask();
+    let auto = Selection::default();
+    assert_eq!(s.desktop_plan(auto, None).unwrap().engine, Engine::RustLite);
+    s.available = 15;
+    let manual = Selection(Some(Engine::SingBox));
+    assert_eq!(
+        s.desktop_plan(manual, None).unwrap().engine,
+        Engine::SingBox
+    );
+    let rules = Some("MATCH,DIRECT");
+    assert_eq!(s.desktop_plan(auto, rules).unwrap().engine, Engine::Mihomo);
+    s.tun = true;
+    assert_eq!(
+        s.desktop_plan(manual, None).unwrap().engine,
+        Engine::SingBox
+    );
+    s.observing = true;
+    assert!(s.desktop_plan(manual, None).is_err());
+    s.tun = false;
+    assert!(s.desktop_plan(manual, None).is_err());
+    assert_eq!(s.desktop_plan(auto, rules).unwrap().engine, Engine::Xray);
 }
 
 #[test]

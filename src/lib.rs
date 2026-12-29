@@ -1,11 +1,14 @@
 //! The Blood UI owns interaction and layout. Rust owns the secrets, workers and Xray process.
 //! Only short display strings cross back into the UI, never the outbound configuration.
 use mimo_engine::{Engine, Selection, routing, subscription};
+mod activity;
 mod components;
+mod config_share;
 mod desktop_tun;
 mod har;
 mod import;
 mod inspect;
+mod language;
 mod lease;
 pub mod lite;
 #[cfg(test)]
@@ -13,8 +16,10 @@ mod loopback;
 #[cfg(target_os = "macos")]
 pub mod macos_tray;
 mod memory;
+mod messages;
 mod node_editor;
 mod policy;
+mod quick_rules;
 mod runtime;
 #[cfg(test)]
 mod session_tests;
@@ -26,6 +31,7 @@ mod system_proxy;
 #[path = "desktop_proxy.rs"]
 mod system_proxy;
 mod traffic;
+mod transfer_scan;
 #[cfg_attr(target_os = "linux", path = "tray_linux.rs")]
 mod tray;
 #[cfg(windows)]
@@ -33,6 +39,8 @@ mod tray_windows;
 #[cfg(any(windows, target_os = "macos"))]
 mod ui_pipe;
 mod vault;
+#[cfg(windows)]
+mod window_corners;
 #[cfg(windows)]
 pub mod windows_tray;
 
@@ -46,7 +54,7 @@ use std::{
 use subscription::Node;
 use zeroize::Zeroizing;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 struct Group {
     #[serde(default)]
     usage: import::Usage,
@@ -54,7 +62,7 @@ struct Group {
     selected: usize,
     url: Option<String>,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 struct Profile {
     #[serde(default)]
     engine: Selection,
@@ -66,13 +74,19 @@ struct Profile {
     mode: u64,
     #[serde(default)]
     rules: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    lists: Vec<quick_rules::List>,
+    #[serde(default = "default_metered")]
     metered: bool,
     nodes: Vec<Node>,
     selected: usize,
     url: Option<String>,
     port: u16,
 }
+fn default_metered() -> bool {
+    true
+}
+
 impl Default for Profile {
     fn default() -> Self {
         Self {
@@ -82,7 +96,8 @@ impl Default for Profile {
             history: vec![],
             mode: 0,
             rules: String::new(),
-            metered: false,
+            lists: Vec::new(),
+            metered: default_metered(),
             selected: 0,
             url: None,
             port: 10818,
@@ -127,7 +142,7 @@ impl Profile {
             selected,
             url,
         });
-        if !same && !last.nodes.is_empty() {
+        if !same && (!last.nodes.is_empty() || last.url.is_some()) {
             self.history.insert(0, last);
         }
         Ok(())
@@ -138,11 +153,12 @@ impl Profile {
         available: u8,
         stats: bool,
         tun: bool,
+        pending_rules: Option<&str>,
     ) -> Result<mimo_engine::Plan, String> {
         let available = if tun {
             let capable = Engine::SingBox.mask() | Engine::Mihomo.mask();
             if stats || selection.0.is_some_and(|e| e.mask() & capable == 0) {
-                return Err("TUN 需要 sing-box 或 mihomo，請關閉 Xray 統計和目的地觀察".into());
+                return Err("TUN 需要 sing-box 或 mihomo，請關閉目的地觀察".into());
             }
             if available & capable == 0 {
                 return Err("請先安裝 sing-box 或 mihomo".into());
@@ -151,10 +167,19 @@ impl Profile {
         } else {
             available
         };
+        // Compile an uncommitted edit against the current node without copying
+        // the subscription, history or credentials into a second profile.
+        let effective;
+        let (mode, rules) = if let Some(rules) = pending_rules {
+            (1, rules)
+        } else {
+            effective = self.effective_rules()?;
+            (self.mode, effective.as_str())
+        };
         let request = mimo_engine::Request {
             node: self.nodes.get(self.selected),
-            mode: self.mode,
-            rules: &self.rules,
+            mode,
+            rules,
             inbound: mimo_engine::Inbound::Mixed(self.port),
             selection,
             available,
@@ -182,11 +207,18 @@ struct Launch {
     observing: bool,
     selection: Selection,
 }
+enum StartReason {
+    Normal,
+    Groups(quick_rules::Change),
+    Rollback(&'static str),
+}
 impl Launch {
-    fn start(mut self, rollback: bool) -> Result<Done, String> {
+    fn start(mut self, reason: StartReason) -> Result<Done, String> {
         let config = &mut self.plan.config;
-        let metrics = if self.metered {
-            Some(traffic::configure(config)?)
+        // Optional counters must never block startup or change the chosen engine.
+        // configure() only mutates the config after its fallible checks succeed.
+        let metrics = if self.metered && self.plan.engine == Engine::Xray {
+            traffic::configure(config).ok()
         } else {
             None
         };
@@ -199,7 +231,7 @@ impl Launch {
             metrics,
             self.plan.engine,
             self.selection,
-            rollback,
+            reason,
         ))
     }
 }
@@ -209,10 +241,27 @@ enum Done {
     Imported(Vec<Node>, Option<String>, import::Usage),
     Restored(Profile),
     Saved,
-    Started(runtime::Core, Option<u16>, Engine, Selection, bool),
+    Started(runtime::Core, Option<u16>, Engine, Selection, StartReason),
     Latency(u64),
 }
+// One process sample feeds the labels, total and progress indicator. Do not
+// add private commit or system-wide usage to the process working sets.
+#[derive(Clone, Copy)]
+struct MemorySample {
+    at: Instant,
+    pids: [Option<u32>; 4],
+    app: Option<u64>,
+    worker: Option<u64>,
+    owner: Option<u64>,
+    core: Option<u64>,
+    helper: Option<u64>,
+    total: Option<u64>,
+}
+
 struct Session {
+    transfer: config_share::Transfer,
+    language: language::Language,
+    memory_sample: std::cell::Cell<Option<MemorySample>>,
     // Routing changes and HTTPS debugging always require an explicit foreground action.
     tun: bool,
     debug: inspect::Inspector,
@@ -228,9 +277,11 @@ struct Session {
     meter: Option<traffic::Meter>,
     traffic: traffic::Snapshot,
     system: Option<lease::Lease>,
-    log: std::collections::VecDeque<String>,
+    log: std::collections::VecDeque<activity::Event>,
     matches: Vec<usize>,
     profile: Profile,
+    list_draft: Vec<String>,
+    qr_preview: quick_rules::QrPreview,
     editor: Option<node_editor::Editor>,
     core: Option<(runtime::Core, Instant)>,
     pending: Option<Receiver<Result<Done, String>>>,
@@ -248,6 +299,9 @@ struct Session {
 impl Session {
     fn new() -> Self {
         Self {
+            transfer: Default::default(),
+            language: language::Language::load(),
+            memory_sample: std::cell::Cell::new(None),
             tun: false,
             debug: Default::default(),
             #[cfg(any(windows, target_os = "macos"))]
@@ -255,6 +309,8 @@ impl Session {
             instance: None,
             blocked: false,
             profile: Profile::default(),
+            list_draft: Vec::new(),
+            qr_preview: Default::default(),
             editor: None,
             observing: false,
             destinations: Vec::new(),
@@ -264,7 +320,7 @@ impl Session {
             meter: None,
             traffic: Default::default(),
             system: None,
-            log: std::collections::VecDeque::from(["MimoTrip 已啟動".into()]),
+            log: std::collections::VecDeque::from([activity::Event::new("MimoTrip 已啟動", false)]),
             matches: vec![],
             core: None,
             pending: None,
@@ -281,10 +337,10 @@ impl Session {
     }
     fn notice(&mut self, text: &str, error: bool) {
         if !text.is_empty() && !text.ends_with('…') {
-            if self.log.len() >= 64 {
+            if self.log.len() >= activity::LIMIT {
                 self.log.pop_back();
             }
-            self.log.push_front(text.to_string());
+            self.log.push_front(activity::Event::new(text, error));
         }
         self.status = text.to_string();
         self.error = error;
@@ -319,6 +375,7 @@ impl Session {
             }
             Ok(Done::Restored(p)) => {
                 self.editor = None;
+                self.clear_list_draft();
                 self.profile = p;
                 self.filter("");
                 self.unlocked = true;
@@ -342,18 +399,24 @@ impl Session {
                     false,
                 );
             }
-            Ok(Done::Started(c, metrics, engine, selection, rollback)) => {
+            Ok(Done::Started(c, metrics, engine, selection, reason)) => {
                 self.active_engine = Some(engine);
                 self.changed |= self.profile.engine != selection;
                 self.profile.engine = selection;
-                self.meter = metrics.map(traffic::Meter::start);
+                self.meter = metrics.and_then(traffic::Meter::start);
+                if self.profile.metered && engine == Engine::Xray && self.meter.is_none() {
+                    self.notice("無法啟動流量統計，代理仍可使用", true);
+                }
                 self.core = Some((c, Instant::now()));
-                let status = if rollback {
-                    "切換失敗，已還原"
-                } else {
-                    "本機代理已啟動"
+                let (status, error) = match reason {
+                    StartReason::Normal => ("本機代理已啟動".to_owned(), false),
+                    StartReason::Groups(change) => {
+                        let message = change.commit(self);
+                        (format!("本機代理已重新啟動。{message}"), false)
+                    }
+                    StartReason::Rollback(message) => (message.to_owned(), true),
                 };
-                self.notice(&format!("{status} · {}", engine.label()), rollback);
+                self.notice(&format!("{status} · {}", engine.label()), error);
             }
             Ok(Done::Health(ms)) => {
                 self.notice(&format!("HTTPS 測試成功，經本機代理往返 {ms} ms"), false)
@@ -410,6 +473,7 @@ impl Session {
         Ok(())
     }
     fn poll(&mut self) {
+        self.transfer.poll();
         self.debug.poll();
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
@@ -453,13 +517,23 @@ impl Session {
         }
     }
 
-    fn launch(&self, selection: Selection) -> Result<Launch, String> {
-        let plan = self.profile.plan(
+    fn desktop_plan(
+        &self,
+        selection: Selection,
+        pending_rules: Option<&str>,
+    ) -> Result<mimo_engine::Plan, String> {
+        // Only explicit destination observation requires Xray. Passive
+        // metering follows the resolved core without changing its priority.
+        self.profile.plan(
             selection,
             self.available,
-            self.profile.metered || self.observing,
+            self.observing,
             self.tun,
-        )?;
+            pending_rules,
+        )
+    }
+    fn launch(&self, selection: Selection, pending_rules: Option<&str>) -> Result<Launch, String> {
+        let plan = self.desktop_plan(selection, pending_rules)?;
         let path = runtime::find_engine(plan.engine).ok_or("找不到指定核心，請重新檢查")?;
         Ok(Launch {
             path,
@@ -469,6 +543,54 @@ impl Session {
             metered: self.profile.metered,
             observing: self.observing,
         })
+    }
+    fn restart(&mut self, new: Launch, change: Option<quick_rules::Change>) -> Result<(), String> {
+        if self.system.is_some() {
+            return Err("請先還原系統代理，再重新啟動本機代理。".into());
+        }
+        if self.core.as_mut().is_none_or(|(core, _)| !core.running()) {
+            self.poll();
+            return Err("本機代理已停止，請重新套用設定。".into());
+        }
+        // Resolve the rollback plan against the actual running engine, even
+        // if applying the new routing mode changes the automatic choice.
+        let active = self
+            .active_engine
+            .ok_or("無法確認目前核心，請先停止本機代理。")?;
+        let mut old = self.launch(Selection(Some(active)), None)?;
+        old.selection = self.profile.engine;
+        let (label, reason, restored, failed) = if let Some(change) = change {
+            (
+                "正在套用群組並重新啟動本機代理…",
+                StartReason::Groups(change),
+                "群組未套用，已還原先前的代理設定",
+                "群組未套用，還原失敗，請重新啟動本機代理。",
+            )
+        } else {
+            (
+                "正在切換核心，現有連線會中斷…",
+                StartReason::Normal,
+                "切換失敗，已還原",
+                "切換及還原失敗，代理已停止",
+            )
+        };
+        // Hand off the live core only after the worker has been created. Its
+        // Drop reaps the process before the replacement binds the same port.
+        let (handoff, live) = mpsc::sync_channel(1);
+        self.work(label, move || {
+            drop(live.recv().map_err(|_| "工作已中斷")?);
+            new.start(reason).or_else(|_| {
+                old.start(StartReason::Rollback(restored))
+                    .map_err(|_| failed.to_owned())
+            })
+        });
+        if self.pending.is_some() {
+            self.destinations.clear();
+            self.meter = None;
+            self.traffic = Default::default();
+            let _ = handoff.send(self.core.take());
+        }
+        Ok(())
     }
     fn choose(&mut self, next: Selection) -> Result<(), String> {
         if self.tun && matches!(next.0, Some(Engine::Xray | Engine::RustLite)) {
@@ -482,33 +604,13 @@ impl Session {
         }
         let changed = self.profile.engine != next;
         if self.profile.nodes.is_empty() && self.profile.mode != 2 {
-            if next.0.is_some_and(|e| e != Engine::Xray) && (self.profile.metered || self.observing)
-            {
-                return Err("請先關閉流量統計及目的地觀察".into());
+            if next.0.is_some_and(|e| e != Engine::Xray) && self.observing {
+                return Err("請先關閉目的地觀察".into());
             }
         } else {
-            let new = self.launch(next)?;
+            let new = self.launch(next, None)?;
             if self.core.is_some() && Some(new.plan.engine) != self.active_engine {
-                if self.system.is_some() {
-                    return Err("請先還原系統代理，再切換核心".into());
-                }
-                let old = self.launch(Selection(self.active_engine))?;
-                let old = Launch {
-                    selection: self.profile.engine,
-                    ..old
-                };
-                let live = self.core.take();
-                self.destinations.clear();
-                self.meter = None;
-                self.traffic = Default::default();
-                self.work("正在切換核心，現有連線會中斷…", move || {
-                    drop(live);
-                    new.start(false).or_else(|_| {
-                        old.start(true)
-                            .map_err(|_| "切換及還原失敗，代理已停止".to_owned())
-                    })
-                });
-                return Ok(());
+                return self.restart(new, None);
             }
         }
         self.profile.engine = next;
@@ -517,6 +619,26 @@ impl Session {
         Ok(())
     }
     fn act(&mut self, op: u64, idx: usize, input: &str) -> Result<(), String> {
+        if (70000..=70008).contains(&op) {
+            let result = self.transfer_action(op, idx, input);
+            // The transfer sheet owns its errors. Never add a password or
+            // information about imported items to persistent activity.
+            self.transfer.set_error(result.err());
+            return Ok(());
+        }
+        if matches!(op, 96 | 99) {
+            self.transfer = Default::default();
+        }
+        if op == language::LANGUAGE {
+            if let Some(lang) = language::Language::from_index(idx) {
+                self.language = lang;
+                // Tests and headless rendering never own the user instance lock.
+                if self.instance.is_some() {
+                    lang.save()?;
+                }
+            }
+            return Ok(());
+        }
         if op == 90 {
             if !std::env::args_os().any(|arg| arg == "--headless-render") {
                 match vault::instance() {
@@ -536,6 +658,7 @@ impl Session {
         }
         if op == 99 {
             // Closing the receiver also drops any late-arriving Core.
+            self.clear_list_draft();
             self.tray = None;
             self.debug = Default::default();
             self.tun = false;
@@ -550,11 +673,19 @@ impl Session {
             return Ok(());
         }
         if op == 96 {
+            self.clear_list_draft();
             self.editor = None;
             if idx == 9 {
                 self.search_requests("");
             }
             self.filter("");
+            if self.pending.is_none() {
+                self.notice("", false);
+            }
+            return Ok(());
+        }
+        if op == 21 {
+            self.log.clear();
             if self.pending.is_none() {
                 self.notice("", false);
             }
@@ -583,14 +714,14 @@ impl Session {
             }
             return Ok(());
         }
-        if matches!(op, 37..=39 | 41 | 42 | 44 | 45) && self.pending.is_some() {
+        if matches!(op, 37..=39 | 41 | 42 | 44..=49 | 57..=61) && self.pending.is_some() {
             return Err("請等待目前的工作完成再試".into());
         }
         if self.pending.is_some() && !(op == 4 && self.core.is_some()) {
             return Ok(());
         }
         if self.core.is_some()
-            && matches!(op, 1..=3 | 7..=10 | 13..=15 | 17 | 18 | 22 | 23 | 27 | 28 | 30 | 37..=39 | 41 | 42 | 44 | 45)
+            && matches!(op, 1..=3 | 7..=10 | 13..=15 | 17 | 18 | 22 | 23 | 27 | 28 | 30 | 37..=39 | 41 | 42 | 44..=49 | 57)
         {
             return Err("請先停止本機代理再變更設定".into());
         }
@@ -608,18 +739,16 @@ impl Session {
             }
             37..=39 | 42 => self.edit_node(op, idx, input)?,
             44 | 45 => self.create_node(op, idx, input)?,
+            46..=49 | 57..=61 => self.list_action(op, idx, input)?,
             30 => {
                 if !self.tun {
                     if self.system.is_some() || self.debug.running() {
                         return Err("請先停止系統代理及 HTTPS 偵錯".into());
                     }
-                    if self.profile.metered
-                        || self.observing
+                    if self.observing
                         || matches!(self.profile.engine.0, Some(Engine::Xray | Engine::RustLite))
                     {
-                        return Err(
-                            "請選自動、sing-box 或 mihomo，並關閉 Xray 統計和目的地觀察".into()
-                        );
+                        return Err("請選自動、sing-box 或 mihomo，並關閉目的地觀察".into());
                     }
                     desktop_tun::preflight()?;
                 }
@@ -633,7 +762,7 @@ impl Session {
                     false,
                 );
             }
-            22 | 27 if self.tun => return Err("Xray 統計與目的地觀察不適用於 TUN".into()),
+            27 if self.tun => return Err("目的地觀察不適用於 TUN".into()),
             1 | 2 => {
                 let raw = if op == 2 {
                     self.profile.url.clone().ok_or("尚無可更新的訂閱")?
@@ -670,10 +799,10 @@ impl Session {
                     if self.available == 0 {
                         return Err("請先到「偏好設定 → 下載元件」安裝一個核心。".into());
                     }
-                    let launch = self.launch(self.profile.engine)?;
+                    let launch = self.launch(self.profile.engine, None)?;
                     self.work(
                         &format!("正在啟動 {}…", launch.plan.engine.label()),
-                        move || launch.start(false),
+                        move || launch.start(StartReason::Normal),
                     );
                 }
             }
@@ -694,8 +823,13 @@ impl Session {
                 });
             }
             6 => {
-                if self.profile.nodes.is_empty() {
-                    return Err("請先匯入節點".into());
+                if self.profile.nodes.is_empty()
+                    && self.profile.url.is_none()
+                    && self.profile.history.is_empty()
+                    && self.profile.rules.is_empty()
+                    && self.profile.lists.is_empty()
+                {
+                    return Err("請先匯入節點或建立分流規則".into());
                 }
                 if !self.unlocked && vault::exists() {
                     return Err("請先解鎖已有的本機資料".into());
@@ -713,9 +847,10 @@ impl Session {
                 self.work("正在解鎖…", move || {
                     let bytes = Zeroizing::new(vault::load(&password)?);
                     let p: Profile = serde_json::from_slice(&bytes).map_err(|_| "無法讀取節點")?;
-                    if p.selected >= p.nodes.len() || p.port < 1024 {
+                    if p.selected >= p.nodes.len().max(1) || p.port < 1024 {
                         return Err("本機設定不完整".into());
                     }
+                    policy::validate(&p.effective_rules()?)?;
                     Ok(Done::Restored(p))
                 });
             }
@@ -740,6 +875,7 @@ impl Session {
                 self.notice("已套用本機連接埠", false);
             }
             10 => {
+                self.clear_list_draft();
                 self.editor = None;
                 self.profile = Profile::default();
                 self.filter("");
@@ -768,9 +904,9 @@ impl Session {
             }
             14 | 41 => {
                 let next = if op == 41 {
-                    routing::merge(&self.profile.rules, input)?
+                    self.profile.merge_manual(input)?
                 } else if idx == 1 {
-                    format!("{}\n{}", self.profile.rules, input.trim())
+                    quick_rules::insert(&self.profile.rules, input.trim())
                 } else {
                     input.trim().to_owned()
                 };
@@ -780,7 +916,7 @@ impl Session {
                 if idx == 1 && input.trim().is_empty() {
                     return Err("請輸入規則".into());
                 }
-                policy::validate(&next)?;
+                policy::validate(&quick_rules::combined(&next, &self.profile.lists)?)?;
                 let cleaned = next
                     .trim_start_matches('\u{feff}')
                     .lines()
@@ -809,9 +945,9 @@ impl Session {
                 }
             }
             15 => {
-                self.profile.rules.clear();
+                self.profile.rules = quick_rules::split_final(&self.profile.rules).1.to_owned();
                 self.changed = true;
-                self.notice("已清除自訂規則", false);
+                self.notice("已清除手動規則，保留群組和其餘連線設定", false);
             }
             16 => {
                 if self.tun {
@@ -871,11 +1007,6 @@ impl Session {
                     check_proxy(port).map(Done::Health)
                 })
             }
-            22 if !self.profile.metered
-                && self.profile.engine.0.is_some_and(|e| e != Engine::Xray) =>
-            {
-                return Err("桌面流量統計需要選擇自動或 Xray-core".into());
-            }
             27 if !self.observing && self.profile.engine.0.is_some_and(|e| e != Engine::Xray) => {
                 return Err("目的地觀察需要選擇自動或 Xray-core".into());
             }
@@ -884,7 +1015,7 @@ impl Session {
                 self.changed = true;
                 self.notice(
                     if self.profile.metered {
-                        "下次啟動代理時將統計流量"
+                        "使用 Xray-core 時將統計流量"
                     } else {
                         "流量統計已關閉"
                     },
@@ -902,7 +1033,7 @@ impl Session {
                     rules.swap(idx - 1, idx);
                 }
                 let next = rules.join("\n");
-                policy::validate(&next)?;
+                policy::validate(&quick_rules::combined(&next, &self.profile.lists)?)?;
                 self.profile.rules = next;
                 self.changed = true;
                 self.notice(
@@ -935,19 +1066,34 @@ impl Session {
                     false,
                 );
             }
-            21 => {
-                self.log.clear();
-                self.notice("", false);
-            }
             _ => return Err("未知操作".into()),
         }
         Ok(())
     }
     fn value(&self, key: u64) -> u64 {
+        if (70000..=70006).contains(&key) {
+            return self.transfer.number(key);
+        }
         match key {
+            language::LANGUAGE => self.language as u64,
+            80 => self.profile.lists.len() as u64,
+            81 => quick_rules::fallback(&self.profile.rules) as u64,
+            82 => self.list_draft.len() as u64,
+            96 => self.qr_preview.kind,
+            97 => self.qr_preview.action,
+            98 => self.qr_preview.fallback,
+            100..=115 => self
+                .profile
+                .lists
+                .get((key - 100) as usize)
+                .map_or(0, quick_rules::List::code),
             70..=75 => components::cached((key - 70) as usize).is_some() as u64,
             34 => self.tun as u64,
-            35 => policy::needs_process(&self.profile.rules) as u64,
+            35 => {
+                (policy::needs_process(&self.profile.rules)
+                    || self.profile.lists.iter().any(quick_rules::List::process))
+                    as u64
+            }
             36 => policy::needs_geo(&self.profile.rules) as u64,
             40..=49 | 6000..=6999 => self.debug.number(key),
             92 => self.blocked as u64,
@@ -967,7 +1113,10 @@ impl Session {
             10 => self.revision,
             11 => self.changed as u64,
             12 => self.profile.mode,
-            13 => self.profile.rules.lines().count() as u64,
+            13 => quick_rules::split_final(&self.profile.rules)
+                .0
+                .lines()
+                .count() as u64,
             14 => self.system.is_some() as u64,
             15 => self.profile.history.len() as u64,
             16 => self.matches.len() as u64,
@@ -976,7 +1125,7 @@ impl Session {
                 std::env::var("MIMOTRIP_PREVIEW_PAGE")
                     .ok()
                     .and_then(|s| s.parse().ok())
-                    .filter(|p| *p <= 10)
+                    .filter(|p| *p <= 11)
                     .unwrap_or(0)
             }
             19 => {
@@ -990,14 +1139,12 @@ impl Session {
                 }
             }
             20 => self.profile.metered as u64,
+            71001 => self.meter.is_some() as u64,
             21 => {
-                let a = self.app_rss().unwrap_or(0);
-                let b = self
-                    .core
-                    .as_ref()
-                    .and_then(|(c, _)| memory::rss_kib(c.id()))
-                    .unwrap_or(0);
-                a * 1000 / (a + b).max(1)
+                let sample = self.memory_sample();
+                sample
+                    .total
+                    .map_or(0, |total| sample.app.unwrap_or(0) * 1000 / total.max(1))
             }
             22 => self.observing as u64,
             23 => self.destinations.len() as u64,
@@ -1041,33 +1188,97 @@ impl Session {
             _ => 0,
         }
     }
-    fn app_rss(&self) -> Option<u64> {
-        let helper = self
-            .system
-            .as_ref()
-            .and_then(|s| memory::rss_kib(s.id()))
-            .unwrap_or(0);
+    fn memory_sample(&self) -> MemorySample {
         #[cfg(any(windows, target_os = "macos"))]
-        let helper = helper + self.ui_pid.and_then(memory::rss_kib).unwrap_or(0);
+        let worker = self.ui_pid;
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let worker = None;
         #[cfg(target_os = "macos")]
-        let helper = helper
-            + self
-                .core
-                .as_ref()
-                .and_then(|(core, _)| core.guard_pid())
-                .and_then(memory::rss_kib)
-                .unwrap_or(0);
-        Some(memory::rss_kib(std::process::id())? + helper)
+        let guard = self.core.as_ref().and_then(|(c, _)| c.guard_pid());
+        #[cfg(not(target_os = "macos"))]
+        let guard = None;
+        let lease = self.system.as_ref().map(|s| s.id());
+        let core = self.core.as_ref().map(|(c, _)| c.id());
+        let pids = [worker, lease, guard, core];
+        if let Some(last) = self.memory_sample.get()
+            && last.pids == pids
+            && last.at.elapsed() < std::time::Duration::from_millis(250)
+        {
+            return last;
+        }
+        let read = |pid: Option<u32>| pid.map_or(Some(0), memory::display_kib);
+        let owner = memory::display_kib(std::process::id());
+        let ui = read(worker);
+        let extras = read(lease).zip(read(guard)).map(|(a, b)| a + b);
+        let app = owner.zip(ui).zip(extras).map(|((a, b), c)| a + b + c);
+        let engine = read(core);
+        let sample = MemorySample {
+            at: Instant::now(),
+            pids,
+            app,
+            worker: worker.and(ui),
+            owner,
+            core: core.and(engine),
+            helper: lease.or(guard).and(extras),
+            total: app.zip(engine).map(|(a, b)| a + b),
+        };
+        self.memory_sample.set(Some(sample));
+        sample
     }
     fn display(&self, key: u64, idx: usize) -> String {
-        let rss = |reading: Option<u64>| {
-            reading.map_or_else(|| "—".into(), |v| format!("{:.1} MiB", v as f64 / 1024.0))
+        let text = self.raw_display(key, idx);
+        // Localize only application messages. Node names, hosts, paths, rules,
+        // QR links, credentials and imported text pass through unchanged.
+        match key {
+            0 | 4 | 8 | 9 | 37 | 38 | 40 | 47 | 70 | 82
+                if self.language != language::Language::Hant =>
+            {
+                messages::translate(self.language, &text)
+            }
+            94 if !text.starts_with("mimotrip://") => messages::translate(self.language, &text),
+            _ => text,
+        }
+    }
+
+    fn raw_display(&self, key: u64, idx: usize) -> String {
+        if (70000..=70007).contains(&key) {
+            return self.transfer.display(key, idx, self.language);
+        }
+        let ram = |reading: Option<u64>| {
+            let unit = if cfg!(windows) { "MB" } else { "MiB" };
+            reading.map_or_else(
+                || "—".into(),
+                |v| format!("{:.1} {unit}", v as f64 / 1024.0),
+            )
         };
         match key {
+            80..=82 | 84 => self
+                .profile
+                .lists
+                .get(idx)
+                .map(|g| match key {
+                    80 => g.name.clone(),
+                    81 => g.content(),
+                    84 => abbreviate(&g.name, 16),
+                    _ => g.summary(),
+                })
+                .unwrap_or_default(),
+            83 => self.list_draft.join(", "),
+            85 => self
+                .list_draft
+                .get(idx)
+                .map(|v| abbreviate(v, 34))
+                .unwrap_or_default(),
+            86 => self.list_draft.get(idx).cloned().unwrap_or_default(),
+            94 | 95 => self.display_group_qr(idx, key == 95),
+            96 => self.qr_preview.name.clone(),
             70 => components::description(idx),
             40..=59 => self.debug.display(key, idx),
             60..=64 | 66 => self.editor_field(key, idx),
-            65 => routing::shared(&self.profile.rules)
+            65 => self
+                .profile
+                .effective_rules()
+                .and_then(|rules| routing::shared(&rules))
                 .ok()
                 .filter(|text| text.len() <= 128 * 1024)
                 .unwrap_or_default(),
@@ -1088,17 +1299,18 @@ impl Session {
                     "切換前請還原系統代理"
                 } else if self.core.is_some() {
                     "切換會中斷現有連線"
-                } else if self.profile.metered || self.observing {
-                    "統計和目的地觀察需使用 Xray-core"
+                } else if self.observing {
+                    "目的地觀察需使用 Xray-core"
                 } else {
                     "依節點協定、分流模式和可用核心選擇"
                 }
             ),
-            1 => rss(self.app_rss()),
-            2 => self
-                .core
-                .as_ref()
-                .map_or_else(|| "—".into(), |(c, _)| rss(memory::rss_kib(c.id()))),
+            1 => ram(self.memory_sample().app),
+            2 => ram(self.memory_sample().core),
+            88 => ram(self.memory_sample().total),
+            89 => ram(self.memory_sample().worker),
+            90 => ram(self.memory_sample().owner),
+            91 => ram(self.memory_sample().helper),
             3 => self.core.as_ref().map_or_else(
                 || "00:00:00".into(),
                 |(_, start)| {
@@ -1135,10 +1347,21 @@ impl Session {
                         .and_then(|u| u.host_str().map(str::to_owned))
                         .or_else(|| g.nodes.first().map(|n| n.name.clone()))
                         .unwrap_or_default();
-                    format!("{}   ·   {} 個節點", abbreviate(&title, 38), g.nodes.len())
+                    let count = g.nodes.len();
+                    let unit = self.language.pick(
+                        "個節點",
+                        "个节点",
+                        if count == 1 { "node" } else { "nodes" },
+                    );
+                    format!("{}   ·   {count} {unit}", abbreviate(&title, 38))
                 })
                 .unwrap_or_default(),
-            8 => self.log.get(idx).cloned().unwrap_or_default(),
+            8 => self
+                .log
+                .get(idx)
+                .map(|e| e.message.clone())
+                .unwrap_or_default(),
+            activity::BATCH => self.activity_rows(),
             9 => self.profile.usage.summary(),
             30..=33 => self
                 .found
@@ -1329,6 +1552,7 @@ impl Session {
                 s.pending.is_some() || s.system.is_some(),
             );
             tray.sync(
+                s.language,
                 s.core.is_some(),
                 s.system.is_some(),
                 p.mode,
@@ -1356,3 +1580,6 @@ fn check_proxy(port: u16) -> Result<u64, String> {
     }
     Ok(start.elapsed().as_millis() as u64)
 }
+
+#[cfg(test)]
+mod quick_route_test;

@@ -5,16 +5,16 @@ enum RuleTool: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .blacklist: return "黑名單"
-        case .whitelist: return "白名單"
-        case .tester: return "規則測試"
+        case .blacklist: return MLS("黑名單")
+        case .whitelist: return MLS("白名單")
+        case .tester: return MLS("規則測試")
         }
     }
     var subtitle: String {
         switch self {
-        case .blacklist: return "封鎖"
-        case .whitelist: return "直連或代理"
-        case .tester: return "網域與 IP"
+        case .blacklist: return MLS("封鎖")
+        case .whitelist: return MLS("直連或代理")
+        case .tester: return MLS("網域與 IP")
         }
     }
     var icon: String {
@@ -38,22 +38,37 @@ struct RuleShortcuts: View {
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+        let stacked = size >= .xxLarge
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 9)) : AnyLayout(HStackLayout(spacing: 9))
+        let card = RoundedRectangle(cornerRadius: 17, style: .continuous)
         layout {
             ForEach(RuleTool.allCases) { tool in
                 Button { choose(tool) } label: {
-                    VStack(spacing: 6) {
-                        Image(systemName: tool.icon).font(.headline).foregroundStyle(tool.color)
-                        Text(tool.title).font(.subheadline.bold())
-                        Text(tool.subtitle).font(.caption).foregroundStyle(.secondary)
+                    let content = stacked ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 7))
+                    content {
+                        Image(systemName: tool.icon).font(.title3).foregroundStyle(tool.color)
+                            .frame(width: 34, height: 34)
+                            .background(tool.color.opacity(0.12), in: Circle())
+                        VStack(alignment: stacked ? .leading : .center, spacing: 3) {
+                            Text(tool.title).font(.subheadline.bold()).foregroundStyle(.white)
+                            Text(tool.subtitle).font(.caption).foregroundStyle(Color.mist)
+                        }
+                        .multilineTextAlignment(stacked ? .leading : .center)
+                        .minimumScaleFactor(stacked ? 1 : 0.85)
+                        .fixedSize(horizontal: false, vertical: true)
                     }
-                    .frame(maxWidth: .infinity).padding(.vertical, 12)
-                    .background(tool.color.opacity(0.095), in: RoundedRectangle(cornerRadius: 13))
+                    .padding(.horizontal, stacked ? 14 : 3).padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, minHeight: stacked ? 64 : 110, alignment: stacked ? .leading : .center)
+                    .background(ruleSurface, in: card)
+                    .overlay(card.strokeBorder(tool.color.opacity(0.18)))
+                    .contentShape(card)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(Text(tool.title))
+                .accessibilityHint(Text(tool.subtitle))
                 .accessibilityIdentifier("rules.\(tool.rawValue)")
             }
-        }.padding(.vertical, 5)
+        }
     }
 }
 
@@ -78,7 +93,7 @@ struct RuleToolSheet: View {
             .navigationTitle(tool.title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(tool == .tester ? "完成" : "取消") { dismiss() }
+                    Button(tool == .tester ? MLS("完成") : MLS("取消")) { dismiss() }
                 }
             }
         }.preferredColorScheme(.dark).tint(ruleAccent)
@@ -119,21 +134,27 @@ private struct DomainImport: View {
                     Text("代理 · PROXY").tag(RuleQuick.Action.proxy)
                 }.pickerStyle(.segmented)
             }
-            Toggle("包含子網域", isOn: $suffix)
+            Toggle(isOn: $suffix) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("包含子網域")
+                    Text(verbatim: suffix ? "example.org · api.example.org" : "example.org")
+                        .font(.caption.monospaced()).foregroundStyle(Color.mist)
+                }
+            }
             Picker("加入位置", selection: $first) {
                 Text("清單末尾").tag(false)
                 Text("清單最前").tag(true)
             }
         } footer: {
-            Text("僅適用於規則模式下經過 MimoTrip 的流量。第一條符合的規則優先。"
-                 + (first ? "新規則排在現有規則之前。" : "若要讓特定網域優先於較廣的規則，請選清單最前。"))
+            Text(first ? MLS("新規則優先。規則模式會依次檢查，第一條符合的規則生效。")
+                       : MLS("原有規則優先。如要讓指定網域優先於涵蓋範圍較廣的規則，請選清單最前。"))
         }.listRowBackground(ruleSurface)
     }
 
     private var input: some View {
         Section {
             TextEditor(text: $text).font(.callout.monospaced())
-                .frame(minHeight: 116).focused($editing).privacySensitive()
+                .frame(minHeight: 116, maxHeight: 210).focused($editing).privacySensitive()
                 .accessibilityLabel("網域清單")
                 .overlay(alignment: .topLeading) {
                     if text.isEmpty {
@@ -146,17 +167,17 @@ private struct DomainImport: View {
                     guard let value = values.first else { return }
                     guard value.utf8.count <= 128 * 1024 else {
                         batch = nil
-                        failure = "每份清單最多 128 KiB。"
+                        failure = MLS("每份清單最多 128 KiB。")
                         return
                     }
                     text = value
                 }.foregroundStyle(ruleBackground)
                 Spacer()
                 if let batch {
-                    Label("可加入 \(batch.additions.count) 條", systemImage: "arrow.down")
+                    Label(MLS("可加入 %d 條", batch.additions.count), systemImage: "checkmark.circle.fill")
                         .font(.subheadline.weight(.medium)).foregroundStyle(ruleMint)
                 } else {
-                    Button("檢查清單", action: preview).buttonStyle(.bordered)
+                    Button("檢查清單", action: preview).buttonStyle(.borderedProminent).foregroundStyle(ruleBackground)
                         .disabled(text.isEmpty)
                 }
             }
@@ -175,15 +196,15 @@ private struct DomainImport: View {
                         Text(line).font(.caption.monospaced()).privacySensitive()
                     }
                     if result.additions.count > 3 {
-                        Text("另有 \(result.additions.count - 3) 條").font(.caption).foregroundStyle(.secondary)
+                        Text(MLS("另有 %d 條", result.additions.count - 3)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Button {
                     failure = apply(result.additions, first)
                     if failure == nil { dismiss() }
                 } label: {
-                    Text("加入 \(result.additions.count) 條\(action.label)規則")
-                        .frame(maxWidth: .infinity).foregroundStyle(ruleBackground)
+                    Text(MLS("加入 %d 條%@規則", result.additions.count, action.label))
+                        .fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 32).foregroundStyle(ruleBackground)
                 }.buttonStyle(.borderedProminent)
             } else {
                 Text("沒有需要新增的規則。").foregroundStyle(.secondary)
@@ -224,14 +245,19 @@ private struct RuleTester: View {
         let color: Color = hit.action == .reject ? .orange : hit.action == .direct ? ruleMint : ruleAccent
         return Section {
             VStack(alignment: .leading, spacing: 10) {
-                Text("\(hit.action.label) · \(hit.action.rawValue)").font(.headline).foregroundStyle(color)
+                Label {
+                    Text(verbatim: "\(hit.action.label) · \(hit.action.rawValue)")
+                } icon: {
+                    Image(systemName: hit.action == .reject ? "hand.raised.fill" :
+                            hit.action == .direct ? "arrow.up.right.circle.fill" : "arrow.triangle.branch")
+                }.font(.headline).foregroundStyle(color)
                 if let number = hit.number, let line = hit.line {
-                    Text("命中第 \(number) 條自訂規則")
+                    Text(RuleFile.Summary.isFallback(line) ? MLS("未符合任何規則，套用「其他流量」設定。") : MLS("命中第 %d 條自訂規則", number))
                     Text(line).font(.footnote.monospaced()).textSelection(.enabled)
                         .foregroundStyle(.secondary).privacySensitive()
                 } else {
-                    Text(hit.action == .direct ? "未命中自訂規則，符合區域網路預設規則。" :
-                         "未命中自訂規則或區域網路規則，預設走代理。")
+                    Text(hit.action == .direct ? MLS("其他流量設為自動，本機及內網直連。") :
+                         MLS("其他流量設為自動，非本機及內網的流量走代理。"))
                 }
             }.padding(.vertical, 5)
         } header: { Text("比對結果") }
@@ -241,17 +267,27 @@ private struct RuleTester: View {
     var body: some View {
         Form {
             Section {
-                TextField("example.org、IPv4 或 IPv6", text: $target)
-                    .focused($editing).privacySensitive().submitLabel(.search).onSubmit(run)
-                    .onChange(of: target) { match = nil; failure = nil }
+                HStack {
+                    Image(systemName: "globe").foregroundStyle(ruleAccent).accessibilityHidden(true)
+                    TextField("example.org、IPv4 或 IPv6", text: $target)
+                        .keyboardType(.URL)
+                        .focused($editing).privacySensitive().submitLabel(.search).onSubmit(run)
+                        .onChange(of: target) { match = nil; failure = nil }
+                    if !target.isEmpty {
+                        Button { target = ""; editing = true } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(Color.mist)
+                                .frame(width: 44, height: 44)
+                        }.buttonStyle(.borderless).accessibilityLabel("清除目的地")
+                    }
+                }.frame(minHeight: 44)
                 Button(action: run) {
                     Label("測試規則", systemImage: "magnifyingglass")
-                        .frame(maxWidth: .infinity).foregroundStyle(ruleBackground)
+                        .fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 32).foregroundStyle(ruleBackground)
                 }.buttonStyle(.borderedProminent).disabled(target.isEmpty)
                 if let failure { Text(failure).font(.footnote).foregroundStyle(.orange) }
             } header: { Text("目的地") }
             footer: {
-                Text("依照編輯中的規則模擬，不會連線或查詢 DNS。網域只比對網域規則，IP 只比對網段。實際結果取決於核心辨識的目的地。")
+                Text("離線模擬編輯中的規則，不會查詢 DNS。略過停用的群組，網域只比對網域規則，IP 只比對網段。若都不符合，套用「其他流量」設定。實際結果取決於核心辨識的目的地。")
             }.listRowBackground(ruleSurface)
             if let match { result(match) }
         }

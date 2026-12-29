@@ -10,6 +10,8 @@ pub struct Window {
     pub idle_ms: u64 = ui.app.DEFAULT_IDLE_WAIT_MS
     pub capacity: u64 = 256
     pub screen_share_private: bool = false
+    pub toolbar: ui.app.Toolbar = .None
+    pub motion: ui.MotionPref = .Full
 }
 
 priv struct CopyRequest {
@@ -75,7 +77,8 @@ priv fn wait_ms<S>(app: App<S>, now: u64, idle: u64) -> u64 {
     std.num.min(idle, (app.expires_ns - now - 1) / 1000000 + 1)
 }
 
-priv fn window_spec<S>(options: Window, app: App<S>) -> ui.app.WindowSpec {
+/// Also available to apps that own their Runner, clipboard or tray lifecycle.
+pub fn Window.spec(options: Window, theme: ui.tokens.Theme, visible: bool = true) -> ui.app.WindowSpec {
     ui.app.WindowSpec {
         kind: .Standard {
             initial_size: ui.Size { w: options.width, h: options.height }
@@ -83,9 +86,10 @@ priv fn window_spec<S>(options: Window, app: App<S>) -> ui.app.WindowSpec {
                 w: std.num.min(options.width, options.min_width)
                 h: std.num.min(options.height, options.min_height)
             })
-            visible: app.visible
+            visible, toolbar: options.toolbar
         }
-        theme: if app.dark { .Dark } else { .Light }
+        theme
+        motion: options.motion
         capacity: options.capacity
         screen_share_private: options.screen_share_private
     }
@@ -103,7 +107,7 @@ pub fn next_multi<Win: std.Copy + std.Eq + std.Storable, S: std.Storable, Msg: s
     if app.pending is .Some(_) || app.duration_ms != 0 { runner.wake_now() }
     runner.set_idle_wait_ms(wait_ms(app, runner.now_ns(), options.idle_ms))
     let keep = runner.next(mut app, { model, mut sh =>
-        sh.window_with(primary, options.title, window_spec(options, model))
+        sh.window_with(primary, options.title, options.spec(if model.dark { .Dark } else { .Light }, model.visible))
         subscribe(model, mut sh)
     }, { id, model, mut v => draw(id, model, mut v) },
        { mut model, move msg, mut cmds => update(mut model, move msg, mut cmds) })

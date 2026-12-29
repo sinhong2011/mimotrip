@@ -13,6 +13,7 @@ struct ImportView: View {
     @State private var camera = false
     @State private var scanned: String?
     @State private var draft: ImportDraft?
+    @State private var batch: ConfigFrames?
     @State private var manual = false
     @State private var manualDraft: ManualNodeForm?
     @State private var previewTask: Task<Void, Never>?
@@ -21,11 +22,14 @@ struct ImportView: View {
     @State private var loading = false
     @State private var reader: Task<Void, Never>?
     @Binding var quickScan: String?
+    let reviewRules: (RuleGroupModel.Shared) -> Void
     let imported: () -> Void
 
     private var input: String { source == nil ? link.trimmingCharacters(in: .whitespacesAndNewlines) : link }
     private var locked: Bool { app.locked || loading }
     private var subscription: Bool { input.prefix(8).lowercased() == "https://" }
+    private var ruleLink: Bool { RuleGroupModel.Shared.recognizes(input) }
+    private var configLink: Bool { ConfigFrames.recognizes(input) }
     private var canAppend: Bool { draft?.canAppend == true }
     private var hasSource: Bool { !app.library.nodes.isEmpty || app.library.url != nil }
     private var host: String? {
@@ -35,49 +39,70 @@ struct ImportView: View {
         return host
     }
 
-    var body: some View {
+    @ViewBuilder var body: some View {
+        if let batch, batch.complete {
+            ConfigImport(batch: batch, cancel: { self.batch = nil }) {
+                imported()
+                close()
+            }
+        } else {
+            importer
+        }
+    }
+    private var importer: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                if let batch {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ConfigProgress(batch: batch)
+                        Button("重新開始") { self.batch = nil }.disabled(locked)
+                    }.panel()
+                }
                 if let draft {
                     ImportPreview(draft: draft)
                     reviewActions(draft)
                 } else {
                     entry
-                    manualEntry
+                    if batch == nil { manualEntry }
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     Text("其他匯入方式").font(.subheadline.bold()).foregroundStyle(Color.mist)
                     let columns = textSize.isAccessibilitySize ? 1 : 3
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 10) {
                         Button { editing = false; camera = true } label: {
-                            tile("掃描", icon: "viewfinder", tint: .jade)
+                            tile(MLS("掃描"), icon: "viewfinder", tint: .jade)
                         }.accessibilityLabel("掃描 QR 碼").accessibilityIdentifier("import.scanAgain")
                         PhotosPicker(selection: $photo, matching: .images, preferredItemEncoding: .current) {
-                            tile("相片", icon: "photo.on.rectangle.angled", tint: .lavender)
+                            tile(MLS("相片"), icon: "photo.on.rectangle.angled", tint: .lavender)
                         }.accessibilityLabel("從相片辨識 QR 碼")
                         Button { editing = false; pickingFile = true } label: {
-                            tile("檔案", icon: "doc.text", tint: .lavender)
+                            tile(MLS("檔案"), icon: "doc.text", tint: .lavender)
                         }.accessibilityLabel("從檔案匯入節點")
                     }.buttonStyle(.plain).disabled(locked)
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     Label("匯入前先確認來源", systemImage: "lock.shield")
                         .font(.subheadline.bold()).foregroundStyle(Color.jade)
-                    Text("掃描或貼上不會自動連線。支援分享連結、Base64、Clash YAML 與 JSON，檔案上限 2 MiB。")
+                    Text("掃描或貼上不會自動連線。支援規則群組、節點分享連結、Base64、Clash YAML 與 JSON，檔案上限 2 MiB。")
                     Text("若要保留至下次開啟，匯入後請在「總覽」或「節點」按「儲存到鑰匙圈」。")
                 }.font(.footnote).foregroundStyle(Color.mist).lineSpacing(3).padding(.horizontal, 4)
+                if batch == nil {
+                    NavigationLink { ConfigExport() } label: {
+                        Label("加密分享設定", systemImage: "lock.rectangle.stack").frame(minHeight: 44)
+                    }
+                }
             }.frame(maxWidth: 590).padding(18).frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Color.night)
-        .navigationTitle("匯入節點")
+        .navigationTitle("匯入節點或規則")
         .onAppear {
             guard let value = quickScan else { return }
             quickScan = nil
-            receive(value, via: "相機")
+            receive(value, via: MLS("相機"))
         }
         .sheet(isPresented: $camera, onDismiss: receiveScan) {
-            ImportScanner { text in
+            ImportScanner(batch: batch) { text in
                 scanned = text
                 camera = false
             }
@@ -94,21 +119,21 @@ struct ImportView: View {
         .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.data]) { result in
             switch result {
             case .success(let url):
-                prepare("檔案") { try await ImportSource.readFile(url) }
+                prepare(MLS("檔案")) { try await ImportSource.readFile(url) }
             case .failure(let error):
-                if (error as NSError).code != NSUserCancelledError { app.message = "無法開啟檔案。" }
+                if (error as NSError).code != NSUserCancelledError { app.message = MLS("無法開啟檔案。") }
             }
         }
         .onChange(of: photo) { _, item in
             guard let item else { return }
             photo = nil
-            prepare("相片") { try await ImportSource.readPhoto(item) }
+            prepare(MLS("相片")) { try await ImportSource.readPhoto(item) }
         }
         .onDisappear { reader?.cancel(); reader = nil; previewTask?.cancel() }
         .alert("未能匯入", isPresented: Binding(get: { app.message != nil }, set: { if !$0 { app.message = nil } })) {
             Button("好", role: .cancel) {}
         } message: { Text(app.message ?? "") }
-        .confirmationDialog(canAppend ? "如何加入這些節點？" : "以匯入內容取代目前的節點列表？",
+        .confirmationDialog(canAppend ? MLS("如何加入這些節點？") : MLS("以匯入內容取代目前的節點列表？"),
                             isPresented: $confirm, titleVisibility: .visible) {
             if canAppend {
                 Button("加入現有列表") { load(append: true) }
@@ -117,9 +142,9 @@ struct ImportView: View {
             Button("取消", role: .cancel) {}
         } message: {
             if canAppend {
-                Text("加入會保留目前的 \(app.library.nodes.count) 個節點。取代會移除原有列表及訂閱來源。")
+                Text(MLS("加入會保留目前的 %d 個節點。取代會移除原有列表及訂閱來源。", app.library.nodes.count))
             } else {
-                Text("將取代目前的 \(app.library.nodes.count) 個節點與訂閱來源。鑰匙圈副本不會自動更新。")
+                Text(MLS("將取代目前的 %d 個節點與訂閱來源。鑰匙圈副本不會自動更新。", app.library.nodes.count))
             }
         }
     }
@@ -148,7 +173,7 @@ struct ImportView: View {
     private var entry: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Label("訂閱或分享連結", systemImage: "link").font(.headline)
+                Label("訂閱、分享連結或加密設定", systemImage: "link").font(.headline)
                 Spacer()
                 if loading { ProgressView().tint(.jade) }
             }
@@ -156,12 +181,12 @@ struct ImportView: View {
                 if let source {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.jade)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("已從\(source)讀取").font(.subheadline.bold())
+                        Text(MLS("已從%@讀取", source)).font(.subheadline.bold())
                         Text(ByteCountFormatter.string(fromByteCount: Int64(link.utf8.count), countStyle: .file))
                             .font(.caption.monospacedDigit()).foregroundStyle(Color.mist)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    SecureField("貼上 HTTPS 網址或節點", text: $link)
+                    SecureField("貼上訂閱或分享連結", text: $link)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .keyboardType(.URL).focused($editing).privacySensitive()
                         .textContentType(.none).submitLabel(.done)
@@ -179,14 +204,15 @@ struct ImportView: View {
             .disabled(locked)
 
             if !input.isEmpty {
-                Label(host ?? (subscription ? "請檢查訂閱網址" : "在本機解析節點"), systemImage: subscription ? "globe" : "doc.text.magnifyingglass")
+                Label(configLink ? MLS("加密設定") : (host ?? (subscription ? MLS("請檢查訂閱網址") : ruleLink ? MLS("匯入規則群組") : MLS("在本機解析節點"))),
+                      systemImage: subscription ? "globe" : "doc.text.magnifyingglass")
                     .font(.footnote.weight(.medium)).foregroundStyle(Color.mist)
                     .privacySensitive().textSelection(.disabled)
             }
             let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
             layout {
                 PasteButton(supportedContentTypes: [.plainText, .url]) { items in
-                    prepare("剪貼簿") { try await ImportSource.readPaste(items) }
+                    prepare(MLS("剪貼簿")) { try await ImportSource.readPaste(items) }
                 }
                 .buttonBorderShape(.capsule).controlSize(.large).buttonStyle(.bordered)
                 .tint(.lavender).disabled(locked).accessibilityHint("只讀取連結或文字，仍需確認匯入")
@@ -197,7 +223,7 @@ struct ImportView: View {
                 } label: {
                     HStack(spacing: 7) {
                         if app.busy { ProgressView().tint(.night) }
-                        Text(app.busy ? "解析中" : subscription ? "下載並預覽" : "預覽節點")
+                        Text(app.busy ? MLS("解析中") : configLink ? MLS("加密設定") : subscription ? MLS("下載並預覽") : ruleLink ? MLS("預覽規則") : MLS("預覽節點"))
                         if !app.busy { Image(systemName: "arrow.right") }
                     }.font(.subheadline.bold()).padding(.horizontal, 8)
                         .frame(maxWidth: .infinity, minHeight: 48)
@@ -229,16 +255,16 @@ struct ImportView: View {
                 if !Task.isCancelled { receive(value, via: origin) }
             } catch {
                 guard !Task.isCancelled else { return }
-                app.message = (error as? ImportSource.Failure)?.message ?? "無法讀取\(origin)，請換一個來源再試。"
+                app.message = (error as? ImportSource.Failure)?.message ?? MLS("無法讀取%@，請換一個來源再試。", origin)
             }
         }
     }
 
     private func receive(_ text: String, via origin: String) {
         guard !app.locked else { return }
-        guard text.utf8.count <= ImportSource.limit else { app.message = "匯入內容超過 2 MiB。"; return }
+        guard text.utf8.count <= ImportSource.limit else { app.message = MLS("匯入內容超過 2 MiB。"); return }
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{feff}")))
-        guard !clean.isEmpty else { app.message = "未找到可匯入的文字。"; return }
+        guard !clean.isEmpty else { app.message = MLS("未找到可匯入的文字。"); return }
         source = origin
         manualDraft = nil
         draft = nil
@@ -249,19 +275,43 @@ struct ImportView: View {
     private func receiveScan() {
         guard let value = scanned else { return }
         scanned = nil
-        receive(value, via: "相機")
+        receive(value, via: MLS("相機"))
     }
 
     private func preview(_ received: String? = nil) {
         let payload = received ?? input
         guard !app.locked, !payload.isEmpty else { return }
-        guard payload.utf8.count <= ImportSource.limit else { app.message = "匯入內容超過 2 MiB。"; return }
-        if payload.prefix(7).lowercased() == "http://" ||
-            (payload.prefix(8).lowercased() == "https://" && (received != nil || host == nil)) {
-            app.message = "請提供有效的 HTTPS 訂閱網址。"
+        guard payload.utf8.count <= ImportSource.limit else { app.message = MLS("匯入內容超過 2 MiB。"); return }
+        previewTask?.cancel()
+        if ConfigFrames.recognizes(payload) || batch != nil {
+            let prior = batch?.frames ?? []
+            loading = true
+            previewTask = Task {
+                defer { loading = false }
+                do {
+                    let next = try await Task.detached(priority: .userInitiated) {
+                        try ConfigFrames.collect(payload, after: prior)
+                    }.value
+                    guard !Task.isCancelled else { return }
+                    link = ""
+                    source = nil
+                    batch = next
+                } catch {
+                    if !Task.isCancelled { app.message = (error as? EngineBridge.Failure)?.reason ?? MLS("無效的加密設定碼。") }
+                }
+            }
             return
         }
-        previewTask?.cancel()
+        if RuleGroupModel.Shared.recognizes(payload) {
+            do { reviewRules(try RuleGroupModel.Shared.decode(payload)) }
+            catch { app.message = MLS("規則群組分享內容無效、版本不相容或超過 1,800 位元組。") }
+            return
+        }
+        if payload.prefix(7).lowercased() == "http://" ||
+            (payload.prefix(8).lowercased() == "https://" && (received != nil || host == nil)) {
+            app.message = MLS("請提供有效的 HTTPS 訂閱網址。")
+            return
+        }
         previewTask = Task {
             guard !Task.isCancelled else { return }
             let next = await app.previewImport(payload)
@@ -273,9 +323,9 @@ struct ImportView: View {
     private func reviewActions(_ draft: ImportDraft) -> some View {
         VStack(spacing: 10) {
             if hasSource {
-                Text(canAppend ? (app.library.url == nil ? "加入會保留原本的 \(app.library.nodes.count) 個節點。" :
-                     "加入會保留訂閱。手動新增的節點會標為「本機編輯」，更新同一訂閱時仍會保留。") :
-                     "取代將移除原有的 \(app.library.nodes.count) 個節點及訂閱來源。")
+                Text(canAppend ? (app.library.url == nil ? MLS("加入會保留原本的 %d 個節點。", app.library.nodes.count) :
+                     MLS("加入會保留訂閱。手動新增的節點會標為「本機編輯」，更新同一訂閱時仍會保留。")) :
+                     MLS("取代將移除原有的 %d 個節點及訂閱來源。", app.library.nodes.count))
                     .font(.footnote).foregroundStyle(Color.mist)
             }
             Button {
@@ -283,7 +333,7 @@ struct ImportView: View {
                 else if canAppend { load(append: true) }
                 else { confirm = true }
             } label: {
-                Label(!hasSource ? "確認匯入" : canAppend ? "加入 \(draft.added) 個新節點" : "取代目前清單…",
+                Label(!hasSource ? MLS("確認匯入") : canAppend ? MLS("加入 %d 個新節點", draft.added) : MLS("取代目前清單…"),
                       systemImage: canAppend ? "plus.circle.fill" : "checkmark.circle.fill")
                     .font(.headline).frame(maxWidth: .infinity, minHeight: 50)
                     .background(Color.lavender, in: Capsule()).foregroundStyle(Color.night)

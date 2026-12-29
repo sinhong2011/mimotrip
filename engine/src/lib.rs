@@ -7,6 +7,7 @@ pub mod clash;
 pub mod edit;
 pub mod routing;
 pub mod subscription;
+pub mod transfer;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -214,6 +215,65 @@ mod tests {
         r.rules = "broken";
         assert!(r.plan().is_err())
     }
+    #[test]
+    fn explicit_final_action_is_preserved_for_all_cores() {
+        let n = &import("trojan://sample@example.test:443").unwrap()[0];
+        for action in ["DIRECT", "REJECT", "PROXY"] {
+            let text = format!("DOMAIN,ai.test,PROXY\nMATCH,{action}\n# end");
+            for engine in ALL {
+                for inbound in [Inbound::Mixed(10818), Inbound::Tunnel] {
+                    let mut r = sample(n);
+                    r.mode = 1;
+                    r.inbound = inbound;
+                    r.rules = &text;
+                    r.selection = Selection(Some(engine));
+                    let cfg = r.plan().unwrap().config;
+                    match engine {
+                        Engine::Mihomo => {
+                            assert_eq!(cfg["rules"][0], "DOMAIN,ai.test,relay");
+                            assert_eq!(
+                                cfg["rules"][1],
+                                format!(
+                                    "MATCH,{}",
+                                    if action == "PROXY" { "relay" } else { action }
+                                )
+                            );
+                        }
+                        Engine::SingBox => {
+                            let rules = cfg["route"]["rules"].as_array().unwrap();
+                            assert!(
+                                rules.iter().any(
+                                    |r| r["domain"][0] == "ai.test" && r["outbound"] == "proxy"
+                                )
+                            );
+                            if action == "REJECT" {
+                                assert_eq!(rules.last().unwrap()["action"], "reject");
+                            } else {
+                                assert_eq!(cfg["route"]["final"], action.to_ascii_lowercase());
+                            }
+                        }
+                        _ => {
+                            assert_eq!(cfg["routing"]["rules"][0]["domain"][0], "full:ai.test");
+                            assert_eq!(
+                                cfg["routing"]["rules"][1]["outboundTag"],
+                                action.to_ascii_lowercase()
+                            );
+                            assert_eq!(cfg["routing"]["rules"].as_array().unwrap().len(), 2);
+                        }
+                    }
+                }
+            }
+        }
+        for bad in [
+            "MATCH,FOO",
+            "MATCH,PROXY\nMATCH,DIRECT",
+            "MATCH,PROXY\nDOMAIN,site.test,DIRECT",
+            "MATCH,REJECT,PROXY",
+        ] {
+            assert!(routing::validate(bad).is_err());
+        }
+    }
+
     #[test]
     fn explicit_direct_never_receives_credentials() {
         let n = &import("trojan://must-not-escape@example.test:443").unwrap()[0];

@@ -16,14 +16,14 @@ private struct ConnectionEntry: TimelineEntry {
     var fresh: Bool { status?.isCurrent(at: date) == true }
     var connected: Bool { fresh && status?.since != nil }
     var title: String {
-        guard fresh else { return status == nil ? "開啟 MimoTrip" : "待確認" }
-        return connected ? "已連線" : "未連線"
+        guard fresh else { return status == nil ? MLS("開啟 MimoTrip") : MLS("待確認") }
+        return connected ? MLS("已連線") : MLS("未連線")
     }
     var symbol: String { fresh ? (connected ? "paperplane.fill" : "pause.fill") : "arrow.clockwise" }
     var tint: Color { connected ? .mint : .violet }
     var traffic: ConnectionStatus.Traffic? { status?.recentTraffic(at: date) }
     var detail: String {
-        guard connected else { return fresh ? "點按開啟總覽" : "點按查看最新狀態" }
+        guard connected else { return fresh ? MLS("點按開啟總覽") : MLS("點按查看最新狀態") }
         let parts = [status?.core?.title, status?.mode?.title].compactMap { $0 }
         return parts.isEmpty ? "VPN" : parts.joined(separator: " · ")
     }
@@ -115,9 +115,9 @@ private struct ConnectionFace: View {
                     }
                 }
                 HStack(spacing: 6) {
-                    shortcut("nodes", "節點", "globe")
-                    shortcut("add", "匯入", "plus")
-                    shortcut("traffic", "流量", "chart.bar.fill")
+                    shortcut("nodes", MLS("節點"), "globe")
+                    shortcut("add", MLS("匯入"), "plus")
+                    shortcut("traffic", MLS("流量"), "chart.bar.fill")
                 }.frame(height: large ? 40 : 29)
             }.foregroundStyle(hasBackground ? Color.white : .primary).lineLimit(1).minimumScaleFactor(0.72)
         default:
@@ -160,7 +160,7 @@ private struct ConnectionFace: View {
     @ViewBuilder private var updated: some View {
         if let checked = entry.traffic?.sampled ?? entry.status?.checked {
             HStack(spacing: 3) {
-                Text(entry.traffic == nil ? "確認" : "取樣")
+                Text(entry.traffic == nil ? MLS("已確認") : MLS("取樣"))
                 Text(checked, style: .time)
             }.font(.caption2).foregroundStyle(.secondary)
         }
@@ -169,7 +169,7 @@ private struct ConnectionFace: View {
     private var quiet: some View {
         VStack(spacing: 5) {
             Image(systemName: entry.connected ? "chart.bar" : "shield")
-            Text(entry.connected ? "尚無流量取樣" : "沒有近期資料").font(.caption)
+            Text(entry.connected ? MLS("尚無流量取樣") : MLS("沒有近期資料")).font(.caption)
         }.foregroundStyle(.secondary)
     }
 
@@ -215,8 +215,8 @@ private struct TrafficPair: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                item("下載", "arrow.down", .mint, point.down, point.downRate)
-                item("上傳", "arrow.up", .violet, point.up, point.upRate)
+                item(MLS("下載"), "arrow.down", .mint, point.down, point.downRate)
+                item(MLS("上傳"), "arrow.up", .violet, point.up, point.upRate)
             }
             if breakdown, let share = point.downloadFraction {
                 GeometryReader { geometry in
@@ -324,14 +324,14 @@ private struct ConnectionActivity: Widget {
     private func checked(_ context: ActivityViewContext<MimoActivity>) -> some View {
         let traffic = context.isStale ? nil : context.state.traffic
         return HStack(spacing: 3) {
-            Text(traffic == nil ? "確認" : "取樣")
+            Text(traffic == nil ? MLS("已確認") : MLS("取樣"))
             Text(traffic?.sampled ?? context.state.checked, style: .time)
         }.font(.caption2).foregroundStyle(.secondary)
     }
     private func detail(_ context: ActivityViewContext<MimoActivity>) -> String {
-        if context.isStale { return "狀態待確認 · 點按更新" }
+        if context.isStale { return MLS("狀態待確認 · 點按更新") }
         let parts = [context.attributes.core?.title, context.attributes.mode?.title].compactMap { $0 }
-        return parts.isEmpty ? "VPN 已連線" : parts.joined(separator: " · ")
+        return parts.isEmpty ? MLS("VPN 已連線") : parts.joined(separator: " · ")
     }
     private func activityMark(_ context: ActivityViewContext<MimoActivity>) -> some View {
         Image(systemName: context.isStale ? "arrow.clockwise" : "paperplane.fill")

@@ -30,7 +30,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 self.generation += 1
                 self.wanWatchdog = nil
                 let error = NSError(domain: "MimoTrip.WANLab", code: 35,
-                                    userInfo: [NSLocalizedDescriptionKey: "測試時間或流量已達上限，或無法核對用量。"])
+                                    userInfo: [NSLocalizedDescriptionKey: MLS("測試時間或流量已達上限，或無法核對用量。")])
                 if let finish = self.pending {
                     self.pending = nil
                     finish(error)

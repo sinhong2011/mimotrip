@@ -9,11 +9,17 @@ pub enum PumpEvent {
     Scroll { pub dx: f32, pub dy: f32 }
 }
 
+/// Some native hosts arbitrate shortcuts after the scene has seen the key.
+/// Neither policy forwards keys during IME composition.
+@derive(Copy, Eq)
+pub enum ShortcutPolicy { Unhandled, IncludeHandled }
+
 /// Per-window scratch space for apps that need their own desktop loop.
 pub struct Pump {
     priv events: buf<ui.engine.HostEvent>
     priv composing: bool = false
     priv hidden: bool = false
+    priv shortcuts: ShortcutPolicy = .Unhandled
     pub event: PumpEvent = .None
 }
 
@@ -26,6 +32,14 @@ priv fn blank_host_event() -> ui.engine.HostEvent {
 pub fn Pump.new(ordered: bool = false) -> Pump {
     let count = if ordered { 1u64 } else { 32u64 }
     Pump { events: std.buf.filled<ui.engine.HostEvent>(count, blank_host_event()) }
+}
+
+/// Drain one input at a time so the app can synchronize selection, then
+/// inspect pump.event before the next key, scroll, paste or commit.
+pub fn Pump.ordered(shortcuts: ShortcutPolicy = .Unhandled) -> Pump {
+    let pump = Pump.new(true)
+    pump.shortcuts = shortcuts
+    pump
 }
 
 /// Desired visibility and maximum time before the next app-owned check.
@@ -91,6 +105,12 @@ priv fn pump_event(mut composing: bool, ev: ui.engine.HostEvent, handled: bool) 
     .None
 }
 
+/// Classify a single event after routing. Also usable when replaying events
+/// from a custom host. Standard polling invokes this automatically.
+pub fn Pump.observe(mut pump: Pump, ev: ui.engine.HostEvent, handled: bool) -> PumpEvent {
+    pump_event(mut pump.composing, ev, handled && pump.shortcuts is .Unhandled)
+}
+
 /// Poll after present. idle_ms bounds the delay before the next native state
 /// check. Hidden windows still run Cmds.after timers without a display link.
 /// Inspect pump.event only after a successful ordered poll.
@@ -113,7 +133,7 @@ pub fn Pump.poll<A, Msg: std.Clone + std.Storable>(
     }
     if !keep { return false }
     let ev = pump.events[0]
-    if count == 1 { pump.event = pump_event(mut pump.composing, ev, scene.key_handled) }
+    if count == 1 { pump.event = pump.observe(ev, scene.key_handled) }
     // Host input advances the scene clock. When the poll timed out instead,
     // deliver due timers ourselves, without racing queued edits.
     if ev.kind == 0u32 && scene.next_deadline_ns() is .Some(due) {

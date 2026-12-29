@@ -91,12 +91,12 @@ struct ConnectionCheck: View {
                     .foregroundStyle(.orange)
             }
             if running {
-                Button { reset("已取消並清除本次結果。") } label: {
+                Button { reset(MLS("已取消並清除本次結果。")) } label: {
                     Label("取消測試", systemImage: "stop.circle").frame(maxWidth: .infinity).spotlight()
                 }
             } else {
                 Button(action: start) {
-                    Label(run == nil ? "開始一次測試" : "重新測試", systemImage: "play.fill")
+                    Label(run == nil ? MLS("開始一次測試") : MLS("重新測試"), systemImage: "play.fill")
                         .frame(maxWidth: .infinity).spotlight()
                 }.disabled(!ready).opacity(ready ? 1 : 0.5)
             }
@@ -130,14 +130,14 @@ struct ConnectionCheck: View {
                             .foregroundStyle(item.success ? Color.jade : Color.mist)
                             .privacySensitive().textSelection(.disabled)
                     } else {
-                        Text(current == target ? "等待回應" : running ? "等待測試" : "未送出")
+                        Text(current == target ? MLS("等待回應") : running ? MLS("等待測試") : MLS("未送出"))
                             .font(.subheadline).foregroundStyle(Color.mist)
                     }
                 }.accessibilityElement(children: .combine)
             }
             if hasAddress && !running {
                 Button { reveal = reveal == nil ? UUID() : nil } label: {
-                    Label(reveal == nil ? "顯示完整 IP 8 秒" : "立即遮罩",
+                    Label(reveal == nil ? MLS("顯示完整 IP 8 秒") : MLS("立即遮罩"),
                           systemImage: reveal == nil ? "eye" : "eye.slash")
                         .font(.subheadline.bold()).frame(minHeight: 44)
                 }.foregroundStyle(Color.lavender)
@@ -161,10 +161,10 @@ struct ConnectionCheck: View {
     private func route(_ key: String, _ label: String) -> some View {
         let value = routes[key] ?? "unknown"
         let name: String = switch value {
-        case "tun": "符合通道"
-        case "other": "其他來源"
-        case "unreachable": "無路由"
-        default: "無法判定"
+        case "tun": MLS("符合通道")
+        case "other": MLS("其他來源")
+        case "unreachable": MLS("無路由")
+        default: MLS("無法判定")
         }
         return LabeledContent(label) {
             Text(name).foregroundStyle(value == "tun" ? Color.jade : Color.mist)
@@ -207,7 +207,7 @@ struct ConnectionCheck: View {
             Task { @MainActor in
                 guard run == id else { return }
                 if let path, path != next {
-                    reset("網路路徑已改變，請重新測試。")
+                    reset(MLS("網路路徑已改變，請重新測試。"))
                 } else {
                     path = next
                 }
@@ -219,7 +219,7 @@ struct ConnectionCheck: View {
             guard run == id, !Task.isCancelled else { return }
             current = nil
             do { try await Task.sleep(for: .seconds(30)) } catch { return }
-            if run == id { reset("本次結果已清除。") }
+            if run == id { reset(MLS("本次結果已清除。")) }
         }
     }
 
@@ -229,15 +229,15 @@ struct ConnectionCheck: View {
             guard run == id, !Task.isCancelled else { return }
             guard ready, UIApplication.shared.applicationState == .active else { reset(); return }
             let local = WANRoute.routes()
-            guard routes.isEmpty || local == routes else { reset("路由已改變，請重新測試。"); return }
+            guard routes.isEmpty || local == routes else { reset(MLS("路由已改變，請重新測試。")); return }
             routes = local
             guard local["dns1"] == "tun", local["dns2"] == "tun", local["v4"] == "tun",
                   local["v6"] == "tun" || local["v6"] == "unreachable" else {
-                notice = "無法確認預期的通道路由，未送出外部請求。"
+                notice = MLS("無法確認預期的通道路由，未送出外部請求。")
                 return
             }
             if target == .v6 && local["v6"] != "tun" {
-                results[target] = CheckResult("缺少 IPv6 路由，略過")
+                results[target] = CheckResult(MLS("缺少 IPv6 路由，略過"))
                 continue
             }
             current = target
@@ -248,7 +248,7 @@ struct ConnectionCheck: View {
             guard run == id, !Task.isCancelled else { return }
             session = nil
             guard ready, UIApplication.shared.applicationState == .active,
-                  local == WANRoute.routes() else { reset("連線狀態已改變，結果已清除。"); return }
+                  local == WANRoute.routes() else { reset(MLS("連線狀態已改變，結果已清除。")); return }
             results[target] = item
         }
     }
@@ -270,7 +270,7 @@ private struct CheckResult: Sendable {
 private enum CheckTarget: CaseIterable, Sendable {
     case status, v4, v6
     var title: String {
-        switch self { case .status: "HTTPS 204"; case .v4: "IPv4 出口"; case .v6: "IPv6 出口" }
+        switch self { case .status: "HTTPS 204"; case .v4: MLS("IPv4 出口"); case .v6: MLS("IPv6 出口") }
     }
     var host: String {
         switch self { case .status: "www.gstatic.com"; case .v4: "api.ipify.org"; case .v6: "api6.ipify.org" }
@@ -292,7 +292,7 @@ private enum CheckTarget: CaseIterable, Sendable {
     func request(_ session: URLSession) async -> CheckResult {
         let path = self == .status ? "/generate_204" : "/"
         guard !Task.isCancelled, let url = URL(string: "https://" + host + path) else {
-            return CheckResult("未送出")
+            return CheckResult(MLS("未送出"))
         }
         var request = URLRequest(url: url)
         request.setValue("no-cache, no-store", forHTTPHeaderField: "Cache-Control")
@@ -304,33 +304,33 @@ private enum CheckTarget: CaseIterable, Sendable {
         do {
             let (stream, response) = try await session.bytes(for: request)
             guard let http = response as? HTTPURLResponse, http.url == url else {
-                return CheckResult("無法辨識回應")
+                return CheckResult(MLS("無法辨識回應"))
             }
             guard http.statusCode == (self == .status ? 204 : 200) else {
-                return CheckResult("非預期 HTTP \(http.statusCode)", ms: elapsed())
+                return CheckResult(MLS("非預期 HTTP %d", http.statusCode), ms: elapsed())
             }
             if self == .status { return CheckResult("HTTP 204", ms: elapsed(), success: true) }
-            guard http.expectedContentLength <= 64 else { return CheckResult("回應過大") }
+            guard http.expectedContentLength <= 64 else { return CheckResult(MLS("回應過大")) }
             var bytes = [UInt8]()
             for try await byte in stream {
                 guard !Task.isCancelled, bytes.count < 64, byte > 0, byte < 128 else {
-                    return CheckResult("回應格式異常")
+                    return CheckResult(MLS("回應格式異常"))
                 }
                 bytes.append(byte)
             }
             let literal = String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let mask = masked(literal) else { return CheckResult("無法確認位址類型") }
+            guard let mask = masked(literal) else { return CheckResult(MLS("無法確認位址類型")) }
             return CheckResult(mask, ms: elapsed(), address: literal, success: true)
         } catch let error as URLError {
             switch error.code {
-            case .timedOut: return CheckResult("請求逾時")
-            case .cannotFindHost, .dnsLookupFailed: return CheckResult("無法解析站點")
+            case .timedOut: return CheckResult(MLS("請求逾時"))
+            case .cannotFindHost, .dnsLookupFailed: return CheckResult(MLS("無法解析站點"))
             case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
                  .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid:
-                return CheckResult("TLS 連線失敗")
-            default: return CheckResult("未取得回應")
+                return CheckResult(MLS("TLS 連線失敗"))
+            default: return CheckResult(MLS("未取得回應"))
             }
-        } catch { return CheckResult("未取得回應") }
+        } catch { return CheckResult(MLS("未取得回應")) }
     }
 
     private func masked(_ literal: String) -> String? {

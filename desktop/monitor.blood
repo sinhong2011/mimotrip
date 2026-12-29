@@ -8,13 +8,13 @@ fn summary_metric(mut v:ui.View<Msg>, key:str, title:str, value:str, accent:u32)
 }
 
 fn trends(mut v: ui.View<Msg>,s: State,w:f32) {
-    let active = s.metered && s.live
+    let active = s.measuring
     v.col("chart",block(mut v)) {mut v =>
         v.row("stats",ui.Box {gap:10.0}) {mut v =>
-            summary_metric(mut v,"up","↑  上傳速率",if active {"${s.up}/s"} else {"—"},LILAC)
-            summary_metric(mut v,"down","↓  下載速率",if active {"${s.down}/s"} else {"—"},GREEN)
-            summary_metric(mut v,"totalUp","上傳總量",if active {s.up_total.clone()} else {"—"},WHITE)
-            summary_metric(mut v,"totalDown","下載總量",if active {s.down_total.clone()} else {"—"},WHITE)
+            summary_metric(mut v,"up",t(s.lang,"↑  上傳速率"),if active {"${s.up}/s"} else {"—"},LILAC)
+            summary_metric(mut v,"down",t(s.lang,"↓  下載速率"),if active {"${s.down}/s"} else {"—"},GREEN)
+            summary_metric(mut v,"totalUp",t(s.lang,"上傳總量"),if active {s.up_total.clone()} else {"—"},WHITE)
+            summary_metric(mut v,"totalDown",t(s.lang,"下載總量"),if active {s.down_total.clone()} else {"—"},WHITE)
         }
         divider(mut v,"line")
         let span = w-52.0
@@ -22,27 +22,27 @@ fn trends(mut v: ui.View<Msg>,s: State,w:f32) {
         dracula.mirrored_bars(mut v, "mirror", ui.Size { w: span, h: 175.0 },
             s.up_plot.view_of(), s.down_plot.view_of(), colors, 32, active)
         v.row("axis",ui.Box {gap:14.0,align:.Center}) {mut v =>
-            txt(mut v,"past","約 32 秒前",12.5,MUTED,false)
+            txt(mut v,"past",t(s.lang,"約 32 秒前"),12.5,MUTED,false)
             v.space()
             if active {
-                txt(mut v,"peaks","本次峰值",12.5,SOFT,false)
+                txt(mut v,"peaks",t(s.lang,"本次峰值"),12.5,SOFT,false)
                 txt(mut v,"a","↑ ${s.up_peak}/s",13.0,LILAC,true)
                 txt(mut v,"b","↓ ${s.down_peak}/s",13.0,GREEN,true)
-            } else {txt(mut v,"waiting","等待流量統計",13.0,SOFT,false)}
+            } else {txt(mut v,"waiting",t(s.lang,"等待流量統計"),13.0,SOFT,false)}
             v.space()
-            txt(mut v,"now","現在",12.5,MUTED,false)
+            txt(mut v,"now",t(s.lang,"現在"),12.5,MUTED,false)
         }
     }
     v.col("intensity",block(mut v)) {mut v =>
         v.row("title",ui.Box {gap:12.0,align:.Center}) {mut v =>
-            caption(mut v,"bars","活動熱度")
-            txt(mut v,"source","每格約 1 秒，上傳與下載合計",12.5,MUTED,false)
+            caption(mut v,"bars",t(s.lang,"活動熱度"))
+            txt(mut v,"source",t(s.lang,"每格約 1 秒，上傳與下載合計"),12.5,MUTED,false)
             v.space()
-            txt(mut v,"min","低",12.0,MUTED,false)
+            txt(mut v,"min",t(s.lang,"低"),12.0,MUTED,false)
             dot(mut v,0x315450)
             v.rect("medium",ui.Box {w:.Fixed(7.0),h:.Fixed(7.0),style:fill(mut v,0x428d81,4.0)})
             v.rect("max",ui.Box {w:.Fixed(7.0),h:.Fixed(7.0),style:fill(mut v,GREEN,4.0)})
-            txt(mut v,"maxText","高",12.0,MUTED,false)
+            txt(mut v,"maxText",t(s.lang,"高"),12.0,MUTED,false)
         }
         let span = w-52.0
         let dx = span/32.0
@@ -56,19 +56,23 @@ fn trends(mut v: ui.View<Msg>,s: State,w:f32) {
             }
         }
         v.row("legend",ui.Box {gap:10.0,align:.Center}) {mut v =>
-            txt(mut v,"info",if !s.metered {"流量統計預設關閉，可在偏好設定開啟。"} else if !s.live {"代理啟動後開始統計。"} else {"最近約 160 秒，由左至右，最新一筆在右下角。"},13.0,SOFT,false)
+            let hint = if !s.metered {t(s.lang,"流量統計未開啟")}
+                else if active {t(s.lang,"最近約 160 秒，由左至右，最新一筆在右下角。")}
+                else if s.live && s.core_name=="Xray-core" {t(s.lang,"統計暫不可用")}
+                else {t(s.lang,"使用 Xray-core 時開始統計，其他核心不提供流量資料。")}
+            txt(mut v,"info",hint,13.0,SOFT,false)
             v.space()
-            button(mut v,"open","settings","統計設定",false,.Go(3))
+            button(mut v,"open","settings",t(s.lang,"統計設定"),false,.Go(3))
         }
     }
 }
 
-fn location(mut v:ui.View<Msg>,first:bool,selected:u64) {
+fn location(mut v:ui.View<Msg>,lang:dracula.Locale,first:bool,selected:u64) {
     let codes:[str;12] = ["TW","HK","JP","SG","US","GB","DE","AU","IN","CA","CN","KR"]
     v.row(if first {"origin"} else {"exit"},ui.Box {align:.Center,gap:6.0}) {mut v =>
         let tint = if first {LILAC} else {GREEN}
         dot(mut v,tint)
-        txt(mut v,"label",if first {"起點   "} else {"終點   "},13.0,WHITE,true)
+        txt(mut v,"label",if first {t(lang,"起點   ")} else {t(lang,"終點   ")},13.0,WHITE,true)
         for i in 0u64..12u64 {
             let active = selected==i
             let style = v.style(ui.Style {radius:9.0,bg:.Some(rgb(if active {tint} else {0x292b38})),hover_bg:.Some(rgb(if active {tint} else {0x41425a}))})
@@ -82,59 +86,59 @@ fn location(mut v:ui.View<Msg>,first:bool,selected:u64) {
 
 fn routes(mut v:ui.View<Msg>,s:State,w:f32) {
     let codes:[str;12] = ["TW","HK","JP","SG","US","GB","DE","AU","IN","CA","CN","KR"]
-    let cities:[str;12] = ["台北","香港","東京","新加坡","舊金山","倫敦","法蘭克福","雪梨","孟買","多倫多","上海","首爾"]
+    let cities:[str;12] = [t(s.lang,"台北"),t(s.lang,"香港"),t(s.lang,"東京"),t(s.lang,"新加坡"),t(s.lang,"舊金山"),t(s.lang,"倫敦"),t(s.lang,"法蘭克福"),t(s.lang,"雪梨"),t(s.lang,"孟買"),t(s.lang,"多倫多"),t(s.lang,"上海"),t(s.lang,"首爾")]
     world(mut v,w,codes[s.a],codes[s.b])
     v.col("pins",block(mut v)) {mut v =>
         v.row("top",ui.Box {gap:12.0,align:.Center}) {mut v =>
             caption(mut v,"map","${cities[s.a]}   →   ${cities[s.b]}")
             v.space()
-            txt(mut v,"hint","手動路線示意，未查詢 IP 位置，不會改變代理節點。",12.5,SOFT,false)
+            txt(mut v,"hint",t(s.lang,"手動路線示意，未查詢 IP 位置，不會改變代理節點。"),12.5,SOFT,false)
         }
-        location(mut v,true,s.a)
-        location(mut v,false,s.b)
+        location(mut v,s.lang,true,s.a)
+        location(mut v,s.lang,false,s.b)
     }
     v.row("metrics",ui.Box {align:.Center,pad:ui.Insets.xy(20.0,10.0),style:panel(mut v)}) {mut v =>
-        txt(mut v,"proxy",if s.count>0 {"實際節點   ${s.title}"} else {"尚未選取節點"},14.0,WHITE,true)
+        txt(mut v,"proxy",if s.count>0 {dracula.format_text(t(s.lang,"實際節點   {0}"), ["${s.title}"])} else {t(s.lang,"尚未選取節點")},14.0,WHITE,true)
         v.space()
         if s.count>0 {button(mut v,"test","pulse",s.latency,false,.Run(5))}
-        button(mut v,"node","nodes","選擇節點",false,.Go(1))
+        button(mut v,"node","nodes",t(s.lang,"選擇節點"),false,.Go(1))
     }
 }
 
 fn inspector(mut v:ui.View<Msg>,s:State) {
     v.row("tabs",ui.Box {align:.Center,gap:10.0}) {mut v =>
-        button(mut v,"live","pulse","即時 HTTPS",s.debug_tab,.DebugTab(true))
-        button(mut v,"har","sub","HAR 摘要",!s.debug_tab,.DebugTab(false))
+        button(mut v,"live","pulse",t(s.lang,"即時 HTTPS"),s.debug_tab,.DebugTab(true))
+        button(mut v,"har","sub",t(s.lang,"HAR 摘要"),!s.debug_tab,.DebugTab(false))
         v.space()
-        if s.debug_on { dot(mut v,GREEN); txt(mut v,"state","埠 18089",13.0,GREEN,true) }
+        if s.debug_on { dot(mut v,GREEN); txt(mut v,"state",t(s.lang,"埠 18089"),13.0,GREEN,true) }
     }
     if s.debug_tab {live_inspector(mut v,s);return}
     v.col("intro",block(mut v)) {mut v =>
         v.row("read",ui.Box {gap:10.0,align:.Center}) {mut v =>
-            heading(mut v,"link","HAR 請求摘要","上限 2 MiB、1,024 筆。右鍵點選請求可草擬規則。")
-            if s.har_count>0 { button(mut v,"clear","","清除",false,.Run(26)) }
-            button(mut v,"import","paste","貼上 HAR",true,.ImportHar)
+            heading(mut v,"link",t(s.lang,"HAR 請求摘要"),t(s.lang,"上限 2 MiB、1,024 筆。右鍵點選請求可草擬規則。"))
+            if s.har_count>0 { button(mut v,"clear","",t(s.lang,"清除"),false,.Run(26)) }
+            button(mut v,"import","paste",t(s.lang,"貼上 HAR"),true,.ImportHar)
         }
         if s.har_count>0 {
             divider(mut v,"line")
             v.row("metrics",ui.Box {gap:8.0}) {mut v =>
-                summary_metric(mut v,"count","符合的請求","${s.found} / ${s.har_count}",WHITE)
-                summary_metric(mut v,"size","傳輸量",s.volume,GREEN)
+                summary_metric(mut v,"count",t(s.lang,"符合的請求"),"${s.found} / ${s.har_count}",WHITE)
+                summary_metric(mut v,"size",t(s.lang,"傳輸量"),s.volume,GREEN)
                 summary_metric(mut v,"fail","HTTP 4xx / 5xx","${s.failures}",if s.failures>0 {0xff9e9d} else {WHITE})
-                summary_metric(mut v,"max","最長耗時","${s.longest} ms",LILAC)
+                summary_metric(mut v,"max",t(s.lang,"最長耗時"),"${s.longest} ms",LILAC)
             }
         }
     }
     if s.har_count==0 {
         v.col("intro2",block(mut v)) {mut v =>
-            heading(mut v,"sub","從瀏覽器匯入","在開發者工具的「網路」面板匯出已移除敏感資訊的 HAR，再複製檔案中的 JSON。")
+            heading(mut v,"sub",t(s.lang,"從瀏覽器匯入"),t(s.lang,"在開發者工具的「網路」面板匯出已移除敏感資訊的 HAR，再複製檔案中的 JSON。"))
             divider(mut v,"line")
-            txt(mut v,"limit","只保留主機、方法、狀態碼、耗時與大小。關閉應用程式即清除摘要。",13.5,SOFT,false)
-            txt(mut v,"privacy","剪貼簿可能保有原始內容。匯入後請自行清除。",13.5,SOFT,false)
+            txt(mut v,"limit",t(s.lang,"只保留主機、方法、狀態碼、耗時與大小。關閉應用程式即清除摘要。"),13.5,SOFT,false)
+            txt(mut v,"privacy",t(s.lang,"剪貼簿可能保有原始內容。匯入後請自行清除。"),13.5,SOFT,false)
         }
         return
     }
-    edit(mut v,s,"搜尋主機、方法或 HTTP 狀態碼")
+    edit(mut v,s,t(s.lang,"搜尋主機、方法或 HTTP 狀態碼"))
     v.col("requests",ui.Box {pad:ui.Insets.all(15.0),gap:7.0,style:panel(mut v)}) {mut v =>
         for j in 0u64..s.records.len() {
             let item = s.records[j]
@@ -153,11 +157,11 @@ fn inspector(mut v:ui.View<Msg>,s:State) {
                     dracula.progress(mut v, "bar", "pct", ui.Size { w: 99.0, h: 4.0 },
                         rgb(BORDER), rgb(tint), item.ms.to_f32(), s.longest.to_f32())
                 }
-                button(mut v,"draft","","建立規則",false,.Draft(33,s.offset+j))
+                button(mut v,"draft","",t(s.lang,"建立規則"),false,.Draft(33,s.offset+j))
             }
             v.on_right_click(.Draft(33,s.offset+j))
         }
-        if s.records.is_empty() {txt(mut v,"no","沒有符合的請求",13.0,MUTED,false)}
+        if s.records.is_empty() {txt(mut v,"no",t(s.lang,"沒有符合的請求"),13.0,MUTED,false)}
         paginate(mut v,s,s.found,6)
     }
 }
@@ -165,13 +169,13 @@ fn inspector(mut v:ui.View<Msg>,s:State) {
 fn destinations(mut v:ui.View<Msg>,s:State) {
     v.col("intro",block(mut v)) {mut v =>
         v.row("header",ui.Box {gap:12.0,align:.Center}) {mut v =>
-            heading(mut v,"target","目的地排行  ·  ${s.target_total}","依連線次數排序，保留前 128 個出現的目的地。右鍵點選可草擬規則。")
-            button(mut v,"options","settings","統計設定",false,.Go(3))
+            heading(mut v,"target",dracula.format_text(t(s.lang,"目的地排行  ·  {0}"), ["${s.target_total}"]),t(s.lang,"依連線次數排序，保留前 128 個出現的目的地。右鍵點選可草擬規則。"))
+            button(mut v,"options","settings",t(s.lang,"統計設定"),false,.Go(3))
         }
     }
     v.col("hosts",block(mut v)) {mut v =>
         if s.target_total==0 {
-            heading(mut v,"pulse",if !s.observing {"尚未開啟目的地統計"} else if !s.live {"等待啟動代理"} else {"等待新的連線"},"僅統計經過本機代理的目的地主機或 IP，停止代理時清除。")
+            heading(mut v,"pulse",if !s.observing {t(s.lang,"尚未開啟目的地統計")} else if !s.live {t(s.lang,"等待啟動代理")} else {t(s.lang,"等待新的連線")},t(s.lang,"僅統計經過本機代理的目的地主機或 IP，停止代理時清除。"))
         }
         for i in 0u64..s.targets.len() {
             v.row_ix(i,ui.Box {gap:15.0,align:.Center,h:.Fixed(43.0)}) {mut v =>
@@ -180,8 +184,8 @@ fn destinations(mut v:ui.View<Msg>,s:State) {
                 v.space()
                 dracula.progress(mut v, "base", "pct", ui.Size { w: 130.0, h: 6.0 },
                     rgb(BORDER), rgb(GREEN), s.hits[i].to_f32(), s.max_hits.to_f32())
-                txt(mut v,"hits","${s.hits[i]} 次",13.0,SOFT,true)
-                button(mut v,"draft","rules","建立規則",false,.Draft(35,s.offset+i))
+                txt(mut v,"hits",dracula.format_text(t(s.lang,"{0} 次"), ["${s.hits[i]}"]),13.0,SOFT,true)
+                button(mut v,"draft","rules",t(s.lang,"建立規則"),false,.Draft(35,s.offset+i))
             }
             v.on_right_click(.Draft(35,s.offset+i))
         }
