@@ -1,0 +1,12 @@
+MimoTrip Rust Lite uses aimalygin/xray-rust v0.12.0 (MPL 2.0).
+See RustLite-LICENSE. Rebuild with tools/rust-lite.py.
+Corresponding upstream source archive
+https://github.com/aimalygin/xray-rust/releases/download/v0.12.0/xray-rust-0.12.0.tar.gz
+SHA-256 8a581cb2ffb6028408c3c56d6e72b3c4c06a630b7258e6530e547c39dae5f7f0
+
+Apple SDK archive (C ABI 1.19)
+https://github.com/aimalygin/xray-rust-mobile/releases/download/v0.12.0/XrayRust.xcframework.zip
+SHA-256 6204a359fe5be3e602e350acf8aa35c12f43e089dbadcec7edb2678f0abaa8df
+The package contains the iOS libraries and matching headers. To coexist
+with MimoEngine, LLVM objcopy renames _rust_eh_personality and all its
+references to _mimo_lite_personality. No protocol code was changed.

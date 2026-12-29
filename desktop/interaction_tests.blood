@@ -1,0 +1,168 @@
+namespace mimotrip
+
+test "manual node creation validates five protocols and only appends on confirmation" {
+    provide { Proxy, ui.WindowHost } {
+        let s = State {}
+        let scene = ui.Scene.open<Msg>(256,1010.0,696.0)
+        let sh = ui.FakeShell {}
+        action(10,0,"")
+        refresh(mut s)
+        send(mut scene,mut s,.Go(1))
+        let top = ui.key("app").child("main").child("top")
+        let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert dracula.testing.click(mut scene,mut s,top.child("new"),draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        assert s.editor.manual && s.editor.port=="443"
+        send(mut scene,mut s,.NodeInput(1,"edge.test"))
+        for kind in 0u64..5u64 {
+            send(mut scene,mut s,.NodeChoice(0,kind))
+            assert s.editor.secret.is_empty()
+            send(mut scene,mut s,.NodeInput(4,"test-key"))
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert dracula.testing.click(mut scene,mut s,top.child("preview"),draw,
+                |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+            assert s.editor.review && !s.error && s.count==0
+            assert s.editor.verified_name=="edge.test"
+            if kind!=4 {
+                send(mut scene,mut s,.NodeCancel)
+                assert s.editor.manual && !s.editor.review
+            }
+        }
+        let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert dracula.testing.click(mut scene,mut s,top.child("save"),draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        assert !s.error && s.count==1 && s.items[0].name=="edge.test"
+        assert !s.editor.active && s.editor.secret.is_empty()
+        action(10,0,"")
+    }
+}
+
+test "filtered row editor preserves selection and credentials, including narrow layouts" {
+    provide { Proxy, ui.WindowHost } {
+        for width in [1010.0f32,1160.0f32] {
+            let s = State {}
+            let scene = ui.Scene.open<Msg>(256,width,696.0)
+            let sh = ui.FakeShell {}
+            action(10,0,"")
+            action(1,0,"vless://sample@demo.test:6543#first\ntrojan://test-key@edge.test:443?sni=cdn.test#second")
+            let deadline = Proxy.number(91)+5000
+            while Proxy.number(4)==1 && Proxy.number(91)<deadline { action(0,0,"") }
+            refresh(mut s)
+            assert s.count==2
+            send(mut scene, mut s, .Go(1))
+            send(mut scene, mut s, .Edit("edge"))
+            assert s.items.len()==1 && s.items[0].id==1
+            let body = ui.key("app").child("main").child("body-1")
+            let open = body.child("list").index(1).child("edit")
+            let apply = body.child("editor").child("actions").child("apply")
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert dracula.testing.click(mut scene,mut s,open,draw,
+                |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+            assert s.editor.active && s.editor.id==1
+            assert s.editor.address=="edge.test" && s.editor.port=="443" && s.editor.sni=="cdn.test"
+            assert s.editor.secret.is_empty() && s.selected==0
+            send(mut scene,mut s,.NodeInput(0,"Local"))
+            send(mut scene,mut s,.NodeInput(2,"8443"))
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert dracula.testing.click(mut scene,mut s,apply,draw,
+                |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+            assert !s.editor.active && !s.error && s.page==1 && s.selected==0
+            assert s.field=="edge" && s.items.len()==1 && s.items[0].name=="Local"
+            send(mut scene,mut s,.NodeOpen(1))
+            assert s.editor.port=="8443"
+            send(mut scene,mut s,.NodeInput(4,"new-key"))
+            send(mut scene,mut s,.NodeCancel)
+            assert !s.editor.active && s.editor.secret.is_empty()
+            action(10,0,"")
+        }
+    }
+}
+
+test "navigation, region buttons and HAR draft work through the native scene" {
+    provide { Proxy, ui.WindowHost } {
+        let s = State {}
+        let scene = ui.Scene.open<Msg>(256,1160.0,748.0)
+        let sh = ui.FakeShell {}
+        refresh(mut s)
+        let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let side = ui.key("app").child("side")
+        let main = ui.key("app").child("main")
+        let origin = main.child("body-8").child("pins").child("origin").index(1)
+        for id in [side.index(8), origin, side.index(9)] {
+            assert dracula.testing.click(mut scene, mut s, id, draw,
+                |mut state, move msg, move cmds| on(mut state, move msg, move cmds))
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            if id == side.index(8) { assert s.page == 8 }
+            if id == origin { assert s.a == 1 }
+        }
+        assert s.page == 9
+        let entry = "{\"request\":{\"url\":\"https://one.example.org/\",\"method\":\"GET\"},\"response\":{\"status\":200},\"time\":10}"
+        let last = "{\"request\":{\"url\":\"https://docs.example.org/help\",\"method\":\"GET\"},\"response\":{\"status\":200},\"time\":15}"
+        action(24,0,"{\"log\":{\"entries\":[${entry},${entry},${entry},${entry},${entry},${entry},${last}]}}")
+        send(mut scene, mut s, .DebugTab(false))
+        let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert s.records.len() == 6
+        for key in [ui.KeyIn.PageDown,ui.KeyIn.PageDown,ui.KeyIn.PageUp,ui.KeyIn.PageDown] {
+            scene.input_with(mut s,.Key {key,mods:ui.Mods {}},draw,|mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            if key is .PageUp {assert s.offset == 0} else {assert s.offset == 6}
+        }
+        assert s.records.len() == 1
+        assert s.records[0].host == "docs.example.org"
+        send(mut scene, mut s, .DebugTab(true))
+        assert s.offset == 0 && s.records.is_empty()
+        send(mut scene, mut s, .DebugTab(false))
+        send(mut scene, mut s, .Page(99))
+        let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert s.offset == 6 && s.records.len() == 1 && s.debug_rows.is_empty()
+        let row = main.child("body-9").child("requests").index(0)
+        assert dracula.testing.right_click(mut scene, mut s, row, draw,
+            |mut state, move msg, move cmds| on(mut state, move msg, move cmds))
+        assert s.page == 5
+        assert s.rule_count == 0
+        assert s.field == "DOMAIN,docs.example.org,REJECT"
+        send(mut scene, mut s, .Run(14))
+        assert s.rule_count == 1
+        assert s.mode == 1
+        action(26,0,"")
+        action(15,0,"")
+    }
+}
+
+test "overview memory card navigates at minimum and default window widths" {
+    provide { Proxy, ui.WindowHost } {
+        for width in [1010.0f32,1160.0f32] {
+            let s = State {}
+            let scene = ui.Scene.open<Msg>(256,width,696.0)
+            let sh = ui.FakeShell {}
+            refresh(mut s)
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let card = ui.key("app").child("main").child("quick").child("ram")
+            assert dracula.testing.click(mut scene, mut s, card, draw,
+                |mut state, move msg, move cmds| on(mut state, move msg, move cmds))
+            assert s.page == 3
+        }
+    }
+}
+
+test "tray-only scene trims and reopens the same page" {
+    provide { Proxy, ui.WindowHost } {
+        let s = State {}
+        let scene = ui.Scene.open<Msg>(256,1160.0,748.0)
+        let sh = ui.FakeShell {}
+        refresh(mut s)
+        s.page = 7
+        s.tray = true
+        let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert scene.rect_of(ui.key("app")) is .Some(_)
+        send(mut scene, mut s, .Tray(51,0))
+        let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        scene.trim()
+        assert scene.rect_of(ui.key("trayOnly")) is .Some(_)
+        assert scene.rect_of(ui.key("app")) is .None
+        send(mut scene, mut s, .Tray(50,0))
+        let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert scene.rect_of(ui.key("app")) is .Some(_)
+        assert !s.hidden && s.page == 7
+    }
+}

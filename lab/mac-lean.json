@@ -1,0 +1,2940 @@
+{
+  "device": "M1 Pro / arm64 / macOS 27.3",
+  "timestamp_local_date": "2026-12-29",
+  "blood": "0.0.26",
+  "memory": "proc_pid_rusage, bytes for thresholds and *_bytes, MiB for *_mib. Each phase reports sample medians. 'medians' aggregates three trials using median of the trial medians.",
+  "release": {
+    "mihomo": "ab7097e9c93227b6f60db8640b3a5057d87e6120ccaaced8f3a4f2381569618d",
+    "xray-rust": "9a27b2f28d9cdbe86ec783b6241a24d766649cb9d0f8c15e3506c12c9c81b29c",
+    "MimoTrip-ui": "e1aa961278cc21eb25add7f7cbc33026d0c0c53452d2c5dbd2bcb8be68320e9b",
+    "MimoTrip": "c930491dfd30a7bdebf1d4a763d8df22cc2a1127837249a0471027c3714ff0b0",
+    "sing-box": "031dab3f8884f668a74c3117e94f5dc1af01130ee6034b1a3a358fbc39e06345",
+    "mimo-lite": "1338a6a5bed0d64d048a0625a76ec68426c7723bddcd49cbf4636f5ccd6f857d",
+    "xray": "382a6da7ba6f36ae88bc2e44bc72d2cf2d22c5f8d18e5f7473bc8121b214afad",
+    "mimo-inspect": "16f04c3ef74d01adbb973493321c9ffc71e3e457feb2dc03b435dc09333047ff"
+  },
+  "release_archive_sha256": "0fcd2cadecfe55e076f460dd3e42867d3c7b049217f6756d052b71b696d79df1",
+  "previous_release_archive_sha256": "5f603db4b1e866b5003247f08349dbd41f695b574cf44ce7c63b31658982feec",
+  "host_note": "Test-only host observes the real UI using private pipes. Four process sum includes host, UI/menu, core, /bin/sh guard. No TUN or system proxy. Test windows were visible but not key. One loopback SOCKS stream.",
+  "rss_limits_exclusive_bytes": {
+    "ui": 50000000,
+    "sum": 100000000
+  },
+  "max_visible_sample_bytes": {
+    "rust-lite": {
+      "ui": 71729152,
+      "sum": 84770816
+    },
+    "xray": {
+      "ui": 71942144,
+      "sum": 107970560
+    },
+    "mihomo": {
+      "ui": 71778304,
+      "sum": 115671040
+    },
+    "sing-box": {
+      "ui": 71745536,
+      "sum": 120455168
+    }
+  },
+  "medians": {
+    "rust-lite": {
+      "open": {
+        "sum": {
+          "rss_mib": 80.547,
+          "footprint_mib": 45.033
+        },
+        "ui": {
+          "rss_mib": 68.125,
+          "footprint_mib": 40.313
+        },
+        "host": {
+          "rss_mib": 5.359,
+          "footprint_mib": 2.063
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 5.188,
+          "footprint_mib": 1.438
+        }
+      },
+      "hidden": {
+        "sum": {
+          "rss_mib": 50.938,
+          "footprint_mib": 12.283
+        },
+        "host": {
+          "rss_mib": 5.422,
+          "footprint_mib": 2.125
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "menu": {
+          "rss_mib": 38.484,
+          "footprint_mib": 7.532
+        },
+        "core": {
+          "rss_mib": 5.188,
+          "footprint_mib": 1.438
+        }
+      },
+      "restored": {
+        "sum": {
+          "rss_mib": 79.234,
+          "footprint_mib": 44.22
+        },
+        "ui": {
+          "rss_mib": 66.766,
+          "footprint_mib": 39.454
+        },
+        "host": {
+          "rss_mib": 5.438,
+          "footprint_mib": 2.141
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 5.188,
+          "footprint_mib": 1.438
+        }
+      },
+      "hide_ms": 560.84,
+      "restore_ms": 525.01,
+      "crash_to_menu_ms": 265.91,
+      "crash_restore_ms": 514.68
+    },
+    "xray": {
+      "open": {
+        "sum": {
+          "rss_mib": 102.547,
+          "footprint_mib": 55.346
+        },
+        "ui": {
+          "rss_mib": 68.234,
+          "footprint_mib": 40.266
+        },
+        "host": {
+          "rss_mib": 5.328,
+          "footprint_mib": 2.063
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 27.141,
+          "footprint_mib": 11.86
+        }
+      },
+      "hidden": {
+        "sum": {
+          "rss_mib": 72.641,
+          "footprint_mib": 22.517
+        },
+        "host": {
+          "rss_mib": 5.359,
+          "footprint_mib": 2.11
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "menu": {
+          "rss_mib": 38.422,
+          "footprint_mib": 7.501
+        },
+        "core": {
+          "rss_mib": 27.141,
+          "footprint_mib": 11.86
+        }
+      },
+      "restored": {
+        "sum": {
+          "rss_mib": 101.219,
+          "footprint_mib": 54.596
+        },
+        "ui": {
+          "rss_mib": 66.828,
+          "footprint_mib": 39.516
+        },
+        "host": {
+          "rss_mib": 5.422,
+          "footprint_mib": 2.157
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 27.141,
+          "footprint_mib": 11.86
+        }
+      },
+      "hide_ms": 595.21,
+      "restore_ms": 529.46,
+      "crash_to_menu_ms": 259.76,
+      "crash_restore_ms": 502.19
+    },
+    "mihomo": {
+      "open": {
+        "sum": {
+          "rss_mib": 109.547,
+          "footprint_mib": 59.955
+        },
+        "ui": {
+          "rss_mib": 68.125,
+          "footprint_mib": 40.376
+        },
+        "host": {
+          "rss_mib": 5.352,
+          "footprint_mib": 2.055
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 34.234,
+          "footprint_mib": 16.391
+        }
+      },
+      "hidden": {
+        "sum": {
+          "rss_mib": 80.0,
+          "footprint_mib": 27.221
+        },
+        "host": {
+          "rss_mib": 5.406,
+          "footprint_mib": 2.11
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "menu": {
+          "rss_mib": 38.406,
+          "footprint_mib": 7.454
+        },
+        "core": {
+          "rss_mib": 34.312,
+          "footprint_mib": 16.454
+        }
+      },
+      "restored": {
+        "sum": {
+          "rss_mib": 108.438,
+          "footprint_mib": 59.314
+        },
+        "ui": {
+          "rss_mib": 66.75,
+          "footprint_mib": 39.47
+        },
+        "host": {
+          "rss_mib": 5.422,
+          "footprint_mib": 2.125
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 34.312,
+          "footprint_mib": 16.454
+        }
+      },
+      "hide_ms": 566.61,
+      "restore_ms": 503.55,
+      "crash_to_menu_ms": 249.08,
+      "crash_restore_ms": 506.57
+    },
+    "sing-box": {
+      "open": {
+        "sum": {
+          "rss_mib": 114.312,
+          "footprint_mib": 55.486
+        },
+        "ui": {
+          "rss_mib": 68.125,
+          "footprint_mib": 40.376
+        },
+        "host": {
+          "rss_mib": 5.422,
+          "footprint_mib": 2.125
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 38.922,
+          "footprint_mib": 11.876
+        }
+      },
+      "hidden": {
+        "sum": {
+          "rss_mib": 84.766,
+          "footprint_mib": 22.768
+        },
+        "host": {
+          "rss_mib": 5.438,
+          "footprint_mib": 2.141
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "menu": {
+          "rss_mib": 38.5,
+          "footprint_mib": 7.532
+        },
+        "core": {
+          "rss_mib": 39.031,
+          "footprint_mib": 11.985
+        }
+      },
+      "restored": {
+        "sum": {
+          "rss_mib": 113.234,
+          "footprint_mib": 54.986
+        },
+        "ui": {
+          "rss_mib": 66.75,
+          "footprint_mib": 39.501
+        },
+        "host": {
+          "rss_mib": 5.469,
+          "footprint_mib": 2.172
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 39.172,
+          "footprint_mib": 12.126
+        }
+      },
+      "hide_ms": 574.98,
+      "restore_ms": 542.66,
+      "crash_to_menu_ms": 247.71,
+      "crash_restore_ms": 524.84
+    }
+  },
+  "measurements": [
+    {
+      "engine": "xray",
+      "core_sha256": "382a6da7ba6f36ae88bc2e44bc72d2cf2d22c5f8d18e5f7473bc8121b214afad",
+      "sha256": {
+        "MimoTrip": "46baefe6d2a320ef71fceeb767523c0c8d6c73f05a8585bae16968c538204f49",
+        "MimoTrip-ui": "e1aa961278cc21eb25add7f7cbc33026d0c0c53452d2c5dbd2bcb8be68320e9b",
+        "xray": "382a6da7ba6f36ae88bc2e44bc72d2cf2d22c5f8d18e5f7473bc8121b214afad"
+      },
+      "open": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.328,
+          "footprint_mib": 2.063
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 26.641,
+          "footprint_mib": 11.641
+        },
+        "ui": {
+          "rss_mib": 68.203,
+          "footprint_mib": 40.266
+        },
+        "sum": {
+          "rss_mib": 102.0,
+          "footprint_mib": 55.158
+        },
+        "peak_sample": {
+          "rss_mib": 102.203,
+          "footprint_mib": 68.721
+        },
+        "max_rss_bytes": {
+          "ui": 71712768,
+          "sum": 107167744
+        }
+      },
+      "hide_ms": 673.87,
+      "hidden": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": false,
+        "pixels": [
+          0,
+          0
+        ],
+        "host": {
+          "rss_mib": 5.375,
+          "footprint_mib": 2.11
+        },
+        "menu": {
+          "rss_mib": 38.438,
+          "footprint_mib": 7.501
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 26.641,
+          "footprint_mib": 11.641
+        },
+        "sum": {
+          "rss_mib": 72.297,
+          "footprint_mib": 22.439
+        },
+        "peak_sample": {
+          "rss_mib": 72.297,
+          "footprint_mib": 22.439
+        }
+      },
+      "restore_ms": 586.68,
+      "restored": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.422,
+          "footprint_mib": 2.157
+        },
+        "ui": {
+          "rss_mib": 66.828,
+          "footprint_mib": 39.516
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 26.641,
+          "footprint_mib": 11.641
+        },
+        "sum": {
+          "rss_mib": 100.734,
+          "footprint_mib": 54.502
+        },
+        "peak_sample": {
+          "rss_mib": 100.734,
+          "footprint_mib": 68.064
+        },
+        "max_rss_bytes": {
+          "ui": 70074368,
+          "sum": 105627648
+        }
+      },
+      "crash_to_menu_ms": 244.82,
+      "crash_restore_ms": 502.19,
+      "same_stream_echoes": 10,
+      "restarted_echoes": 1,
+      "hidden_quit": true
+    },
+    {
+      "engine": "sing-box",
+      "core_sha256": "031dab3f8884f668a74c3117e94f5dc1af01130ee6034b1a3a358fbc39e06345",
+      "sha256": {
+        "MimoTrip": "46baefe6d2a320ef71fceeb767523c0c8d6c73f05a8585bae16968c538204f49",
+        "MimoTrip-ui": "e1aa961278cc21eb25add7f7cbc33026d0c0c53452d2c5dbd2bcb8be68320e9b",
+        "sing-box": "031dab3f8884f668a74c3117e94f5dc1af01130ee6034b1a3a358fbc39e06345"
+      },
+      "open": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.422,
+          "footprint_mib": 2.125
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 38.922,
+          "footprint_mib": 11.876
+        },
+        "ui": {
+          "rss_mib": 68.125,
+          "footprint_mib": 40.298
+        },
+        "sum": {
+          "rss_mib": 114.312,
+          "footprint_mib": 55.486
+        },
+        "peak_sample": {
+          "rss_mib": 114.516,
+          "footprint_mib": 69.049
+        },
+        "max_rss_bytes": {
+          "ui": 71647232,
+          "sum": 120078336
+        }
+      },
+      "hide_ms": 555.17,
+      "hidden": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": false,
+        "pixels": [
+          0,
+          0
+        ],
+        "host": {
+          "rss_mib": 5.5,
+          "footprint_mib": 2.203
+        },
+        "menu": {
+          "rss_mib": 38.391,
+          "footprint_mib": 7.391
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 39.031,
+          "footprint_mib": 11.985
+        },
+        "sum": {
+          "rss_mib": 84.766,
+          "footprint_mib": 22.768
+        },
+        "peak_sample": {
+          "rss_mib": 84.766,
+          "footprint_mib": 22.768
+        }
+      },
+      "restore_ms": 852.74,
+      "restored": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.516,
+          "footprint_mib": 2.219
+        },
+        "ui": {
+          "rss_mib": 66.703,
+          "footprint_mib": 39.454
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 39.172,
+          "footprint_mib": 12.126
+        },
+        "sum": {
+          "rss_mib": 113.234,
+          "footprint_mib": 54.986
+        },
+        "peak_sample": {
+          "rss_mib": 113.25,
+          "footprint_mib": 68.565
+        },
+        "max_rss_bytes": {
+          "ui": 69959680,
+          "sum": 118751232
+        }
+      },
+      "crash_to_menu_ms": 243.98,
+      "crash_restore_ms": 613.09,
+      "same_stream_echoes": 10,
+      "restarted_echoes": 1,
+      "hidden_quit": true
+    },
+    {
+      "engine": "mihomo",
+      "core_sha256": "ab7097e9c93227b6f60db8640b3a5057d87e6120ccaaced8f3a4f2381569618d",
+      "sha256": {
+        "MimoTrip": "46baefe6d2a320ef71fceeb767523c0c8d6c73f05a8585bae16968c538204f49",
+        "MimoTrip-ui": "e1aa961278cc21eb25add7f7cbc33026d0c0c53452d2c5dbd2bcb8be68320e9b",
+        "mihomo": "ab7097e9c93227b6f60db8640b3a5057d87e6120ccaaced8f3a4f2381569618d"
+      },
+      "open": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.344,
+          "footprint_mib": 2.032
+        },
+        "guard": {
+          "rss_mib": 1.875,
+          "footprint_mib": 1.219
+        },
+        "core": {
+          "rss_mib": 34.234,
+          "footprint_mib": 16.391
+        },
+        "ui": {
+          "rss_mib": 68.125,
+          "footprint_mib": 40.313
+        },
+        "sum": {
+          "rss_mib": 109.547,
+          "footprint_mib": 59.955
+        },
+        "peak_sample": {
+          "rss_mib": 109.828,
+          "footprint_mib": 73.533
+        },
+        "max_rss_bytes": {
+          "ui": 71680000,
+          "sum": 115163136
+        }
+      },
+      "hide_ms": 559.4,
+      "hidden": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": false,
+        "pixels": [
+          0,
+          0
+        ],
+        "host": {
+          "rss_mib": 5.406,
+          "footprint_mib": 2.094
+        },
+        "menu": {
+          "rss_mib": 38.406,
+          "footprint_mib": 7.454
+        },
+        "guard": {
+          "rss_mib": 1.875,
+          "footprint_mib": 1.219
+        },
+        "core": {
+          "rss_mib": 34.312,
+          "footprint_mib": 16.454
+        },
+        "sum": {
+          "rss_mib": 80.0,
+          "footprint_mib": 27.221
+        },
+        "peak_sample": {
+          "rss_mib": 80.0,
+          "footprint_mib": 27.221
+        }
+      },
+      "restore_ms": 484.86,
+      "restored": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.422,
+          "footprint_mib": 2.11
+        },
+        "ui": {
+          "rss_mib": 66.828,
+          "footprint_mib": 39.532
+        },
+        "guard": {
+          "rss_mib": 1.875,
+          "footprint_mib": 1.219
+        },
+        "core": {
+          "rss_mib": 34.312,
+          "footprint_mib": 16.454
+        },
+        "sum": {
+          "rss_mib": 108.438,
+          "footprint_mib": 59.314
+        },
+        "peak_sample": {
+          "rss_mib": 108.438,
+          "footprint_mib": 72.877
+        },
+        "max_rss_bytes": {
+          "ui": 70074368,
+          "sum": 113704960
+        }
+      },
+      "crash_to_menu_ms": 248.65,
+      "crash_restore_ms": 506.57,
+      "same_stream_echoes": 10,
+      "restarted_echoes": 1,
+      "hidden_quit": true
+    },
+    {
+      "engine": "rust-lite",
+      "core_sha256": "9a27b2f28d9cdbe86ec783b6241a24d766649cb9d0f8c15e3506c12c9c81b29c",
+      "sha256": {
+        "MimoTrip": "46baefe6d2a320ef71fceeb767523c0c8d6c73f05a8585bae16968c538204f49",
+        "MimoTrip-ui": "e1aa961278cc21eb25add7f7cbc33026d0c0c53452d2c5dbd2bcb8be68320e9b",
+        "xray-rust": "9a27b2f28d9cdbe86ec783b6241a24d766649cb9d0f8c15e3506c12c9c81b29c"
+      },
+      "open": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.359,
+          "footprint_mib": 2.063
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 5.188,
+          "footprint_mib": 1.438
+        },
+        "ui": {
+          "rss_mib": 68.094,
+          "footprint_mib": 40.313
+        },
+        "sum": {
+          "rss_mib": 80.484,
+          "footprint_mib": 45.002
+        },
+        "peak_sample": {
+          "rss_mib": 80.672,
+          "footprint_mib": 58.58
+        },
+        "max_rss_bytes": {
+          "ui": 71581696,
+          "sum": 84590592
+        }
+      },
+      "hide_ms": 536.59,
+      "hidden": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": false,
+        "pixels": [
+          0,
+          0
+        ],
+        "host": {
+          "rss_mib": 5.422,
+          "footprint_mib": 2.125
+        },
+        "menu": {
+          "rss_mib": 38.484,
+          "footprint_mib": 7.532
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 5.188,
+          "footprint_mib": 1.438
+        },
+        "sum": {
+          "rss_mib": 50.938,
+          "footprint_mib": 12.283
+        },
+        "peak_sample": {
+          "rss_mib": 50.938,
+          "footprint_mib": 12.283
+        }
+      },
+      "restore_ms": 525.01,
+      "restored": {
+        "samples": 22,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.438,
+          "footprint_mib": 2.141
+        },
+        "ui": {
+          "rss_mib": 66.766,
+          "footprint_mib": 39.454
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 5.188,
+          "footprint_mib": 1.438
+        },
+        "sum": {
+          "rss_mib": 79.234,
+          "footprint_mib": 44.22
+        },
+        "peak_sample": {
+          "rss_mib": 79.234,
+          "footprint_mib": 57.783
+        },
+        "max_rss_bytes": {
+          "ui": 70008832,
+          "sum": 83083264
+        }
+      },
+      "crash_to_menu_ms": 268.22,
+      "crash_restore_ms": 530.5,
+      "same_stream_echoes": 10,
+      "restarted_echoes": 1,
+      "hidden_quit": true
+    },
+    {
+      "engine": "xray",
+      "core_sha256": "382a6da7ba6f36ae88bc2e44bc72d2cf2d22c5f8d18e5f7473bc8121b214afad",
+      "sha256": {
+        "MimoTrip": "46baefe6d2a320ef71fceeb767523c0c8d6c73f05a8585bae16968c538204f49",
+        "MimoTrip-ui": "e1aa961278cc21eb25add7f7cbc33026d0c0c53452d2c5dbd2bcb8be68320e9b",
+        "xray": "382a6da7ba6f36ae88bc2e44bc72d2cf2d22c5f8d18e5f7473bc8121b214afad"
+      },
+      "open": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.328,
+          "footprint_mib": 2.063
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 27.141,
+          "footprint_mib": 11.891
+        },
+        "ui": {
+          "rss_mib": 68.234,
+          "footprint_mib": 40.204
+        },
+        "sum": {
+          "rss_mib": 102.547,
+          "footprint_mib": 55.346
+        },
+        "peak_sample": {
+          "rss_mib": 102.75,
+          "footprint_mib": 68.908
+        },
+        "max_rss_bytes": {
+          "ui": 71761920,
+          "sum": 107741184
+        }
+      },
+      "hide_ms": 595.21,
+      "hidden": {
+        "samples": 22,
+        "active": false,
+        "key": false,
+        "visible": false,
+        "pixels": [
+          0,
+          0
+        ],
+        "host": {
+          "rss_mib": 5.344,
+          "footprint_mib": 2.078
+        },
+        "menu": {
+          "rss_mib": 38.312,
+          "footprint_mib": 7.36
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 27.141,
+          "footprint_mib": 11.891
+        },
+        "sum": {
+          "rss_mib": 72.641,
+          "footprint_mib": 22.517
+        },
+        "peak_sample": {
+          "rss_mib": 72.641,
+          "footprint_mib": 22.517
+        }
+      },
+      "restore_ms": 529.46,
+      "restored": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.375,
+          "footprint_mib": 2.11
+        },
+        "ui": {
+          "rss_mib": 67.078,
+          "footprint_mib": 41.063
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 27.141,
+          "footprint_mib": 11.891
+        },
+        "sum": {
+          "rss_mib": 101.438,
+          "footprint_mib": 56.252
+        },
+        "peak_sample": {
+          "rss_mib": 101.438,
+          "footprint_mib": 69.814
+        },
+        "max_rss_bytes": {
+          "ui": 70336512,
+          "sum": 106364928
+        }
+      },
+      "crash_to_menu_ms": 259.76,
+      "crash_restore_ms": 494.91,
+      "same_stream_echoes": 10,
+      "restarted_echoes": 1,
+      "hidden_quit": true
+    },
+    {
+      "engine": "sing-box",
+      "core_sha256": "031dab3f8884f668a74c3117e94f5dc1af01130ee6034b1a3a358fbc39e06345",
+      "sha256": {
+        "MimoTrip": "46baefe6d2a320ef71fceeb767523c0c8d6c73f05a8585bae16968c538204f49",
+        "MimoTrip-ui": "e1aa961278cc21eb25add7f7cbc33026d0c0c53452d2c5dbd2bcb8be68320e9b",
+        "sing-box": "031dab3f8884f668a74c3117e94f5dc1af01130ee6034b1a3a358fbc39e06345"
+      },
+      "open": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.391,
+          "footprint_mib": 2.094
+        },
+        "guard": {
+          "rss_mib": 1.875,
+          "footprint_mib": 1.219
+        },
+        "core": {
+          "rss_mib": 38.594,
+          "footprint_mib": 11.766
+        },
+        "ui": {
+          "rss_mib": 68.203,
+          "footprint_mib": 40.376
+        },
+        "sum": {
+          "rss_mib": 114.047,
+          "footprint_mib": 55.455
+        },
+        "peak_sample": {
+          "rss_mib": 114.281,
+          "footprint_mib": 69.018
+        },
+        "max_rss_bytes": {
+          "ui": 71745536,
+          "sum": 119832576
+        }
+      },
+      "hide_ms": 574.98,
+      "hidden": {
+        "samples": 22,
+        "active": false,
+        "key": false,
+        "visible": false,
+        "pixels": [
+          0,
+          0
+        ],
+        "host": {
+          "rss_mib": 5.438,
+          "footprint_mib": 2.141
+        },
+        "menu": {
+          "rss_mib": 38.516,
+          "footprint_mib": 7.563
+        },
+        "guard": {
+          "rss_mib": 1.875,
+          "footprint_mib": 1.219
+        },
+        "core": {
+          "rss_mib": 38.594,
+          "footprint_mib": 11.766
+        },
+        "sum": {
+          "rss_mib": 84.422,
+          "footprint_mib": 22.689
+        },
+        "peak_sample": {
+          "rss_mib": 84.422,
+          "footprint_mib": 22.689
+        }
+      },
+      "restore_ms": 509.25,
+      "restored": {
+        "samples": 22,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.469,
+          "footprint_mib": 2.172
+        },
+        "ui": {
+          "rss_mib": 66.844,
+          "footprint_mib": 39.501
+        },
+        "guard": {
+          "rss_mib": 1.875,
+          "footprint_mib": 1.219
+        },
+        "core": {
+          "rss_mib": 38.734,
+          "footprint_mib": 11.797
+        },
+        "sum": {
+          "rss_mib": 112.922,
+          "footprint_mib": 54.69
+        },
+        "peak_sample": {
+          "rss_mib": 112.922,
+          "footprint_mib": 68.252
+        },
+        "max_rss_bytes": {
+          "ui": 70090752,
+          "sum": 118407168
+        }
+      },
+      "crash_to_menu_ms": 247.71,
+      "crash_restore_ms": 524.84,
+      "same_stream_echoes": 10,
+      "restarted_echoes": 1,
+      "hidden_quit": true
+    },
+    {
+      "engine": "mihomo",
+      "core_sha256": "ab7097e9c93227b6f60db8640b3a5057d87e6120ccaaced8f3a4f2381569618d",
+      "sha256": {
+        "MimoTrip": "46baefe6d2a320ef71fceeb767523c0c8d6c73f05a8585bae16968c538204f49",
+        "MimoTrip-ui": "e1aa961278cc21eb25add7f7cbc33026d0c0c53452d2c5dbd2bcb8be68320e9b",
+        "mihomo": "ab7097e9c93227b6f60db8640b3a5057d87e6120ccaaced8f3a4f2381569618d"
+      },
+      "open": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.359,
+          "footprint_mib": 2.078
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 34.656,
+          "footprint_mib": 16.688
+        },
+        "ui": {
+          "rss_mib": 68.25,
+          "footprint_mib": 41.751
+        },
+        "sum": {
+          "rss_mib": 110.109,
+          "footprint_mib": 61.705
+        },
+        "peak_sample": {
+          "rss_mib": 110.312,
+          "footprint_mib": 75.268
+        },
+        "max_rss_bytes": {
+          "ui": 71778304,
+          "sum": 115671040
+        }
+      },
+      "hide_ms": 566.61,
+      "hidden": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": false,
+        "pixels": [
+          0,
+          0
+        ],
+        "host": {
+          "rss_mib": 5.406,
+          "footprint_mib": 2.125
+        },
+        "menu": {
+          "rss_mib": 38.359,
+          "footprint_mib": 7.407
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 34.672,
+          "footprint_mib": 16.688
+        },
+        "sum": {
+          "rss_mib": 80.281,
+          "footprint_mib": 27.408
+        },
+        "peak_sample": {
+          "rss_mib": 80.281,
+          "footprint_mib": 27.408
+        }
+      },
+      "restore_ms": 517.06,
+      "restored": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.422,
+          "footprint_mib": 2.141
+        },
+        "ui": {
+          "rss_mib": 66.75,
+          "footprint_mib": 39.47
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 34.703,
+          "footprint_mib": 16.719
+        },
+        "sum": {
+          "rss_mib": 108.719,
+          "footprint_mib": 59.518
+        },
+        "peak_sample": {
+          "rss_mib": 108.719,
+          "footprint_mib": 73.08
+        },
+        "max_rss_bytes": {
+          "ui": 69992448,
+          "sum": 113999872
+        }
+      },
+      "crash_to_menu_ms": 264.58,
+      "crash_restore_ms": 492.62,
+      "same_stream_echoes": 10,
+      "restarted_echoes": 1,
+      "hidden_quit": true
+    },
+    {
+      "engine": "rust-lite",
+      "core_sha256": "9a27b2f28d9cdbe86ec783b6241a24d766649cb9d0f8c15e3506c12c9c81b29c",
+      "sha256": {
+        "MimoTrip": "46baefe6d2a320ef71fceeb767523c0c8d6c73f05a8585bae16968c538204f49",
+        "MimoTrip-ui": "e1aa961278cc21eb25add7f7cbc33026d0c0c53452d2c5dbd2bcb8be68320e9b",
+        "xray-rust": "9a27b2f28d9cdbe86ec783b6241a24d766649cb9d0f8c15e3506c12c9c81b29c"
+      },
+      "open": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.344,
+          "footprint_mib": 2.047
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 5.234,
+          "footprint_mib": 1.485
+        },
+        "ui": {
+          "rss_mib": 68.125,
+          "footprint_mib": 40.313
+        },
+        "sum": {
+          "rss_mib": 80.547,
+          "footprint_mib": 45.033
+        },
+        "peak_sample": {
+          "rss_mib": 80.75,
+          "footprint_mib": 58.611
+        },
+        "max_rss_bytes": {
+          "ui": 71614464,
+          "sum": 84672512
+        }
+      },
+      "hide_ms": 560.84,
+      "hidden": {
+        "samples": 22,
+        "active": false,
+        "key": false,
+        "visible": false,
+        "pixels": [
+          0,
+          0
+        ],
+        "host": {
+          "rss_mib": 5.406,
+          "footprint_mib": 2.11
+        },
+        "menu": {
+          "rss_mib": 38.375,
+          "footprint_mib": 7.423
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 5.234,
+          "footprint_mib": 1.485
+        },
+        "sum": {
+          "rss_mib": 50.859,
+          "footprint_mib": 12.205
+        },
+        "peak_sample": {
+          "rss_mib": 50.859,
+          "footprint_mib": 12.205
+        }
+      },
+      "restore_ms": 497.15,
+      "restored": {
+        "samples": 22,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.406,
+          "footprint_mib": 2.11
+        },
+        "ui": {
+          "rss_mib": 66.781,
+          "footprint_mib": 39.313
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 5.234,
+          "footprint_mib": 1.485
+        },
+        "sum": {
+          "rss_mib": 79.266,
+          "footprint_mib": 44.095
+        },
+        "peak_sample": {
+          "rss_mib": 79.266,
+          "footprint_mib": 57.658
+        },
+        "max_rss_bytes": {
+          "ui": 70025216,
+          "sum": 83116032
+        }
+      },
+      "crash_to_menu_ms": 265.91,
+      "crash_restore_ms": 514.68,
+      "same_stream_echoes": 10,
+      "restarted_echoes": 1,
+      "hidden_quit": true
+    },
+    {
+      "engine": "xray",
+      "core_sha256": "382a6da7ba6f36ae88bc2e44bc72d2cf2d22c5f8d18e5f7473bc8121b214afad",
+      "sha256": {
+        "MimoTrip": "46baefe6d2a320ef71fceeb767523c0c8d6c73f05a8585bae16968c538204f49",
+        "MimoTrip-ui": "e1aa961278cc21eb25add7f7cbc33026d0c0c53452d2c5dbd2bcb8be68320e9b",
+        "xray": "382a6da7ba6f36ae88bc2e44bc72d2cf2d22c5f8d18e5f7473bc8121b214afad"
+      },
+      "open": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.328,
+          "footprint_mib": 2.078
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 27.188,
+          "footprint_mib": 11.86
+        },
+        "ui": {
+          "rss_mib": 68.406,
+          "footprint_mib": 41.845
+        },
+        "sum": {
+          "rss_mib": 102.766,
+          "footprint_mib": 56.971
+        },
+        "peak_sample": {
+          "rss_mib": 102.969,
+          "footprint_mib": 70.533
+        },
+        "max_rss_bytes": {
+          "ui": 71942144,
+          "sum": 107970560
+        }
+      },
+      "hide_ms": 582.33,
+      "hidden": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": false,
+        "pixels": [
+          0,
+          0
+        ],
+        "host": {
+          "rss_mib": 5.359,
+          "footprint_mib": 2.11
+        },
+        "menu": {
+          "rss_mib": 38.422,
+          "footprint_mib": 7.563
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 27.188,
+          "footprint_mib": 11.86
+        },
+        "sum": {
+          "rss_mib": 72.812,
+          "footprint_mib": 22.721
+        },
+        "peak_sample": {
+          "rss_mib": 72.812,
+          "footprint_mib": 22.721
+        }
+      },
+      "restore_ms": 381.02,
+      "restored": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.438,
+          "footprint_mib": 2.188
+        },
+        "ui": {
+          "rss_mib": 66.75,
+          "footprint_mib": 39.36
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 27.188,
+          "footprint_mib": 11.86
+        },
+        "sum": {
+          "rss_mib": 101.219,
+          "footprint_mib": 54.596
+        },
+        "peak_sample": {
+          "rss_mib": 101.219,
+          "footprint_mib": 68.158
+        },
+        "max_rss_bytes": {
+          "ui": 69992448,
+          "sum": 106135552
+        }
+      },
+      "crash_to_menu_ms": 273.98,
+      "crash_restore_ms": 505.88,
+      "same_stream_echoes": 10,
+      "restarted_echoes": 1,
+      "hidden_quit": true
+    },
+    {
+      "engine": "sing-box",
+      "core_sha256": "031dab3f8884f668a74c3117e94f5dc1af01130ee6034b1a3a358fbc39e06345",
+      "sha256": {
+        "MimoTrip": "46baefe6d2a320ef71fceeb767523c0c8d6c73f05a8585bae16968c538204f49",
+        "MimoTrip-ui": "e1aa961278cc21eb25add7f7cbc33026d0c0c53452d2c5dbd2bcb8be68320e9b",
+        "sing-box": "031dab3f8884f668a74c3117e94f5dc1af01130ee6034b1a3a358fbc39e06345"
+      },
+      "open": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.422,
+          "footprint_mib": 2.125
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 39.375,
+          "footprint_mib": 12.266
+        },
+        "ui": {
+          "rss_mib": 68.031,
+          "footprint_mib": 40.391
+        },
+        "sum": {
+          "rss_mib": 114.656,
+          "footprint_mib": 55.971
+        },
+        "peak_sample": {
+          "rss_mib": 114.875,
+          "footprint_mib": 69.533
+        },
+        "max_rss_bytes": {
+          "ui": 71548928,
+          "sum": 120455168
+        }
+      },
+      "hide_ms": 585.51,
+      "hidden": {
+        "samples": 22,
+        "active": false,
+        "key": false,
+        "visible": false,
+        "pixels": [
+          0,
+          0
+        ],
+        "host": {
+          "rss_mib": 5.438,
+          "footprint_mib": 2.141
+        },
+        "menu": {
+          "rss_mib": 38.5,
+          "footprint_mib": 7.532
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 39.375,
+          "footprint_mib": 12.266
+        },
+        "sum": {
+          "rss_mib": 85.156,
+          "footprint_mib": 23.127
+        },
+        "peak_sample": {
+          "rss_mib": 85.156,
+          "footprint_mib": 23.127
+        }
+      },
+      "restore_ms": 542.66,
+      "restored": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.438,
+          "footprint_mib": 2.141
+        },
+        "ui": {
+          "rss_mib": 66.75,
+          "footprint_mib": 39.516
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 39.406,
+          "footprint_mib": 12.298
+        },
+        "sum": {
+          "rss_mib": 113.438,
+          "footprint_mib": 55.143
+        },
+        "peak_sample": {
+          "rss_mib": 113.438,
+          "footprint_mib": 68.705
+        },
+        "max_rss_bytes": {
+          "ui": 69992448,
+          "sum": 118947840
+        }
+      },
+      "crash_to_menu_ms": 276.02,
+      "crash_restore_ms": 492.83,
+      "same_stream_echoes": 10,
+      "restarted_echoes": 1,
+      "hidden_quit": true
+    },
+    {
+      "engine": "mihomo",
+      "core_sha256": "ab7097e9c93227b6f60db8640b3a5057d87e6120ccaaced8f3a4f2381569618d",
+      "sha256": {
+        "MimoTrip": "46baefe6d2a320ef71fceeb767523c0c8d6c73f05a8585bae16968c538204f49",
+        "MimoTrip-ui": "e1aa961278cc21eb25add7f7cbc33026d0c0c53452d2c5dbd2bcb8be68320e9b",
+        "mihomo": "ab7097e9c93227b6f60db8640b3a5057d87e6120ccaaced8f3a4f2381569618d"
+      },
+      "open": {
+        "samples": 22,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.352,
+          "footprint_mib": 2.055
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 33.969,
+          "footprint_mib": 16.219
+        },
+        "ui": {
+          "rss_mib": 68.023,
+          "footprint_mib": 40.376
+        },
+        "sum": {
+          "rss_mib": 109.18,
+          "footprint_mib": 59.83
+        },
+        "peak_sample": {
+          "rss_mib": 109.422,
+          "footprint_mib": 73.408
+        },
+        "max_rss_bytes": {
+          "ui": 71565312,
+          "sum": 114737152
+        }
+      },
+      "hide_ms": 628.42,
+      "hidden": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": false,
+        "pixels": [
+          0,
+          0
+        ],
+        "host": {
+          "rss_mib": 5.406,
+          "footprint_mib": 2.11
+        },
+        "menu": {
+          "rss_mib": 38.422,
+          "footprint_mib": 7.454
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 33.984,
+          "footprint_mib": 16.219
+        },
+        "sum": {
+          "rss_mib": 79.656,
+          "footprint_mib": 26.971
+        },
+        "peak_sample": {
+          "rss_mib": 79.672,
+          "footprint_mib": 26.986
+        }
+      },
+      "restore_ms": 503.55,
+      "restored": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.422,
+          "footprint_mib": 2.125
+        },
+        "ui": {
+          "rss_mib": 66.75,
+          "footprint_mib": 39.438
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "core": {
+          "rss_mib": 33.984,
+          "footprint_mib": 16.219
+        },
+        "sum": {
+          "rss_mib": 108.0,
+          "footprint_mib": 58.971
+        },
+        "peak_sample": {
+          "rss_mib": 108.0,
+          "footprint_mib": 72.533
+        },
+        "max_rss_bytes": {
+          "ui": 69992448,
+          "sum": 113246208
+        }
+      },
+      "crash_to_menu_ms": 249.08,
+      "crash_restore_ms": 508.38,
+      "same_stream_echoes": 10,
+      "restarted_echoes": 1,
+      "hidden_quit": true
+    },
+    {
+      "engine": "rust-lite",
+      "core_sha256": "9a27b2f28d9cdbe86ec783b6241a24d766649cb9d0f8c15e3506c12c9c81b29c",
+      "sha256": {
+        "MimoTrip": "46baefe6d2a320ef71fceeb767523c0c8d6c73f05a8585bae16968c538204f49",
+        "MimoTrip-ui": "e1aa961278cc21eb25add7f7cbc33026d0c0c53452d2c5dbd2bcb8be68320e9b",
+        "xray-rust": "9a27b2f28d9cdbe86ec783b6241a24d766649cb9d0f8c15e3506c12c9c81b29c"
+      },
+      "open": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.391,
+          "footprint_mib": 2.094
+        },
+        "guard": {
+          "rss_mib": 1.859,
+          "footprint_mib": 1.203
+        },
+        "core": {
+          "rss_mib": 5.188,
+          "footprint_mib": 1.438
+        },
+        "ui": {
+          "rss_mib": 68.203,
+          "footprint_mib": 40.391
+        },
+        "sum": {
+          "rss_mib": 80.641,
+          "footprint_mib": 45.127
+        },
+        "peak_sample": {
+          "rss_mib": 80.844,
+          "footprint_mib": 58.689
+        },
+        "max_rss_bytes": {
+          "ui": 71729152,
+          "sum": 84770816
+        }
+      },
+      "hide_ms": 583.44,
+      "hidden": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": false,
+        "pixels": [
+          0,
+          0
+        ],
+        "host": {
+          "rss_mib": 5.422,
+          "footprint_mib": 2.125
+        },
+        "menu": {
+          "rss_mib": 38.531,
+          "footprint_mib": 7.641
+        },
+        "guard": {
+          "rss_mib": 1.859,
+          "footprint_mib": 1.203
+        },
+        "core": {
+          "rss_mib": 5.188,
+          "footprint_mib": 1.438
+        },
+        "sum": {
+          "rss_mib": 51.0,
+          "footprint_mib": 12.408
+        },
+        "peak_sample": {
+          "rss_mib": 51.0,
+          "footprint_mib": 12.408
+        }
+      },
+      "restore_ms": 553.9,
+      "restored": {
+        "samples": 21,
+        "active": false,
+        "key": false,
+        "visible": true,
+        "pixels": [
+          2320,
+          1496
+        ],
+        "host": {
+          "rss_mib": 5.469,
+          "footprint_mib": 2.172
+        },
+        "ui": {
+          "rss_mib": 66.672,
+          "footprint_mib": 39.548
+        },
+        "guard": {
+          "rss_mib": 1.859,
+          "footprint_mib": 1.203
+        },
+        "core": {
+          "rss_mib": 5.188,
+          "footprint_mib": 1.438
+        },
+        "sum": {
+          "rss_mib": 79.188,
+          "footprint_mib": 44.361
+        },
+        "peak_sample": {
+          "rss_mib": 79.203,
+          "footprint_mib": 57.939
+        },
+        "max_rss_bytes": {
+          "ui": 69926912,
+          "sum": 83050496
+        }
+      },
+      "crash_to_menu_ms": 260.07,
+      "crash_restore_ms": 499.01,
+      "same_stream_echoes": 10,
+      "restarted_echoes": 1,
+      "hidden_quit": true
+    }
+  ],
+  "metal_isolated": {
+    "pixels": [
+      2320,
+      1496
+    ],
+    "pages": [
+      {
+        "page": 0,
+        "changed": 0,
+        "max_delta": 0,
+        "mae": 0.0,
+        "render_us": {
+          "p50": 3008,
+          "p95": 3869,
+          "p99": 3983,
+          "max": 4199
+        }
+      },
+      {
+        "page": 1,
+        "changed": 0,
+        "max_delta": 0,
+        "mae": 0.0,
+        "render_us": {
+          "p50": 1621,
+          "p95": 1983,
+          "p99": 2066,
+          "max": 2099
+        }
+      },
+      {
+        "page": 2,
+        "changed": 0,
+        "max_delta": 0,
+        "mae": 0.0,
+        "render_us": {
+          "p50": 1491,
+          "p95": 1538,
+          "p99": 1854,
+          "max": 1951
+        }
+      },
+      {
+        "page": 3,
+        "changed": 0,
+        "max_delta": 0,
+        "mae": 0.0,
+        "render_us": {
+          "p50": 1769,
+          "p95": 1812,
+          "p99": 2224,
+          "max": 2244
+        }
+      },
+      {
+        "page": 4,
+        "changed": 0,
+        "max_delta": 0,
+        "mae": 0.0,
+        "render_us": {
+          "p50": 1385,
+          "p95": 1867,
+          "p99": 2074,
+          "max": 2081
+        }
+      },
+      {
+        "page": 5,
+        "changed": 0,
+        "max_delta": 0,
+        "mae": 0.0,
+        "render_us": {
+          "p50": 1545,
+          "p95": 1615,
+          "p99": 2001,
+          "max": 2316
+        }
+      },
+      {
+        "page": 6,
+        "changed": 0,
+        "max_delta": 0,
+        "mae": 0.0,
+        "render_us": {
+          "p50": 1370,
+          "p95": 1722,
+          "p99": 2034,
+          "max": 2042
+        }
+      },
+      {
+        "page": 7,
+        "changed": 0,
+        "max_delta": 0,
+        "mae": 0.0,
+        "render_us": {
+          "p50": 1889,
+          "p95": 1931,
+          "p99": 2923,
+          "max": 2936
+        }
+      },
+      {
+        "page": 8,
+        "changed": 0,
+        "max_delta": 0,
+        "mae": 0.0,
+        "render_us": {
+          "p50": 4102,
+          "p95": 4153,
+          "p99": 4182,
+          "max": 4190
+        }
+      },
+      {
+        "page": 9,
+        "changed": 0,
+        "max_delta": 0,
+        "mae": 0.0,
+        "render_us": {
+          "p50": 1569,
+          "p95": 1589,
+          "p99": 1601,
+          "max": 1632
+        }
+      },
+      {
+        "page": 10,
+        "changed": 0,
+        "max_delta": 0,
+        "mae": 0.0,
+        "render_us": {
+          "p50": 1320,
+          "p95": 1364,
+          "p99": 1618,
+          "max": 1641
+        }
+      }
+    ],
+    "clicks": {
+      "standalone_stock": {
+        "samples": 100,
+        "milliseconds": {
+          "p50": 9.75,
+          "p95": 17.654,
+          "p99": 22.015,
+          "p100": 22.352
+        },
+        "ui_bytes": {
+          "initial": {
+            "rss": 4718592,
+            "internal": 1638400,
+            "external": 3080192,
+            "reusable": 0
+          },
+          "app": {
+            "rss": 24477696,
+            "internal": 5685248,
+            "external": 18792448,
+            "reusable": 0
+          },
+          "menu": {
+            "rss": 31408128,
+            "internal": 6651904,
+            "external": 24756224,
+            "reusable": 0
+          },
+          "window": {
+            "rss": 40747008,
+            "internal": 10911744,
+            "external": 29835264,
+            "reusable": 0
+          },
+          "metal": {
+            "rss": 42205184,
+            "internal": 11517952,
+            "external": 30687232,
+            "reusable": 0
+          },
+          "before_draw": {
+            "rss": 52428800,
+            "internal": 17367040,
+            "external": 35061760,
+            "reusable": 0
+          },
+          "after_draw": {
+            "rss": 61538304,
+            "internal": 20168704,
+            "external": 41369600,
+            "reusable": 0
+          },
+          "warm": {
+            "rss": 79626240,
+            "internal": 29638656,
+            "external": 49954816,
+            "reusable": 32768
+          },
+          "click50": {
+            "rss": 79708160,
+            "internal": 29720576,
+            "external": 49954816,
+            "reusable": 32768
+          },
+          "click100": {
+            "rss": 79773696,
+            "internal": 29786112,
+            "external": 49954816,
+            "reusable": 32768
+          }
+        }
+      },
+      "split_compact": {
+        "samples": 100,
+        "milliseconds": {
+          "p50": 8.855,
+          "p95": 17.772,
+          "p99": 19.61,
+          "p100": 21.537
+        },
+        "ui_bytes": {
+          "initial": {
+            "rss": 4308992,
+            "internal": 1294336,
+            "external": 3014656,
+            "reusable": 0
+          },
+          "app": {
+            "rss": 23330816,
+            "internal": 3751936,
+            "external": 18776064,
+            "reusable": 802816
+          },
+          "menu": {
+            "rss": 30031872,
+            "internal": 4407296,
+            "external": 24723456,
+            "reusable": 901120
+          },
+          "window": {
+            "rss": 38780928,
+            "internal": 7602176,
+            "external": 29802496,
+            "reusable": 1376256
+          },
+          "metal": {
+            "rss": 40140800,
+            "internal": 8044544,
+            "external": 30638080,
+            "reusable": 1458176
+          },
+          "before_draw": {
+            "rss": 49905664,
+            "internal": 12451840,
+            "external": 35110912,
+            "reusable": 2342912
+          },
+          "after_draw": {
+            "rss": 58851328,
+            "internal": 14401536,
+            "external": 41418752,
+            "reusable": 3031040
+          },
+          "warm": {
+            "rss": 76316672,
+            "internal": 19677184,
+            "external": 49938432,
+            "reusable": 6701056
+          },
+          "click50": {
+            "rss": 76283904,
+            "internal": 19660800,
+            "external": 49954816,
+            "reusable": 6668288
+          },
+          "click100": {
+            "rss": 76349440,
+            "internal": 19726336,
+            "external": 49954816,
+            "reusable": 6668288
+          }
+        }
+      }
+    }
+  },
+  "clicks_with_concurrent_memory_trials": [
+    {
+      "build": "old",
+      "samples": 100,
+      "milliseconds": {
+        "p50": 9.112,
+        "p95": 18.274,
+        "p99": 22.286,
+        "p100": 29.833
+      }
+    },
+    {
+      "build": "new",
+      "samples": 100,
+      "milliseconds": {
+        "p50": 10.172,
+        "p95": 20.136,
+        "p99": 21.804,
+        "p100": 22.943
+      },
+      "ui_bytes": {
+        "initial": {
+          "rss": 4341760,
+          "internal": 1277952,
+          "external": 3047424,
+          "reusable": 16384
+        },
+        "app": {
+          "rss": 23379968,
+          "internal": 3899392,
+          "external": 18759680,
+          "reusable": 720896
+        },
+        "menu": {
+          "rss": 30113792,
+          "internal": 4505600,
+          "external": 24772608,
+          "reusable": 835584
+        },
+        "window": {
+          "rss": 38797312,
+          "internal": 7749632,
+          "external": 29802496,
+          "reusable": 1245184
+        },
+        "metal": {
+          "rss": 40108032,
+          "internal": 8192000,
+          "external": 30621696,
+          "reusable": 1294336
+        },
+        "before_draw": {
+          "rss": 49872896,
+          "internal": 12599296,
+          "external": 35094528,
+          "reusable": 2179072
+        },
+        "after_draw": {
+          "rss": 58884096,
+          "internal": 14598144,
+          "external": 41385984,
+          "reusable": 2899968
+        },
+        "warm": {
+          "rss": 76283904,
+          "internal": 20004864,
+          "external": 49889280,
+          "reusable": 6389760
+        },
+        "click50": {
+          "rss": 76267520,
+          "internal": 19972096,
+          "external": 49905664,
+          "reusable": 6389760
+        },
+        "click100": {
+          "rss": 76333056,
+          "internal": 20037632,
+          "external": 49905664,
+          "reusable": 6389760
+        }
+      }
+    },
+    {
+      "build": "new",
+      "samples": 100,
+      "milliseconds": {
+        "p50": 10.496,
+        "p95": 20.096,
+        "p99": 22.93,
+        "p100": 27.487
+      },
+      "ui_bytes": {
+        "initial": {
+          "rss": 4341760,
+          "internal": 1277952,
+          "external": 3047424,
+          "reusable": 16384
+        },
+        "app": {
+          "rss": 23281664,
+          "internal": 3751936,
+          "external": 18759680,
+          "reusable": 770048
+        },
+        "menu": {
+          "rss": 30064640,
+          "internal": 4440064,
+          "external": 24756224,
+          "reusable": 868352
+        },
+        "window": {
+          "rss": 38813696,
+          "internal": 7733248,
+          "external": 29802496,
+          "reusable": 1277952
+        },
+        "metal": {
+          "rss": 40124416,
+          "internal": 8175616,
+          "external": 30621696,
+          "reusable": 1327104
+        },
+        "before_draw": {
+          "rss": 49889280,
+          "internal": 12550144,
+          "external": 35094528,
+          "reusable": 2244608
+        },
+        "after_draw": {
+          "rss": 58851328,
+          "internal": 14516224,
+          "external": 41385984,
+          "reusable": 2949120
+        },
+        "warm": {
+          "rss": 76431360,
+          "internal": 19759104,
+          "external": 49889280,
+          "reusable": 6782976
+        },
+        "click50": {
+          "rss": 76480512,
+          "internal": 19808256,
+          "external": 49905664,
+          "reusable": 6766592
+        },
+        "click100": {
+          "rss": 76546048,
+          "internal": 19857408,
+          "external": 49905664,
+          "reusable": 6782976
+        }
+      }
+    },
+    {
+      "build": "old",
+      "samples": 100,
+      "milliseconds": {
+        "p50": 10.306,
+        "p95": 19.812,
+        "p99": 20.4,
+        "p100": 21.028
+      }
+    },
+    {
+      "build": "old",
+      "samples": 100,
+      "milliseconds": {
+        "p50": 9.83,
+        "p95": 19.698,
+        "p99": 24.081,
+        "p100": 24.354
+      }
+    },
+    {
+      "build": "new",
+      "samples": 100,
+      "milliseconds": {
+        "p50": 8.66,
+        "p95": 17.794,
+        "p99": 28.475,
+        "p100": 29.534
+      },
+      "ui_bytes": {
+        "initial": {
+          "rss": 4341760,
+          "internal": 1277952,
+          "external": 3047424,
+          "reusable": 16384
+        },
+        "app": {
+          "rss": 23347200,
+          "internal": 3801088,
+          "external": 18776064,
+          "reusable": 770048
+        },
+        "menu": {
+          "rss": 30064640,
+          "internal": 4407296,
+          "external": 24772608,
+          "reusable": 884736
+        },
+        "window": {
+          "rss": 38764544,
+          "internal": 7651328,
+          "external": 29802496,
+          "reusable": 1310720
+        },
+        "metal": {
+          "rss": 40140800,
+          "internal": 8110080,
+          "external": 30638080,
+          "reusable": 1392640
+        },
+        "before_draw": {
+          "rss": 49905664,
+          "internal": 12517376,
+          "external": 35110912,
+          "reusable": 2277376
+        },
+        "after_draw": {
+          "rss": 58834944,
+          "internal": 14450688,
+          "external": 41418752,
+          "reusable": 2965504
+        },
+        "warm": {
+          "rss": 76382208,
+          "internal": 19824640,
+          "external": 49954816,
+          "reusable": 6602752
+        },
+        "click50": {
+          "rss": 76333056,
+          "internal": 19759104,
+          "external": 49971200,
+          "reusable": 6602752
+        },
+        "click100": {
+          "rss": 76431360,
+          "internal": 19857408,
+          "external": 49971200,
+          "reusable": 6602752
+        }
+      }
+    }
+  ],
+  "medians_of_click_percentiles_ms": {
+    "old": {
+      "p50": 9.83,
+      "p95": 19.698,
+      "p99": 22.286,
+      "p100": 24.354
+    },
+    "new": {
+      "p50": 10.172,
+      "p95": 20.096,
+      "p99": 22.93,
+      "p100": 27.487
+    }
+  },
+  "isolated_pairs": [
+    {
+      "build": "old",
+      "samples": 100,
+      "milliseconds": {
+        "p50": 10.342,
+        "p95": 18.312,
+        "p99": 21.858,
+        "p100": 30.326
+      }
+    },
+    {
+      "build": "new",
+      "samples": 100,
+      "milliseconds": {
+        "p50": 9.837,
+        "p95": 19.876,
+        "p99": 22.291,
+        "p100": 23.448
+      },
+      "ui_bytes": {
+        "initial": {
+          "rss": 4341760,
+          "internal": 1277952,
+          "external": 3047424,
+          "reusable": 16384
+        },
+        "app": {
+          "rss": 23379968,
+          "internal": 3833856,
+          "external": 18759680,
+          "reusable": 786432
+        },
+        "menu": {
+          "rss": 30064640,
+          "internal": 4423680,
+          "external": 24723456,
+          "reusable": 917504
+        },
+        "window": {
+          "rss": 38813696,
+          "internal": 7651328,
+          "external": 29802496,
+          "reusable": 1359872
+        },
+        "metal": {
+          "rss": 40189952,
+          "internal": 8110080,
+          "external": 30638080,
+          "reusable": 1441792
+        },
+        "before_draw": {
+          "rss": 49938432,
+          "internal": 12500992,
+          "external": 35110912,
+          "reusable": 2326528
+        },
+        "after_draw": {
+          "rss": 58916864,
+          "internal": 14467072,
+          "external": 41418752,
+          "reusable": 3031040
+        },
+        "warm": {
+          "rss": 76021760,
+          "internal": 19546112,
+          "external": 49938432,
+          "reusable": 6537216
+        },
+        "click50": {
+          "rss": 75956224,
+          "internal": 19464192,
+          "external": 49938432,
+          "reusable": 6553600
+        },
+        "click100": {
+          "rss": 76038144,
+          "internal": 19546112,
+          "external": 49938432,
+          "reusable": 6553600
+        }
+      }
+    },
+    {
+      "build": "new",
+      "samples": 100,
+      "milliseconds": {
+        "p50": 10.387,
+        "p95": 19.499,
+        "p99": 20.123,
+        "p100": 21.005
+      },
+      "ui_bytes": {
+        "initial": {
+          "rss": 4341760,
+          "internal": 1277952,
+          "external": 3047424,
+          "reusable": 16384
+        },
+        "app": {
+          "rss": 23330816,
+          "internal": 3801088,
+          "external": 18759680,
+          "reusable": 770048
+        },
+        "menu": {
+          "rss": 30048256,
+          "internal": 4390912,
+          "external": 24772608,
+          "reusable": 884736
+        },
+        "window": {
+          "rss": 38748160,
+          "internal": 7585792,
+          "external": 29802496,
+          "reusable": 1359872
+        },
+        "metal": {
+          "rss": 40140800,
+          "internal": 8044544,
+          "external": 30638080,
+          "reusable": 1458176
+        },
+        "before_draw": {
+          "rss": 49905664,
+          "internal": 12402688,
+          "external": 35110912,
+          "reusable": 2392064
+        },
+        "after_draw": {
+          "rss": 58884096,
+          "internal": 14401536,
+          "external": 41418752,
+          "reusable": 3063808
+        },
+        "warm": {
+          "rss": 76005376,
+          "internal": 19496960,
+          "external": 49938432,
+          "reusable": 6569984
+        },
+        "click50": {
+          "rss": 75939840,
+          "internal": 19431424,
+          "external": 49938432,
+          "reusable": 6569984
+        },
+        "click100": {
+          "rss": 76038144,
+          "internal": 19529728,
+          "external": 49938432,
+          "reusable": 6569984
+        }
+      }
+    },
+    {
+      "build": "old",
+      "samples": 100,
+      "milliseconds": {
+        "p50": 11.067,
+        "p95": 16.888,
+        "p99": 20.091,
+        "p100": 25.437
+      }
+    }
+  ],
+  "allocator_tests": {
+    "method": "8 extra trials, 100 measured clicks per trial, split host with no concurrent measurement. new = release settings, old = previous release, stock = new code with system allocator defaults, mag = new code with MallocSpaceEfficient=0. Each test UI is instrumented.",
+    "series": {
+      "new": [
+        {
+          "milliseconds": {
+            "p50": 10.707,
+            "p95": 17.238,
+            "p99": 20.193,
+            "p100": 23.064
+          },
+          "pages": {
+            "nodes": {
+              "p50": 8.062,
+              "p95": 9.512,
+              "p99": 11.17,
+              "p100": 11.17
+            },
+            "subscriptions": {
+              "p50": 9.247,
+              "p95": 11.07,
+              "p99": 11.677,
+              "p100": 11.677
+            },
+            "traffic": {
+              "p50": 10.201,
+              "p95": 13.72,
+              "p99": 14.446,
+              "p100": 14.446
+            },
+            "map": {
+              "p50": 15.595,
+              "p95": 19.824,
+              "p99": 23.064,
+              "p100": 23.064
+            },
+            "overview": {
+              "p50": 13.848,
+              "p95": 17.238,
+              "p99": 20.193,
+              "p100": 20.193
+            }
+          },
+          "ui_rss_bytes_after_click100": 76513280
+        },
+        {
+          "milliseconds": {
+            "p50": 9.991,
+            "p95": 18.088,
+            "p99": 21.169,
+            "p100": 22.222
+          },
+          "pages": {
+            "nodes": {
+              "p50": 7.639,
+              "p95": 11.438,
+              "p99": 11.771,
+              "p100": 11.771
+            },
+            "subscriptions": {
+              "p50": 8.684,
+              "p95": 10.06,
+              "p99": 11.834,
+              "p100": 11.834
+            },
+            "traffic": {
+              "p50": 9.362,
+              "p95": 13.155,
+              "p99": 13.528,
+              "p100": 13.528
+            },
+            "map": {
+              "p50": 16.412,
+              "p95": 21.169,
+              "p99": 22.222,
+              "p100": 22.222
+            },
+            "overview": {
+              "p50": 12.704,
+              "p95": 15.349,
+              "p99": 16.519,
+              "p100": 16.519
+            }
+          },
+          "ui_rss_bytes_after_click100": 76087296
+        }
+      ],
+      "stock": [
+        {
+          "milliseconds": {
+            "p50": 10.391,
+            "p95": 17.779,
+            "p99": 20.373,
+            "p100": 20.403
+          },
+          "pages": {
+            "nodes": {
+              "p50": 7.51,
+              "p95": 9.924,
+              "p99": 10.279,
+              "p100": 10.279
+            },
+            "subscriptions": {
+              "p50": 9.19,
+              "p95": 13.138,
+              "p99": 16.545,
+              "p100": 16.545
+            },
+            "traffic": {
+              "p50": 9.454,
+              "p95": 11.851,
+              "p99": 14.253,
+              "p100": 14.253
+            },
+            "map": {
+              "p50": 15.179,
+              "p95": 19.473,
+              "p99": 20.373,
+              "p100": 20.373
+            },
+            "overview": {
+              "p50": 13.481,
+              "p95": 18.16,
+              "p99": 20.403,
+              "p100": 20.403
+            }
+          },
+          "ui_rss_bytes_after_click100": 79609856
+        },
+        {
+          "milliseconds": {
+            "p50": 8.296,
+            "p95": 15.408,
+            "p99": 17.693,
+            "p100": 139.388
+          },
+          "pages": {
+            "nodes": {
+              "p50": 5.816,
+              "p95": 7.108,
+              "p99": 7.14,
+              "p100": 7.14
+            },
+            "subscriptions": {
+              "p50": 7.465,
+              "p95": 8.601,
+              "p99": 139.388,
+              "p100": 139.388
+            },
+            "traffic": {
+              "p50": 8.146,
+              "p95": 10.599,
+              "p99": 12.338,
+              "p100": 12.338
+            },
+            "map": {
+              "p50": 14.458,
+              "p95": 17.689,
+              "p99": 17.693,
+              "p100": 17.693
+            },
+            "overview": {
+              "p50": 10.237,
+              "p95": 13.567,
+              "p99": 15.408,
+              "p100": 15.408
+            }
+          },
+          "ui_rss_bytes_after_click100": 80134144
+        }
+      ],
+      "mag": [
+        {
+          "milliseconds": {
+            "p50": 10.582,
+            "p95": 17.1,
+            "p99": 20.233,
+            "p100": 22.154
+          },
+          "pages": {
+            "nodes": {
+              "p50": 7.758,
+              "p95": 9.509,
+              "p99": 10.21,
+              "p100": 10.21
+            },
+            "subscriptions": {
+              "p50": 9.033,
+              "p95": 10.849,
+              "p99": 14.614,
+              "p100": 14.614
+            },
+            "traffic": {
+              "p50": 10.467,
+              "p95": 12.085,
+              "p99": 13.033,
+              "p100": 13.033
+            },
+            "map": {
+              "p50": 15.396,
+              "p95": 20.233,
+              "p99": 22.154,
+              "p100": 22.154
+            },
+            "overview": {
+              "p50": 14.073,
+              "p95": 16.623,
+              "p99": 17.1,
+              "p100": 17.1
+            }
+          },
+          "ui_rss_bytes_after_click100": 77709312
+        },
+        {
+          "milliseconds": {
+            "p50": 9.942,
+            "p95": 18.272,
+            "p99": 19.763,
+            "p100": 20.291
+          },
+          "pages": {
+            "nodes": {
+              "p50": 8.523,
+              "p95": 9.942,
+              "p99": 10.701,
+              "p100": 10.701
+            },
+            "subscriptions": {
+              "p50": 8.666,
+              "p95": 9.979,
+              "p99": 11.383,
+              "p100": 11.383
+            },
+            "traffic": {
+              "p50": 8.889,
+              "p95": 11.163,
+              "p99": 15.381,
+              "p100": 15.381
+            },
+            "map": {
+              "p50": 14.586,
+              "p95": 19.763,
+              "p99": 20.291,
+              "p100": 20.291
+            },
+            "overview": {
+              "p50": 13.308,
+              "p95": 16.162,
+              "p99": 18.483,
+              "p100": 18.483
+            }
+          },
+          "ui_rss_bytes_after_click100": 77430784
+        }
+      ],
+      "old": [
+        {
+          "milliseconds": {
+            "p50": 10.152,
+            "p95": 18.647,
+            "p99": 20.173,
+            "p100": 25.602
+          },
+          "pages": {
+            "nodes": {
+              "p50": 7.44,
+              "p95": 10.752,
+              "p99": 11.184,
+              "p100": 11.184
+            },
+            "subscriptions": {
+              "p50": 9.471,
+              "p95": 10.205,
+              "p99": 10.419,
+              "p100": 10.419
+            },
+            "traffic": {
+              "p50": 9.404,
+              "p95": 11.333,
+              "p99": 11.535,
+              "p100": 11.535
+            },
+            "map": {
+              "p50": 16.704,
+              "p95": 20.173,
+              "p99": 25.602,
+              "p100": 25.602
+            },
+            "overview": {
+              "p50": 12.665,
+              "p95": 16.353,
+              "p99": 16.767,
+              "p100": 16.767
+            }
+          }
+        },
+        {
+          "milliseconds": {
+            "p50": 9.93,
+            "p95": 16.844,
+            "p99": 19.798,
+            "p100": 20.121
+          },
+          "pages": {
+            "nodes": {
+              "p50": 7.616,
+              "p95": 10.707,
+              "p99": 11.742,
+              "p100": 11.742
+            },
+            "subscriptions": {
+              "p50": 7.477,
+              "p95": 10.187,
+              "p99": 11.043,
+              "p100": 11.043
+            },
+            "traffic": {
+              "p50": 9.669,
+              "p95": 11.272,
+              "p99": 11.705,
+              "p100": 11.705
+            },
+            "map": {
+              "p50": 15.061,
+              "p95": 19.798,
+              "p99": 20.121,
+              "p100": 20.121
+            },
+            "overview": {
+              "p50": 11.335,
+              "p95": 15.943,
+              "p99": 16.844,
+              "p100": 16.844
+            }
+          }
+        }
+      ]
+    }
+  },
+  "median_of_seven_trials_ms": {
+    "old": {
+      "p50": 10.152,
+      "p95": 18.312,
+      "p99": 20.4,
+      "p100": 25.437
+    },
+    "new": {
+      "p50": 10.172,
+      "p95": 19.499,
+      "p99": 21.804,
+      "p100": 23.064
+    }
+  },
+  "no_core": {
+    "cycles": 12,
+    "host_footprint_mib": [
+      1.891,
+      1.907,
+      1.953,
+      1.985,
+      1.985,
+      1.985,
+      2.0,
+      2.047,
+      2.094,
+      2.11,
+      2.125,
+      2.157,
+      2.172,
+      2.172,
+      2.188,
+      2.188,
+      2.188,
+      2.188,
+      2.203,
+      2.203,
+      2.203,
+      2.219,
+      2.219,
+      2.219
+    ],
+    "foreground_quit": true
+  }
+}

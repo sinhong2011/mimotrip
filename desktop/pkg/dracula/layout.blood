@@ -1,0 +1,21 @@
+namespace dracula
+
+/// Stable ids underneath key are "sidebar" and "content". Place scrolling
+/// inside either pane so fixed headers and footers keep their positions.
+@inline
+pub fn split<Msg>(
+    mut v: ui.View<Msg>, p: Palette, key: str, width: f32,
+    sidebar: |mut ui.View<Msg>| -> (), content: |mut ui.View<Msg>| -> (),
+) {
+    let canvas = v.style(ui.Style { bg: .Some(p.canvas) })
+    let surface = v.style(ui.Style { bg: .Some(p.surface), clip_children: true })
+    v.row(key, ui.Box { h: .Fill, style: canvas }) { mut v =>
+        v.col("sidebar", ui.Box {
+            w: .Fixed { pt: width }, h: .Fill, style: surface
+            gap: 8.0, pad: ui.Insets.xy(16.0, 24.0)
+        }) { mut v => sidebar(mut v) }
+        v.col("content", ui.Box { h: .Fill, pad: ui.Insets.all(28.0), gap: 16.0 }) { mut v =>
+            content(mut v)
+        }
+    }
+}

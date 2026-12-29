@@ -1,0 +1,204 @@
+import Foundation
+
+enum Route: String, Codable, CaseIterable, Identifiable {
+    case rule, proxy, direct
+    var id: String { rawValue }
+    var title: String { switch self { case .rule: "規則"; case .proxy: "全域"; case .direct: "直連" } }
+    var icon: String { switch self { case .rule: "arrow.triangle.branch"; case .proxy: "globe"; case .direct: "arrow.forward" } }
+}
+
+struct Library: Codable {
+    var preferred: Choice?
+    var smartGroups: [SmartGroup]?
+    var selectedGroup: UUID?
+    var activeGroup: SmartGroup? { smartGroups?.first { $0.id == selectedGroup } }
+    var favorites: Set<UUID>?
+    var recent: [UUID]?
+    var subscriptionInfo: SubscriptionInfo?
+    // Only populated for local edits alongside a subscription. Old Keychain
+    // records decode with no pinned nodes, just like a fresh subscription.
+    var localEdits: Set<UUID>?
+    var nodes: [ProxyNode] = []
+    var selected: UUID?
+    var mode: Route = .proxy
+    var rules = ""
+    var url: String?
+    var current: ProxyNode? { nodes.first { $0.id == selected } ?? nodes.first }
+}
+
+enum InputError: Error { case storage, invalid, oversized, tooMany, duplicate }
+
+struct SubscriptionInfo: Codable {
+    let fetched:Date
+    let uploaded, downloaded, total: UInt64?
+    let expires:Date?
+    let hours:Int?
+    var remaining: UInt64? {
+        guard let total, total > 0, let uploaded, let downloaded else {return nil}
+        let (used, overflow) = downloaded.addingReportingOverflow(uploaded)
+        return overflow || used >= total ? 0 : total-used
+    }
+    init(userInfo:String?,interval:String?,now:Date = Date()) {
+        let fields = (userInfo ?? "").prefix(1024).split(separator:";")
+        var values:[String:UInt64] = [:]
+        for field in fields {
+            let pair = field.split(separator:"=",maxSplits:1).map { $0.trimmingCharacters(in:.whitespaces) }
+            if pair.count == 2, let value = UInt64(pair[1]) { values[pair[0].lowercased()] = value }
+        }
+        uploaded = values["upload"]
+        downloaded = values["download"]
+        total = values["total"]
+        if let seconds = values["expire"], (1...253402300799).contains(seconds) {
+            expires = Date(timeIntervalSince1970:Double(seconds))
+        } else { expires = nil }
+        hours = Int((interval ?? "").trimmingCharacters(in:.whitespaces)).flatMap { (1...8760).contains($0) ? $0 : nil }
+        fetched = now
+    }
+}
+
+extension Library {
+    mutating func edit(_ original: ProxyNode, source: String?, to update: ProxyNode) throws {
+        guard source == url, let index = nodes.firstIndex(of: original) else { throw InputError.invalid }
+        guard !nodes.contains(where: { $0.id != original.id && $0.link == update.link }) else {
+            throw InputError.duplicate
+        }
+        let edited = ProxyNode(id: original.id, name: update.name, host: update.host, port: update.port,
+                               kind: update.kind, transport: update.transport,
+                               security: update.security, link: update.link)
+        guard edited != original else { throw InputError.invalid }
+        nodes[index] = edited
+        if source != nil {
+            if localEdits == nil { localEdits = [] }
+            localEdits?.insert(original.id)
+        }
+    }
+
+    mutating func replace(_ incoming:[ProxyNode],source:String?,details:SubscriptionInfo?,append:Bool) throws {
+        // Keep identities only when the normalized connection data still match.
+        guard !incoming.isEmpty, !append || (source == nil && url == nil) else {throw InputError.invalid}
+        var known:[String:UUID] = [:]
+        for n in nodes where known[n.link] == nil { known[n.link] = n.id }
+        // A refresh of the same subscription must neither overwrite a local
+        // alias nor drop a manually changed endpoint. Keep exactly one row per
+        // normalized outbound. An explicit source replacement resets this set.
+        var pinned: [String:ProxyNode] = [:]
+        if source != nil, source == url, let localEdits {
+            for node in nodes where localEdits.contains(node.id) { pinned[node.link] = node }
+        }
+        var seen = Set<String>()
+        var reservedIDs = Set(nodes.map(\.id))
+        var output = [ProxyNode]()
+        for record in (append ? nodes+incoming : incoming) where seen.insert(record.link).inserted {
+            let node = pinned[record.link] ?? record
+            let retained = known[node.link] ?? (reservedIDs.insert(node.id).inserted ? node.id : UUID())
+            output.append(ProxyNode(id:retained,name:node.name,host:node.host,port:node.port,
+                                    kind:node.kind,transport:node.transport,security:node.security,link:node.link))
+        }
+        if !pinned.isEmpty {
+            for node in nodes where pinned[node.link] != nil && seen.insert(node.link).inserted {
+                output.append(node)
+            }
+        }
+        guard output.count <= 512 else {throw InputError.tooMany}
+        if append, output.count == nodes.count { throw InputError.duplicate }
+        let ids = Set(output.map(\.id))
+        let previous = current?.id
+        selected = previous.flatMap { ids.contains($0) ? $0 : nil } ?? output.first?.id
+        if !append && source != url { selectedGroup = nil }
+        nodes = output
+        localEdits = pinned.isEmpty ? nil : Set(pinned.values.map(\.id))
+        url = source
+        subscriptionInfo = details
+        favorites = favorites?.intersection(ids)
+        recent = recent?.filter(ids.contains)
+    }
+
+    mutating func remember(_ id:UUID) {
+        recent = [id] + (recent ?? []).filter { $0 != id }.prefix(11)
+    }
+
+    mutating func star(_ id:UUID) {
+        var set = favorites ?? []
+        if !set.insert(id).inserted { set.remove(id) }
+        favorites = set
+    }
+}
+
+// Preview and commit the very same normalized snapshot. Never re-download a
+// subscription between showing its contents and accepting a replacement.
+struct ImportDraft {
+    let nodes: [ProxyNode]
+    let url: String?
+    let info: SubscriptionInfo?
+    let duplicates: Int
+    let added: Int
+    private let expectedNodes: [ProxyNode]
+    private let originalSource: String?
+    private let manual: Bool
+
+    init(prior: Library, incoming: [ProxyNode], source: String?, details: SubscriptionInfo?,
+         manual: Bool = false) throws {
+        guard !manual || (source == nil && incoming.count == 1 && details == nil) else { throw InputError.invalid }
+        self.manual = manual
+        var candidate = prior
+        try candidate.replace(incoming, source: source, details: details, append: false)
+        nodes = candidate.nodes
+        url = source
+        info = details
+        duplicates = incoming.count - Set(incoming.map(\.link)).count
+        expectedNodes = prior.nodes
+        originalSource = prior.url
+        let old = Set(expectedNodes.map(\.id))
+        added = nodes.filter { !old.contains($0.id) }.count
+        if manual && added == 0 { throw InputError.duplicate }
+        if manual && prior.nodes.count >= 512 { throw InputError.tooMany }
+    }
+
+    var canAppend: Bool {
+        (!expectedNodes.isEmpty || originalSource != nil) && (originalSource == nil || manual) && url == nil &&
+        added > 0 && expectedNodes.count + added <= 512
+    }
+
+    func apply(to library: inout Library, append: Bool) throws {
+        guard library.nodes == expectedNodes, library.url == originalSource,
+              !append || canAppend else { throw InputError.invalid }
+        // A single manually entered endpoint may live next to a subscription.
+        // Reuse the same local override set that survives a provider refresh.
+        if append, originalSource != nil, manual, let node = nodes.first {
+            library.nodes.append(node)
+            library.localEdits = (library.localEdits ?? []).union([node.id])
+            if expectedNodes.isEmpty { library.selected = node.id }
+            return
+        }
+        try library.replace(nodes, source: url, details: info, append: append)
+    }
+}
+
+struct SubscriptionChange: Identifiable {
+    let id = UUID()
+    let url: String
+    private let expectedNodes:[ProxyNode]
+    let nodes:[ProxyNode]
+    let info:SubscriptionInfo?
+    let added,removed:[ProxyNode]
+    let lostFavorites:Int
+    let losesSelection:Bool
+    init(prior:Library,nodes:[ProxyNode],url:String,info:SubscriptionInfo?) throws {
+        var next = prior
+        try next.replace(nodes,source:url,details:info,append:false)
+        self.url = url
+        expectedNodes = prior.nodes
+        self.nodes = next.nodes
+        self.info = info
+        let old = Set(expectedNodes.map(\.id))
+        let valid = Set(next.nodes.map(\.id))
+        added = next.nodes.filter{!old.contains($0.id)}
+        removed = prior.nodes.filter{!valid.contains($0.id)}
+        lostFavorites = prior.favorites?.subtracting(valid).count ?? 0
+        losesSelection = prior.current.map{ !valid.contains($0.id) } ?? false
+    }
+    func apply(to library:inout Library) throws {
+        guard library.url == url, library.nodes == expectedNodes else {throw InputError.invalid}
+        try library.replace(nodes,source:url,details:info,append:false)
+    }
+}

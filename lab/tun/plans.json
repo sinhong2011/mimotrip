@@ -1,0 +1,136 @@
+{
+  "sing-box": {
+    "dns": {
+      "final": "inside",
+      "reverse_mapping": true,
+      "servers": [
+        {
+          "server": "1.1.1.1",
+          "tag": "inside",
+          "tls": {
+            "enabled": true,
+            "server_name": "one.one.one.one"
+          },
+          "type": "https"
+        }
+      ]
+    },
+    "inbounds": [
+      {
+        "listen": "127.0.0.1",
+        "listen_port": 59123,
+        "tag": "local",
+        "type": "mixed"
+      },
+      {
+        "address": [
+          "198.18.203.1/30",
+          "fd7a:6d69:6d6f:203::1/126"
+        ],
+        "auto_route": true,
+        "dns_mode": "hijack",
+        "mtu": 1400,
+        "stack": "gvisor",
+        "strict_route": true,
+        "tag": "mimo-tun",
+        "type": "tun"
+      }
+    ],
+    "log": {
+      "disabled": true
+    },
+    "outbounds": [
+      {
+        "tag": "direct",
+        "type": "direct"
+      }
+    ],
+    "route": {
+      "auto_detect_interface": true,
+      "default_domain_resolver": "inside",
+      "final": "direct",
+      "rules": [
+        {
+          "action": "hijack-dns",
+          "inbound": "mimo-tun",
+          "port": 53
+        },
+        {
+          "action": "sniff",
+          "inbound": "mimo-tun",
+          "sniffer": [
+            "http",
+            "tls",
+            "quic"
+          ]
+        }
+      ]
+    }
+  },
+  "mihomo": {
+    "allow-lan": false,
+    "bind-address": "127.0.0.1",
+    "dns": {
+      "default-nameserver": [
+        "https://1.1.1.1/dns-query"
+      ],
+      "enable": true,
+      "enhanced-mode": "redir-host",
+      "fake-ip-range": "198.18.203.1/30",
+      "ipv6": true,
+      "nameserver": [
+        "https://1.1.1.1/dns-query"
+      ],
+      "proxy-server-nameserver": [
+        "https://1.1.1.1/dns-query"
+      ],
+      "use-system-hosts": false
+    },
+    "ipv6": true,
+    "log-level": "silent",
+    "mixed-port": 59123,
+    "mode": "rule",
+    "proxies": [],
+    "rules": [
+      "MATCH,DIRECT"
+    ],
+    "sniffer": {
+      "enable": true,
+      "override-destination": false,
+      "parse-pure-ip": true,
+      "sniff": {
+        "HTTP": {
+          "ports": [
+            "1-65535"
+          ]
+        },
+        "QUIC": {
+          "ports": [
+            "1-65535"
+          ]
+        },
+        "TLS": {
+          "ports": [
+            "1-65535"
+          ]
+        }
+      }
+    },
+    "tun": {
+      "auto-detect-interface": true,
+      "auto-route": true,
+      "dns-hijack": [
+        "any:53",
+        "tcp://any:53"
+      ],
+      "dns-mode": "hijack",
+      "enable": true,
+      "inet6-address": [
+        "fd7a:6d69:6d6f:203::1/126"
+      ],
+      "mtu": 1400,
+      "stack": "gvisor",
+      "strict-route": true
+    }
+  }
+}

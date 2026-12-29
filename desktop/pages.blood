@@ -1,0 +1,414 @@
+namespace mimotrip
+
+fn heading(mut v: ui.View<Msg>, name: str, title: str, desc: str) {
+    v.row("head",ui.Box {align:.Center,gap:14.0}) { mut v =>
+        mark(mut v,name,0x302c4c,LILAC)
+        v.col("text",ui.Box {gap:5.0}) { mut v =>
+            txt(mut v,"name",title,16.0,WHITE,true)
+            v.describe_heading()
+            txt(mut v,"desc",desc,13.0,SOFT,false)
+        }
+    }
+}
+
+fn block(mut v: ui.View<Msg>) -> ui.Box {
+    ui.Box { pad:ui.Insets.all(23.0),gap:17.0,style:panel(mut v) }
+}
+
+fn input_spec(mut v: ui.View<Msg>) -> ui.FieldSpec {
+    let st = v.style(ui.Style { bg:.Some(rgb(INK)),border:.Some(rgb(0x404156)),border_w:1.0,
+        color:.Some(rgb(WHITE)),radius:10.0,pad:ui.Insets.xy(14.0,8.0),font:ui.Font.sized(14.0,ui.FACE_REGULAR) })
+    ui.FieldSpec {h:.Fixed(43.0),style:st}
+}
+
+fn edit(mut v: ui.View<Msg>, s: State, label: str) {
+    let spec = input_spec(mut v)
+    v.field("value",label,s.field,spec) { move t => .Edit(move t) }
+}
+
+fn confirm_action(mut v: ui.View<Msg>, s: State, title: str, op: u64) {
+    if s.confirm == op {
+        button(mut v,"cancel","","取消",false,.Confirm(0))
+        button(mut v,"yes","","確認${title}",false,.Run(op))
+    } else { button(mut v,"ask","",title,false,.Confirm(op)) }
+}
+
+fn node_input(mut v: ui.View<Msg>, id: u64, title: str, hint: str, value: str) {
+    v.col_ix(id,ui.Box {w:.Fill,gap:8.0}) { mut v =>
+        txt(mut v,"label",title,13.0,SOFT,true)
+        let spec = input_spec(mut v)
+        v.field("value",hint,value,spec) {move t => .NodeInput(id,move t)}
+    }
+}
+
+fn masked_input(mut v: ui.View<Msg>, label: str, hint: str, value: str, node: bool) {
+    let field_style = v.style(ui.Style {bg:.Some(rgb(INK)),radius:10.0,border:.Some(rgb(0x414156)),border_w:1.0})
+    v.stack("passbox",ui.Box {h:.Fixed(45.0),style:field_style}) { mut v =>
+        let invisible = v.style(ui.Style {opacity:0.0})
+        v.field("password",label,value,ui.FieldSpec {h:.Fixed(44.0),style:invisible}) { move t =>
+            if node { .NodeInput(4,move t) } else { .Edit(move t) }
+        }
+        let chars = ""
+        for _ch in value.chars() { if chars.len()<108 {chars.push("•")} }
+        let mask = v.style(ui.Style {blocks_input:false,overlay:true})
+        v.row("masked",ui.Box {h:.Fill,align:.Center,pad:ui.Insets.xy(14.0,0.0),style:mask}) { mut v =>
+            txt(mut v,"dots",if chars.is_empty() {hint} else {chars.clone()},14.0,if chars.is_empty() {MUTED} else {WHITE},false)
+        }
+    }
+}
+
+fn node_editor(mut v: ui.View<Msg>, s: State) {
+    let n = s.editor
+    v.col("editor",ui.Box {pad:ui.Insets.all(22.0),gap:14.0,style:panel(mut v)}) {mut v =>
+        v.row("head",ui.Box {align:.Center,gap:12.0}) {mut v =>
+            heading(mut v,"nodes",if n.staged {"新連結預覽"} else {"編輯節點"},n.spec)
+            v.space()
+            button(mut v,"paste","paste","貼上新連結預覽",false,.NodePaste)
+        }
+        txt(mut v,"help","貼入單一節點連結會重填草稿。調整協定或傳輸參數時，可用這個方式更新。",13.0,SOFT,false)
+        divider(mut v,"line")
+        node_input(mut v,0,"顯示名稱","節點名稱",n.name)
+        v.row("server",ui.Box {gap:14.0}) {mut v =>
+            node_input(mut v,1,"伺服器位址","主機名稱或 IP",n.address)
+            v.col("port",ui.Box {w:.Fixed(166.0)}) {mut v =>
+                node_input(mut v,2,"連接埠","1 – 65535",n.port)
+            }
+        }
+        if n.security=="tls" || n.security=="reality" {
+            node_input(mut v,3,"伺服器名稱  ·  SNI","TLS 伺服器名稱",n.sni)
+        }
+        v.col("auth",ui.Box {gap:8.0}) { mut v =>
+            txt(mut v,"label","新 UUID 或密碼",13.0,SOFT,true)
+            masked_input(mut v,"新 UUID 或密碼",if n.staged {"留空沿用新連結的憑證"} else {"留空保留原有憑證"},n.secret,true)
+        }
+        divider(mut v,"break")
+        txt(mut v,"local",if s.remote {"會切換到獨立的本機副本，原訂閱及更新功能保留在「訂閱管理」。"} else {"變更只套用到本次使用。若要長期保留，請另存到本機保險庫。"},13.0,if s.remote {LILAC} else {SOFT},false)
+        v.row("actions",ui.Box {align:.Center,gap:12.0}) {mut v =>
+            button(mut v,"cancel","","取消",false,.NodeCancel)
+            v.space()
+            if s.live || s.busy {txt(mut v,"locked",if s.live {"停止代理後即可儲存"} else {"請等待目前工作完成"},13.0,MUTED,true)}
+            else {
+                if !s.remote { button(mut v,"duplicate","copy","另存副本",false,.NodeApply(true)) }
+                button(mut v,"apply","check",if s.remote {"建立本機副本"} else {"儲存變更"},true,.NodeApply(false))
+            }
+        }
+    }
+}
+
+fn nodes(mut v: ui.View<Msg>, s: State) {
+    if s.editor.manual {manual_node(mut v,s); return}
+    if s.editor.active { node_editor(mut v,s); return }
+    if s.count == 0 {
+        v.col("empty",block(mut v)) { mut v =>
+            heading(mut v,"nodes","還沒有節點","從訂閱網址、分享連結或本機保險庫加入第一個節點。")
+            v.row("options",ui.Box {align:.Center,gap:12.0}) { mut v =>
+                button(mut v,"import","plus","匯入節點",true,.Go(2))
+                if s.saved { button(mut v,"vault","lock","解鎖保險庫",false,.Go(4)) }
+            }
+        }
+        return
+    }
+    edit(mut v,s,"搜尋名稱、主機或協定")
+    v.col("list",ui.Box { gap:5.0,pad:ui.Insets.all(12.0),style:panel(mut v) }) { mut v =>
+        v.row("caption",ui.Box { align:.Center,h:.Fixed(35.0),pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
+            txt(mut v,"count","${s.total} / ${s.count} 個節點",14.0,WHITE,true)
+            v.space()
+            txt(mut v,"help",if s.live {"停止代理後即可切換與編輯"} else {"選擇節點後回到總覽"},13.0,MUTED,false)
+        }
+        for item in s.items {
+            let chosen = item.id == s.selected
+            let st = v.style(ui.Style {radius:11.0,bg:.Some(rgb(if chosen {0x302d49} else {SURFACE})),hover_bg:.Some(rgb(0x322f47))})
+            v.row_ix(item.id,ui.Box {h:.Fixed(60.0),align:.Center,gap:9.0}) { mut v =>
+                v.row("select",ui.Box {w:.Fill,h:.Fixed(60.0),align:.Center,gap:14.0,pad:ui.Insets.xy(15.0,0.0),style:st}) {mut v =>
+                    icon(mut v,"nodes",rgb(if chosen {LILAC} else {SOFT}))
+                    v.col("name",ui.Box {w:.Hug,gap:3.0}) { mut v =>
+                        txt(mut v,"label",item.name,14.0,WHITE,true)
+                        txt(mut v,"host",item.host,12.0,SOFT,false)
+                    }
+                    v.space()
+                    txt(mut v,"type",item.spec,12.0,if chosen {LILAC} else {SOFT},true)
+                    v.row("choose",ui.Box {w:.Hug}) { mut v => icon(mut v,if chosen {"check"} else {"arrow"},rgb(if chosen {LILAC} else {MUTED})) }
+                }
+                dracula.activate(mut v,item.name,.Select(item.id),.Radio(chosen))
+                if !s.live && !s.busy { button(mut v,"edit","","編輯",false,.NodeOpen(item.id)) }
+            }
+        }
+    }
+    paginate(mut v,s,s.total,6)
+}
+
+fn subscriptions(mut v: ui.View<Msg>, s: State) {
+    v.col("new",block(mut v)) { mut v =>
+        heading(mut v,"sub","加入訂閱或節點","支援 HTTPS、分享連結、Base64、SIP008、Xray / sing-box JSON 與 Clash YAML 節點。")
+        edit(mut v,s,"訂閱網址或分享連結")
+        v.row("actions",ui.Box {gap:10.0,align:.Center}) { mut v =>
+            button(mut v,"add","plus",if s.busy {"處理中…"} else {"匯入內容"},true,.Run(1))
+            button(mut v,"paste","paste","從剪貼簿匯入",false,.Paste)
+            if !s.live && !s.busy {button(mut v,"manual","nodes","手動新增節點",false,.NodeNew)}
+        }
+        txt(mut v,"hint",if s.count>0 {"最多保留 16 組來源。匯入相同訂閱網址會更新原有節點。"} else {"預設僅在本次使用。需要保留節點時，可在本機保險庫加密儲存。"},12.5,MUTED,false)
+    }
+    if s.count>0 {
+        v.col("current",block(mut v)) { mut v =>
+            heading(mut v,"link","目前的來源",if s.remote { s.source.clone() } else { "手動匯入" })
+            if !s.usage.is_empty() {txt(mut v,"usage",s.usage,13.5,GREEN,true)}
+            v.row("actions",ui.Box {gap:10.0,align:.Center}) { mut v =>
+                button(mut v,"nodes","nodes","${s.count} 個節點",false,.Go(1))
+                if s.remote {button(mut v,"update","refresh","更新訂閱",false,.Run(2))}
+                v.space()
+                confirm_action(mut v,s,"移除來源",18)
+            }
+        }
+        v.col("older",block(mut v)) { mut v =>
+            v.row("title",ui.Box {align:.Center,gap:8.0}) { mut v =>
+                caption(mut v,"sub","其他來源  ·  ${s.sources.len()}")
+                v.space()
+                confirm_action(mut v,s,"清空本次設定",10)
+            }
+            for j in 0u64..s.sources.len() {
+                v.row_ix(j,ui.Box {gap:10.0,align:.Center}) { mut v =>
+                    txt(mut v,"group",s.sources[j],14.0,WHITE,true)
+                    v.space()
+                    button(mut v,"switch","arrow","切換",false,.Switch(j))
+                }
+            }
+        }
+    } else {
+        v.col("privacy",block(mut v)) { mut v =>
+            heading(mut v,"lock","隱私提示","訂閱網址含有金鑰。使用剪貼簿匯入時，完整內容不會出現在畫面。")
+        }
+    }
+}
+
+fn vault_page(mut v: ui.View<Msg>, s: State) {
+    let locked = s.saved && !s.unlocked
+    v.col("vault", block(mut v)) { mut v =>
+        heading(mut v,"lock",if locked {"解鎖本機資料"} else if s.saved {"更新加密副本"} else {"加密儲存"},if locked {"解鎖會載入上次儲存的節點、訂閱和代理設定。"} else {"設定至少 8 個字元的密碼。密碼不會儲存在裝置上。"})
+        if locked || s.count>0 {
+            txt(mut v,"pass",if locked {"解鎖密碼"} else {"儲存密碼"},13.0,SOFT,true)
+            masked_input(mut v,"密碼","輸入密碼",s.field,false)
+            v.row("options",ui.Box {align:.Center,gap:10.0}) { mut v =>
+                if locked {button(mut v,"unlock","lock","解鎖並載入",true,.Run(7))}
+                else if s.saved && s.confirm != 6 {button(mut v,"replace","lock","更新加密副本",true,.Confirm(6))}
+                else {button(mut v,"save","lock",if s.saved {"確認覆寫舊副本"} else {"加密儲存"},true,.Run(6))}
+                if s.unlocked {
+                    v.space()
+                    confirm_action(mut v,s,"刪除副本",8)
+                }
+            }
+        } else {button(mut v,"add","plus","先匯入節點",true,.Go(2))}
+    }
+    v.col("info",block(mut v)) { mut v =>
+        heading(mut v,"chip","輕量執行","加密儲存後，關閉視窗並在終端機執行 mimo-lite，即可省下圖形介面用量。")
+        txt(mut v,"hint","請妥善保存密碼，遺失後無法復原。",12.5,MUTED,false)
+    }
+}
+
+fn settings(mut v: ui.View<Msg>, s: State) {
+    if s.confirm == 70 && s.packages.len()==6 && s.downloaded.len()==6 {
+        v.col("packages",block(mut v)) {mut v =>
+            v.row("top",ui.Box {align:.Center,gap:10.0}) {mut v =>
+                heading(mut v,"chip","下載元件","已內建 Rust Lite。選用元件從 GitHub 下載，安裝前會核對 SHA-256。")
+                v.space()
+                button(mut v,"back","","返回偏好設定",false,.Confirm(0))
+            }
+            let names: [str;6] = ["Xray-core","sing-box","mihomo","HTTPS 檢視工具","GeoIP","GeoSite"]
+            let tips: [str;6] = ["VLESS、REALITY、流量統計","TUN、Hysteria2","TUN、進階規則","擷取與改寫本機測試請求","依 IP 所屬地區分流","依網域分類分流"]
+            for i in 0u64..6u64 {
+                let ok = s.downloaded[i] == 1
+                let found = i < 3 && s.engines.len()>i+1 && s.engines[i+1] == 1
+                v.row_ix(i,ui.Box {align:.Center,gap:14.0,h:.Fixed(48.0)}) {mut v =>
+                    dot(mut v,if ok || found {GREEN} else {MUTED})
+                    v.col("name",ui.Box {gap:4.0}) {mut v =>
+                        txt(mut v,"label",names[i],14.0,WHITE,true)
+                        txt(mut v,"detail",tips[i],12.5,SOFT,false)
+                    }
+                    v.space()
+                    txt(mut v,"size",s.packages[i],13.0,SOFT,false)
+                    if s.busy {txt(mut v,"wait","處理中",13.0,MUTED,true)}
+                    else if s.live || s.debug_on {txt(mut v,"running","請先停止服務",13.0,MUTED,true)}
+                    else {button(mut v,"install","",if ok {"檢查與修復"} else if found {"另裝指定版"} else {"下載安裝"},!ok && !found,.RuleOp(43,i))}
+                }
+            }
+        }
+        return
+    }
+    v.col("core",ui.Box {pad:ui.Insets.all(20.0),gap:14.0,style:panel(mut v)}) {mut v =>
+        v.row("head",ui.Box {align:.Center,gap:12.0}) {mut v =>
+            heading(mut v,"chip","Mimo Engine",s.core_hint)
+            v.space()
+            button(mut v,"packages","","下載元件",false,.Confirm(70))
+            button(mut v,"refresh","refresh","重新檢查",false,.Run(11))
+        }
+        let choices: [str;5] = ["自動選擇","Xray-core","sing-box","mihomo","Rust Lite · 內建"]
+        v.row("picker",ui.Box {gap:7.0}) {mut v =>
+            for i in 0u64..5u64 {
+                let active = s.engine == i
+                let ok = i == 0 || (s.engines.len()>i && s.engines[i] == 1)
+                v.row_ix(i,ui.Box {h:.Fixed(42.0),w:.Fill,align:.Center,justify:.Center,gap:7.0,style:fill(mut v,if active {LILAC} else {0x292938},13.0)}) {mut v =>
+                    if active {icon(mut v,"check",rgb(0x231e3a))}
+                    else {dot(mut v,if ok {GREEN} else {MUTED})}
+                    txt(mut v,"label",choices[i],13.0,if active {0x231e3a} else if ok {WHITE} else {MUTED},true)
+                }
+                dracula.activate(mut v, choices[i], if ok { .RuleOp(29,i) } else { .Confirm(70) }, .Radio(active))
+            }
+        }
+    }
+    v.col("tun",block(mut v)) {mut v =>
+        v.row("toggle",ui.Box {align:.Center,gap:12.0}) {mut v =>
+            heading(mut v,"nodes","TUN 虛擬網卡",if s.tun {"已選擇 TUN，僅限本次工作階段。"} else {"由 sing-box 或 mihomo 接管系統路由。需要管理員權限。"})
+            v.space()
+            if s.tun {button(mut v,"stop","","關閉 TUN",true,.Run(30))}
+            else if s.confirm==30 {
+                button(mut v,"dismiss","","取消",false,.Confirm(0))
+                button(mut v,"ok","","確認選用",true,.Run(30))
+            } else {button(mut v,"open","","選用 TUN",false,.Confirm(30))}
+        }
+        if s.confirm==30 || s.tun {
+            txt(mut v,"warning","啟動代理將變更系統路由，使用 Cloudflare DoH，可能影響其他 VPN。請先停止系統代理。",13.0,0xf6c894,false)
+        }
+    }
+    v.col("proxy",block(mut v)) { mut v =>
+        heading(mut v,"link","本機代理","HTTP 與 SOCKS5 共用同一連接埠，僅限這台裝置存取。")
+        v.row("port",ui.Box {align:.Center,gap:14.0}) { mut v =>
+            txt(mut v,"label","127.0.0.1",16.0,WHITE,true)
+            v.col("field",ui.Box { w:.Fixed(134.0) }) { mut v => edit(mut v,s,"連接埠") }
+            button(mut v,"set","check","套用",false,.Run(9))
+            v.space()
+            button(mut v,"copy","copy","複製位址",false,.Copy)
+        }
+    }
+    v.col("permissions",block(mut v)) { mut v =>
+        setting(mut v,"system","系統代理",if s.system {"停止代理或正常退出時還原。"} else {"啟動後可套用到遵循系統代理設定的程式。"},s.system,16)
+        divider(mut v,"a")
+        setting(mut v,"traffic","流量統計","啟用後 Xray 統計及 pprof 診斷埠可供本機其他程式存取。",s.metered,22)
+        divider(mut v,"b")
+        setting(mut v,"targets","目的地主機","只在這次連線期間保存最多 128 個主機名稱或 IP 和次數。",s.observing,27)
+        txt(mut v,"help","請在代理停止時調整統計選項。停止後清除統計資料。",12.5,MUTED,false)
+    }
+    v.col("runtime",block(mut v)) { mut v =>
+        v.row("stats",ui.Box {gap:18.0,align:.Center}) { mut v =>
+            txt(mut v,"ui","介面  ${s.memory}",14.0,LILAC,true)
+            txt(mut v,"process","${s.core_name}  ${s.core_ram}",14.0,GREEN,true)
+            v.space()
+            txt(mut v,"info","駐留記憶體  ·  RSS",12.5,MUTED,false)
+        }
+    }
+}
+
+fn setting(mut v:ui.View<Msg>, key:str,title:str,desc:str,enabled:bool,op:u64) {
+    v.row(key,ui.Box {align:.Center,gap:14.0}) { mut v =>
+        v.col("copy",ui.Box {gap:5.0}) {mut v =>
+            txt(mut v,"title",title,15.0,WHITE,true)
+            txt(mut v,"details",desc,13.0,SOFT,false)
+        }
+        button(mut v,"toggle",if enabled {"check"} else {""},if enabled {"已開啟 · 關閉"} else {"開啟"},enabled,.Run(op))
+    }
+}
+
+fn paginate(mut v:ui.View<Msg>,s:State,count:u64,step:u64) {
+    let page = dracula.Page.at(count, step, s.offset)
+    if page.count <= 1 { return }
+    page.keys(mut v) { offset => Msg.Page(offset) }
+    v.row("pager",ui.Box {gap:12.0,align:.Center}) {mut v =>
+        if page.previous is .Some(i) { button(mut v,"prev","","上一頁",false,.Page(i)) }
+        v.space()
+        txt(mut v,"keys","PgUp / PgDn",12.0,MUTED,false)
+        txt(mut v,"current","${page.number}   /   ${page.count}",13.0,SOFT,true)
+        if page.next is .Some(i) { button(mut v,"next","","下一頁",false,.Page(i)) }
+    }
+}
+
+fn policies(mut v:ui.View<Msg>,s:State) {
+    v.row("mode",ui.Box {align:.Center,gap:18.0}) {mut v =>
+        modes(mut v,s,397.0)
+        txt(mut v,"scope",if s.live {"停止代理後即可修改"} else if s.tun {"TUN 進階規則使用 mihomo"} else {"只處理進入代理的連線"},13.0,SOFT,false)
+    }
+    v.col("new",block(mut v)) {mut v =>
+        heading(mut v,"rules","新增分流規則","點選下方範本，再修改程式名稱、網域或地區。第一條符合的規則會生效。")
+        v.row("templates",ui.Box {gap:8.0,align:.Center}) {mut v =>
+            button(mut v,"allow","","程式直連",false,.Preset("PROCESS-NAME,example.exe,DIRECT"))
+            button(mut v,"deny","","封鎖程式",false,.Preset("PROCESS-NAME,example.exe,REJECT"))
+            button(mut v,"ip","","GeoIP",false,.Preset("GEOIP,TW,DIRECT"))
+            button(mut v,"site","","GeoSite",false,.Preset("GEOSITE,category-ads-all,REJECT"))
+            button(mut v,"end","","其餘連線",false,.Preset("MATCH,PROXY"))
+        }
+        v.row("input",ui.Box {gap:12.0}) {mut v =>
+            edit(mut v,s,"DOMAIN-SUFFIX,example.org,REJECT")
+            button(mut v,"add","plus","加入規則",true,.Run(14))
+        }
+        txt(mut v,"examples","PROXY 代理   ·   DIRECT 直連   ·   REJECT 封鎖   ·   MATCH 放在最後一行",12.5,MUTED,false)
+        if s.by_geo || s.by_app {
+            txt(mut v,"advanced","進階分流使用 mihomo 或 Xray-core。程式名稱需與系統相符，GeoIP 比對已有的 IP。",12.5,LILAC,false)
+        }
+    }
+    v.col("entries",block(mut v)) {mut v =>
+        v.row("actions",ui.Box {align:.Center,gap:10.0}) {mut v =>
+            caption(mut v,"sub","自訂規則  ·  ${s.rule_count}")
+            v.space()
+            if s.rule_count>0 {button(mut v,"share","copy","複製共用規則",false,.CopyRules)}
+            button(mut v,"merge","paste","貼上合併",false,.Rules(true))
+            if s.confirm == 14 {
+                button(mut v,"cancel1","","取消",false,.Confirm(0))
+                button(mut v,"replace","","確認取代全部",false,.Rules(false))
+            } else {button(mut v,"paste","","從剪貼簿取代",false,.Confirm(14))}
+            if s.rule_count>0 {confirm_action(mut v,s,"清除全部",15)}
+        }
+        if s.rules.is_empty() {txt(mut v,"none","還沒有自訂規則。從「請求檢視」或「目的地主機」可以帶入網址。",13.0,MUTED,false)}
+        for j in 0u64..s.rules.len() {
+            let i = j+s.offset
+            v.row_ix(i,ui.Box {align:.Center,gap:11.0,h:.Fixed(37.0)}) {mut v =>
+                txt(mut v,"i","${i+1}",13.0,LILAC,true)
+                txt(mut v,"rule",s.rules[j],13.5,WHITE,true)
+                v.space()
+                if s.confirm == 100+i {
+                    button(mut v,"cancel","","取消",false,.Confirm(0))
+                    button(mut v,"ok","","確認刪除",false,.RuleOp(23,i))
+                } else {
+                    if i>0 {button(mut v,"up","","上移",false,.RuleOp(28,i))}
+                    button(mut v,"delete","","移除",false,.Confirm(100+i))
+                }
+            }
+        }
+        paginate(mut v,s,s.rule_count,4)
+    }
+}
+
+fn diagnostics(mut v:ui.View<Msg>,s:State) {
+    v.col("probe",block(mut v)) {mut v =>
+        heading(mut v,"pulse","連線測試","TCP 測試直連所選節點。HTTPS 測試會透過目前的代理模式請求 www.gstatic.com/generate_204。")
+        v.row("actions",ui.Box {align:.Center,gap:12.0}) {mut v =>
+            button(mut v,"tcp","pulse","TCP 延遲",false,.Run(5))
+            txt(mut v,"result",s.latency,14.0,LILAC,true)
+            v.space()
+            if s.live {button(mut v,"https","check","測試 HTTPS",true,.Run(19))}
+            else {button(mut v,"proxy","home","回總覽啟動代理",false,.Go(0))}
+        }
+    }
+    v.col("history",block(mut v)) {mut v =>
+        v.row("header",ui.Box {align:.Center}) {mut v =>
+            caption(mut v,"clock","近期活動  ·  ${s.activity.len()} / 64")
+            v.space()
+            button(mut v,"clear","","清除紀錄",false,.Run(21))
+        }
+        for j in 0u64..s.activity.len() {
+            v.row_ix(j,ui.Box {align:.Center,gap:12.0}) {mut v =>
+                dot(mut v,if j==0 {LILAC} else {0x444458})
+                txt(mut v,"action",s.activity[j],13.5,if j==0 {WHITE} else {SOFT},false)
+            }
+        }
+    }
+}
+
+fn secondary(mut v: ui.View<Msg>, s: State,w:f32) {
+    if s.page == 1 { nodes(mut v,s) }
+    if s.page == 2 { subscriptions(mut v,s) }
+    if s.page == 3 { settings(mut v,s) }
+    if s.page == 4 { vault_page(mut v,s) }
+    if s.page == 5 { policies(mut v,s) }
+    if s.page == 6 { diagnostics(mut v,s) }
+    if s.page == 7 { trends(mut v,s,w) }
+    if s.page == 8 { routes(mut v,s,w) }
+    if s.page == 9 { inspector(mut v,s) }
+    if s.page == 10 { destinations(mut v,s) }
+}

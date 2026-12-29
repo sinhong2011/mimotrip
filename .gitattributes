@@ -1,0 +1,41 @@
+# The build scripts, locks, mobile sources and CI must keep Unix line endings.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.png binary
+*.ico binary
+
+# Defense in depth for git archive. The repository checker also rejects
+# tracked build products, even when a contributor used git add -f.
+/dist/** export-ignore
+/target/** export-ignore
+/.tools/** export-ignore
+/rustup/** export-ignore
+/desktop/lib/** export-ignore
+**/*.xcframework/** export-ignore
+**/*.xcodeproj/** export-ignore
+**/xcuserdata/** export-ignore
+**/__pycache__/** export-ignore
+.env* export-ignore
+*.env export-ignore
+*.vault export-ignore
+vault.bin* export-ignore
+*.challenge export-ignore
+*.sealed export-ignore
+wan-*.bin export-ignore
+*.p8 export-ignore
+*.p12 export-ignore
+*.pfx export-ignore
+*.pem export-ignore
+*.key export-ignore
+*.cer export-ignore
+*.crt export-ignore
+*.der export-ignore
+*.mobileprovision export-ignore
+*.provisionprofile export-ignore
+*.har export-ignore
+*.log export-ignore
+*.ipa export-ignore
+*.pcap* export-ignore
+*-wan.jsonl export-ignore

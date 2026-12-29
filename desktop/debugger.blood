@@ -1,0 +1,99 @@
+namespace mimotrip
+
+fn debug_field(mut v:ui.View<Msg>,key:str,n:u64,title:str,value:str) {
+    let spec = input_spec(mut v)
+    v.field(key,title,value,spec) {move t => .DebugInput(n,move t)}
+}
+
+fn live_inspector(mut v:ui.View<Msg>,s:State) {
+    let tools: [str;5] = ["即時擷取","請求斷點","路徑重寫","文字取代","Map Local"]
+    let desc: [str;5] = ["只顯示符合設定的路徑，其餘路徑隱藏。","送出前暫停，20 秒內未放行會自動中止。","將相符的路徑轉到同一主機的新路徑。","替換純文字回應中第一處相符的文字。","以本機文字檔回應符合路徑的請求。"]
+    v.col("live",block(mut v)) {mut v =>
+        v.row("title",ui.Box {align:.Center,gap:12.0}) {mut v =>
+            heading(mut v,"pulse","HTTPS 偵錯",if s.debug_on {s.debug_status} else {"僅用於自有測試站，限 GET 和 HEAD 請求。"})
+            v.space()
+            if s.debug_on {
+                if s.debug_ready { button(mut v,"ca","copy","複製憑證路徑",false,.Certificate) }
+                button(mut v,"stop","","停止偵錯",true,.Run(32))
+            } else if s.confirm==31 {
+                button(mut v,"cancel","","取消",false,.Confirm(0))
+                button(mut v,"start","","確認啟動",true,.DebugStart)
+            } else {button(mut v,"begin","","開始偵錯",true,.Confirm(31))}
+        }
+        if !s.debug_on {
+            v.row("modes",ui.Box {align:.Center,gap:7.0}) {mut v =>
+                for i in 0u64..5u64 {
+                    let selected = s.debug_mode == i
+                    v.row_ix(i,ui.Box {w:.Fill,h:.Fixed(40.0),align:.Center,justify:.Center,style:fill(mut v,if selected {0x383153} else {0x272835},10.0)}) {mut v =>
+                        txt(mut v,"tool",tools[i],13.5,if selected {LILAC} else {SOFT},true)
+                    }
+                    dracula.activate(mut v, tools[i], .DebugMode(i), .Radio(selected))
+                }
+            }
+            txt(mut v,"context",desc[s.debug_mode],13.0,SOFT,false)
+            debug_field(mut v,"url",0,"測試網址，例如 https://localhost:8443/ping",s.debug_url)
+            if s.debug_mode==2 {debug_field(mut v,"to",1,"新路徑，例如 /v2/ping",s.debug_arg)}
+            if s.debug_mode==3 {
+                debug_field(mut v,"from",1,"原始文字",s.debug_arg)
+                debug_field(mut v,"to",2,"取代文字",s.debug_to)
+            }
+            if s.debug_mode==4 {debug_field(mut v,"file",1,"本機文字檔的完整路徑",s.debug_arg)}
+            if s.confirm==31 {
+                txt(mut v,"authorize","請確認你有權測試此主機。將暫時簽發憑證、開啟本機埠 18089，不更動系統信任。",13.0,0xf6c894,false)
+            } else if !s.debug_status.is_empty() {txt(mut v,"last",s.debug_status,12.5,SOFT,false)}
+        } else {
+            txt(mut v,"hint","只在測試用戶端指定 HTTP 代理 127.0.0.1:18089，並將公開憑證設為該用戶端的 CA。",13.0,SOFT,false)
+            if s.debug_wait>0 {
+                v.row("waiting",ui.Box {align:.Center,gap:12.0}) {mut v =>
+                    txt(mut v,"left","斷點暫停中   ·   剩餘 ${s.debug_wait} 秒",14.0,0xf6c894,true)
+                    v.space()
+                    button(mut v,"abort","","中止",false,.Run(34))
+                    button(mut v,"continue","","放行",true,.Run(33))
+                }
+            }
+        }
+    }
+    if s.debug_count==0 {
+        v.col("privacy",block(mut v)) {mut v =>
+            heading(mut v,"link","本機工作階段","最多保留 500 筆摘要。不記錄請求內容、驗證標頭、Cookie 或查詢參數。")
+            divider(mut v,"sep")
+            txt(mut v,"help","測試站需有受信任的 TLS 憑證。偵錯結束後請移除用戶端的測試代理設定。",13.0,MUTED,false)
+        }
+        return
+    }
+    v.col("waterfall",block(mut v)) {mut v =>
+        v.row("top",ui.Box {align:.Center,gap:12.0}) {mut v =>
+            txt(mut v,"head","${s.debug_count} 筆請求",15.0,WHITE,true)
+            txt(mut v,"changed","已改寫 ${s.debug_changed}",13.0,GREEN,true)
+            txt(mut v,"errors","錯誤 ${s.debug_errors}",13.0,SOFT,true)
+            v.space()
+            button(mut v,"clear","","清除",false,.Run(35))
+        }
+        txt(mut v,"selection",s.debug_info,13.0,SOFT,true)
+        let names: [str;4] = ["建立連線","TLS 握手","伺服器","總耗時"]
+        let colors: [u32;4] = [LILAC,GREEN,0xf6c894,WHITE]
+        v.row("timeline",ui.Box {gap:14.0}) {mut v =>
+            for j in 0u64..s.debug_times.len() {
+                let ms = s.debug_times[j]
+                v.col_ix(j,ui.Box {w:.Fill,gap:7.0}) {mut v =>
+                    txt(mut v,"label","${names[j]}   ${ms} ms",12.5,colors[j],true)
+                    dracula.progress(mut v, "track", "time", ui.Size { w: 134.0, h: 5.0 },
+                        rgb(BORDER), rgb(colors[j]), ms.to_f32(), s.debug_times[3].to_f32())
+                }
+            }
+        }
+        divider(mut v,"line")
+        for i in 0u64..s.debug_rows.len() {
+            let r = s.debug_rows[i]
+            v.row_ix(i,ui.Box {h:.Fixed(35.0),gap:14.0,align:.Center}) {mut v =>
+                txt(mut v,"method",r.name,13.0,LILAC,true)
+                txt(mut v,"code","${r.id}",13.0,if r.id>=400 {0xff9e9d} else {GREEN},true)
+                txt(mut v,"path",r.host,13.5,WHITE,true)
+                v.space()
+                txt(mut v,"meta",r.spec,12.5,SOFT,false)
+                button(mut v,"select","","耗時",false,.RuleOp(36,s.offset+i))
+            }
+        }
+        paginate(mut v,s,s.debug_count,6)
+    }
+}

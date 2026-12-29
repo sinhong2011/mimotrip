@@ -1,0 +1,2206 @@
+{
+  "windows": {
+    "none": [
+      {
+        "open": {
+          "parent": {
+            "ws": 10.453,
+            "private_ws": 1.184,
+            "commit": 1.691
+          },
+          "ui": {
+            "ws": 45.566,
+            "private_ws": 17.043,
+            "commit": 47.359
+          },
+          "sum": {
+            "ws": 56.02,
+            "private_ws": 18.227,
+            "commit": 49.051
+          }
+        },
+        "hidden": {
+          "parent": {
+            "ws": 10.508,
+            "private_ws": 1.168,
+            "commit": 1.648
+          },
+          "sum": {
+            "ws": 10.508,
+            "private_ws": 1.168,
+            "commit": 1.648
+          }
+        },
+        "restored": {
+          "parent": {
+            "ws": 10.547,
+            "private_ws": 1.191,
+            "commit": 1.699
+          },
+          "ui": {
+            "ws": 45.766,
+            "private_ws": 17.258,
+            "commit": 47.594
+          },
+          "sum": {
+            "ws": 56.312,
+            "private_ws": 18.449,
+            "commit": 49.293
+          }
+        },
+        "final": {
+          "parent": {
+            "ws": 10.559,
+            "private_ws": 1.191,
+            "commit": 1.699
+          },
+          "ui": {
+            "ws": 45.742,
+            "private_ws": 17.215,
+            "commit": 47.395
+          },
+          "sum": {
+            "ws": 56.301,
+            "private_ws": 18.406,
+            "commit": 49.094
+          }
+        },
+        "echoes": 0,
+        "cycles": [
+          {
+            "how": "button",
+            "hide_ms": 129.89,
+            "restore_ms": 63.9
+          },
+          {
+            "how": "menu",
+            "hide_ms": 108.04,
+            "restore_ms": 148.17
+          },
+          {
+            "how": "crash",
+            "hide_ms": 109.48,
+            "restore_ms": 95.38
+          }
+        ]
+      },
+      {
+        "open": {
+          "parent": {
+            "ws": 10.445,
+            "private_ws": 1.188,
+            "commit": 1.691
+          },
+          "ui": {
+            "ws": 45.586,
+            "private_ws": 17.059,
+            "commit": 47.285
+          },
+          "sum": {
+            "ws": 56.031,
+            "private_ws": 18.246,
+            "commit": 48.977
+          }
+        },
+        "hidden": {
+          "parent": {
+            "ws": 10.508,
+            "private_ws": 1.172,
+            "commit": 1.648
+          },
+          "sum": {
+            "ws": 10.508,
+            "private_ws": 1.172,
+            "commit": 1.648
+          }
+        },
+        "restored": {
+          "parent": {
+            "ws": 10.551,
+            "private_ws": 1.195,
+            "commit": 1.699
+          },
+          "ui": {
+            "ws": 45.746,
+            "private_ws": 17.242,
+            "commit": 47.504
+          },
+          "sum": {
+            "ws": 56.297,
+            "private_ws": 18.438,
+            "commit": 49.203
+          }
+        },
+        "final": {
+          "parent": {
+            "ws": 10.559,
+            "private_ws": 1.195,
+            "commit": 1.699
+          },
+          "ui": {
+            "ws": 45.703,
+            "private_ws": 17.207,
+            "commit": 47.512
+          },
+          "sum": {
+            "ws": 56.262,
+            "private_ws": 18.402,
+            "commit": 49.211
+          }
+        },
+        "echoes": 0,
+        "cycles": [
+          {
+            "how": "button",
+            "hide_ms": 159.67,
+            "restore_ms": 78.5
+          },
+          {
+            "how": "menu",
+            "hide_ms": 108.1,
+            "restore_ms": 82.43
+          },
+          {
+            "how": "crash",
+            "hide_ms": 31.66,
+            "restore_ms": 79.74
+          }
+        ]
+      },
+      {
+        "open": {
+          "parent": {
+            "ws": 10.445,
+            "private_ws": 1.188,
+            "commit": 1.695
+          },
+          "ui": {
+            "ws": 45.801,
+            "private_ws": 17.262,
+            "commit": 47.641
+          },
+          "sum": {
+            "ws": 56.246,
+            "private_ws": 18.449,
+            "commit": 49.336
+          }
+        },
+        "hidden": {
+          "parent": {
+            "ws": 10.508,
+            "private_ws": 1.172,
+            "commit": 1.652
+          },
+          "sum": {
+            "ws": 10.508,
+            "private_ws": 1.172,
+            "commit": 1.652
+          }
+        },
+        "restored": {
+          "parent": {
+            "ws": 10.543,
+            "private_ws": 1.191,
+            "commit": 1.699
+          },
+          "ui": {
+            "ws": 45.66,
+            "private_ws": 17.145,
+            "commit": 47.34
+          },
+          "sum": {
+            "ws": 56.203,
+            "private_ws": 18.336,
+            "commit": 49.039
+          }
+        },
+        "final": {
+          "parent": {
+            "ws": 10.559,
+            "private_ws": 1.195,
+            "commit": 1.703
+          },
+          "ui": {
+            "ws": 45.742,
+            "private_ws": 17.234,
+            "commit": 47.598
+          },
+          "sum": {
+            "ws": 56.301,
+            "private_ws": 18.43,
+            "commit": 49.301
+          }
+        },
+        "echoes": 0,
+        "cycles": [
+          {
+            "how": "button",
+            "hide_ms": 163.49,
+            "restore_ms": 62.23
+          },
+          {
+            "how": "menu",
+            "hide_ms": 92.79,
+            "restore_ms": 112.64
+          },
+          {
+            "how": "crash",
+            "hide_ms": 41.16,
+            "restore_ms": 63.37
+          }
+        ]
+      }
+    ],
+    "rust-lite": [
+      {
+        "open": {
+          "parent": {
+            "ws": 11.082,
+            "private_ws": 1.27,
+            "commit": 1.785
+          },
+          "ui": {
+            "ws": 46.195,
+            "private_ws": 17.461,
+            "commit": 47.512
+          },
+          "core": {
+            "ws": 7.711,
+            "private_ws": 0.957,
+            "commit": 1.418
+          },
+          "sum": {
+            "ws": 64.988,
+            "private_ws": 19.688,
+            "commit": 50.715
+          }
+        },
+        "hidden": {
+          "parent": {
+            "ws": 11.105,
+            "private_ws": 1.254,
+            "commit": 1.742
+          },
+          "core": {
+            "ws": 7.711,
+            "private_ws": 0.957,
+            "commit": 1.418
+          },
+          "sum": {
+            "ws": 18.816,
+            "private_ws": 2.211,
+            "commit": 3.16
+          }
+        },
+        "restored": {
+          "parent": {
+            "ws": 11.125,
+            "private_ws": 1.27,
+            "commit": 1.785
+          },
+          "core": {
+            "ws": 7.711,
+            "private_ws": 0.957,
+            "commit": 1.418
+          },
+          "ui": {
+            "ws": 45.789,
+            "private_ws": 17.195,
+            "commit": 47.523
+          },
+          "sum": {
+            "ws": 64.625,
+            "private_ws": 19.422,
+            "commit": 50.727
+          }
+        },
+        "final": {
+          "parent": {
+            "ws": 11.145,
+            "private_ws": 1.27,
+            "commit": 1.785
+          },
+          "core": {
+            "ws": 7.711,
+            "private_ws": 0.957,
+            "commit": 1.418
+          },
+          "ui": {
+            "ws": 45.973,
+            "private_ws": 17.395,
+            "commit": 47.656
+          },
+          "sum": {
+            "ws": 64.828,
+            "private_ws": 19.621,
+            "commit": 50.859
+          }
+        },
+        "echoes": 15,
+        "cycles": [
+          {
+            "how": "button",
+            "hide_ms": 127.98,
+            "restore_ms": 65.88
+          },
+          {
+            "how": "menu",
+            "hide_ms": 124.45,
+            "restore_ms": 125.39
+          },
+          {
+            "how": "crash",
+            "hide_ms": 31.65,
+            "restore_ms": 202.49
+          }
+        ]
+      },
+      {
+        "open": {
+          "parent": {
+            "ws": 11.102,
+            "private_ws": 1.285,
+            "commit": 1.801
+          },
+          "ui": {
+            "ws": 46.176,
+            "private_ws": 17.469,
+            "commit": 47.555
+          },
+          "core": {
+            "ws": 7.68,
+            "private_ws": 0.926,
+            "commit": 1.391
+          },
+          "sum": {
+            "ws": 64.957,
+            "private_ws": 19.68,
+            "commit": 50.746
+          }
+        },
+        "hidden": {
+          "parent": {
+            "ws": 11.129,
+            "private_ws": 1.27,
+            "commit": 1.758
+          },
+          "core": {
+            "ws": 7.68,
+            "private_ws": 0.926,
+            "commit": 1.391
+          },
+          "sum": {
+            "ws": 18.809,
+            "private_ws": 2.195,
+            "commit": 3.148
+          }
+        },
+        "restored": {
+          "parent": {
+            "ws": 11.16,
+            "private_ws": 1.285,
+            "commit": 1.801
+          },
+          "core": {
+            "ws": 7.68,
+            "private_ws": 0.926,
+            "commit": 1.391
+          },
+          "ui": {
+            "ws": 45.914,
+            "private_ws": 17.336,
+            "commit": 47.59
+          },
+          "sum": {
+            "ws": 64.754,
+            "private_ws": 19.547,
+            "commit": 50.781
+          }
+        },
+        "final": {
+          "parent": {
+            "ws": 11.164,
+            "private_ws": 1.285,
+            "commit": 1.801
+          },
+          "core": {
+            "ws": 7.68,
+            "private_ws": 0.926,
+            "commit": 1.391
+          },
+          "ui": {
+            "ws": 45.746,
+            "private_ws": 17.184,
+            "commit": 47.492
+          },
+          "sum": {
+            "ws": 64.59,
+            "private_ws": 19.395,
+            "commit": 50.684
+          }
+        },
+        "echoes": 15,
+        "cycles": [
+          {
+            "how": "button",
+            "hide_ms": 111.97,
+            "restore_ms": 80.3
+          },
+          {
+            "how": "menu",
+            "hide_ms": 170.53,
+            "restore_ms": 79.41
+          },
+          {
+            "how": "crash",
+            "hide_ms": 34.24,
+            "restore_ms": 64.6
+          }
+        ]
+      },
+      {
+        "open": {
+          "parent": {
+            "ws": 11.113,
+            "private_ws": 1.289,
+            "commit": 1.809
+          },
+          "ui": {
+            "ws": 46.316,
+            "private_ws": 17.598,
+            "commit": 47.652
+          },
+          "core": {
+            "ws": 7.695,
+            "private_ws": 0.941,
+            "commit": 1.398
+          },
+          "sum": {
+            "ws": 65.125,
+            "private_ws": 19.828,
+            "commit": 50.859
+          }
+        },
+        "hidden": {
+          "parent": {
+            "ws": 11.145,
+            "private_ws": 1.273,
+            "commit": 1.766
+          },
+          "core": {
+            "ws": 7.695,
+            "private_ws": 0.941,
+            "commit": 1.398
+          },
+          "sum": {
+            "ws": 18.84,
+            "private_ws": 2.215,
+            "commit": 3.164
+          }
+        },
+        "restored": {
+          "parent": {
+            "ws": 11.164,
+            "private_ws": 1.289,
+            "commit": 1.809
+          },
+          "core": {
+            "ws": 7.695,
+            "private_ws": 0.941,
+            "commit": 1.398
+          },
+          "ui": {
+            "ws": 45.793,
+            "private_ws": 17.203,
+            "commit": 47.484
+          },
+          "sum": {
+            "ws": 64.652,
+            "private_ws": 19.434,
+            "commit": 50.691
+          }
+        },
+        "final": {
+          "parent": {
+            "ws": 11.18,
+            "private_ws": 1.289,
+            "commit": 1.809
+          },
+          "core": {
+            "ws": 7.695,
+            "private_ws": 0.941,
+            "commit": 1.398
+          },
+          "ui": {
+            "ws": 45.84,
+            "private_ws": 17.234,
+            "commit": 47.504
+          },
+          "sum": {
+            "ws": 64.715,
+            "private_ws": 19.465,
+            "commit": 50.711
+          }
+        },
+        "echoes": 15,
+        "cycles": [
+          {
+            "how": "button",
+            "hide_ms": 128.42,
+            "restore_ms": 66.7
+          },
+          {
+            "how": "menu",
+            "hide_ms": 123.26,
+            "restore_ms": 62.33
+          },
+          {
+            "how": "crash",
+            "hide_ms": 33.55,
+            "restore_ms": 80.61
+          }
+        ]
+      }
+    ],
+    "xray": [
+      {
+        "open": {
+          "parent": {
+            "ws": 11.051,
+            "private_ws": 1.238,
+            "commit": 1.758
+          },
+          "ui": {
+            "ws": 46.184,
+            "private_ws": 17.5,
+            "commit": 47.574
+          },
+          "core": {
+            "ws": 22.254,
+            "private_ws": 6.926,
+            "commit": 53.777
+          },
+          "sum": {
+            "ws": 79.488,
+            "private_ws": 25.664,
+            "commit": 103.109
+          }
+        },
+        "hidden": {
+          "parent": {
+            "ws": 11.082,
+            "private_ws": 1.227,
+            "commit": 1.719
+          },
+          "core": {
+            "ws": 22.254,
+            "private_ws": 6.926,
+            "commit": 53.777
+          },
+          "sum": {
+            "ws": 33.336,
+            "private_ws": 8.152,
+            "commit": 55.496
+          }
+        },
+        "restored": {
+          "parent": {
+            "ws": 11.098,
+            "private_ws": 1.238,
+            "commit": 1.758
+          },
+          "core": {
+            "ws": 22.254,
+            "private_ws": 6.926,
+            "commit": 53.777
+          },
+          "ui": {
+            "ws": 45.938,
+            "private_ws": 17.359,
+            "commit": 47.617
+          },
+          "sum": {
+            "ws": 79.289,
+            "private_ws": 25.523,
+            "commit": 103.152
+          }
+        },
+        "final": {
+          "parent": {
+            "ws": 11.121,
+            "private_ws": 1.242,
+            "commit": 1.762
+          },
+          "core": {
+            "ws": 22.254,
+            "private_ws": 6.926,
+            "commit": 53.777
+          },
+          "ui": {
+            "ws": 45.797,
+            "private_ws": 17.234,
+            "commit": 47.555
+          },
+          "sum": {
+            "ws": 79.172,
+            "private_ws": 25.402,
+            "commit": 103.094
+          }
+        },
+        "echoes": 15,
+        "cycles": [
+          {
+            "how": "button",
+            "hide_ms": 128.95,
+            "restore_ms": 157.1
+          },
+          {
+            "how": "menu",
+            "hide_ms": 94.44,
+            "restore_ms": 155.85
+          },
+          {
+            "how": "crash",
+            "hide_ms": 15.88,
+            "restore_ms": 95.55
+          }
+        ]
+      },
+      {
+        "open": {
+          "parent": {
+            "ws": 11.074,
+            "private_ws": 1.25,
+            "commit": 1.762
+          },
+          "ui": {
+            "ws": 46.18,
+            "private_ws": 17.488,
+            "commit": 47.598
+          },
+          "core": {
+            "ws": 22.367,
+            "private_ws": 7.059,
+            "commit": 53.777
+          },
+          "sum": {
+            "ws": 79.621,
+            "private_ws": 25.797,
+            "commit": 103.137
+          }
+        },
+        "hidden": {
+          "parent": {
+            "ws": 11.102,
+            "private_ws": 1.234,
+            "commit": 1.719
+          },
+          "core": {
+            "ws": 22.367,
+            "private_ws": 7.059,
+            "commit": 53.777
+          },
+          "sum": {
+            "ws": 33.469,
+            "private_ws": 8.293,
+            "commit": 55.496
+          }
+        },
+        "restored": {
+          "parent": {
+            "ws": 11.117,
+            "private_ws": 1.25,
+            "commit": 1.762
+          },
+          "core": {
+            "ws": 22.367,
+            "private_ws": 7.059,
+            "commit": 53.777
+          },
+          "ui": {
+            "ws": 46.043,
+            "private_ws": 17.477,
+            "commit": 47.773
+          },
+          "sum": {
+            "ws": 79.527,
+            "private_ws": 25.785,
+            "commit": 103.312
+          }
+        },
+        "final": {
+          "parent": {
+            "ws": 11.125,
+            "private_ws": 1.25,
+            "commit": 1.762
+          },
+          "core": {
+            "ws": 22.367,
+            "private_ws": 7.059,
+            "commit": 53.777
+          },
+          "ui": {
+            "ws": 45.738,
+            "private_ws": 17.16,
+            "commit": 47.336
+          },
+          "sum": {
+            "ws": 79.23,
+            "private_ws": 25.469,
+            "commit": 102.875
+          }
+        },
+        "echoes": 15,
+        "cycles": [
+          {
+            "how": "button",
+            "hide_ms": 129.43,
+            "restore_ms": 252.65
+          },
+          {
+            "how": "menu",
+            "hide_ms": 140.98,
+            "restore_ms": 178.93
+          },
+          {
+            "how": "crash",
+            "hide_ms": 31.55,
+            "restore_ms": 94.66
+          }
+        ]
+      },
+      {
+        "open": {
+          "parent": {
+            "ws": 11.078,
+            "private_ws": 1.254,
+            "commit": 1.766
+          },
+          "ui": {
+            "ws": 46.254,
+            "private_ws": 17.547,
+            "commit": 47.633
+          },
+          "core": {
+            "ws": 22.055,
+            "private_ws": 6.918,
+            "commit": 54.328
+          },
+          "sum": {
+            "ws": 79.387,
+            "private_ws": 25.719,
+            "commit": 103.727
+          }
+        },
+        "hidden": {
+          "parent": {
+            "ws": 11.098,
+            "private_ws": 1.238,
+            "commit": 1.723
+          },
+          "core": {
+            "ws": 22.055,
+            "private_ws": 6.918,
+            "commit": 54.328
+          },
+          "sum": {
+            "ws": 33.152,
+            "private_ws": 8.156,
+            "commit": 56.051
+          }
+        },
+        "restored": {
+          "parent": {
+            "ws": 11.113,
+            "private_ws": 1.254,
+            "commit": 1.766
+          },
+          "core": {
+            "ws": 22.055,
+            "private_ws": 6.918,
+            "commit": 54.328
+          },
+          "ui": {
+            "ws": 45.469,
+            "private_ws": 16.902,
+            "commit": 46.992
+          },
+          "sum": {
+            "ws": 78.637,
+            "private_ws": 25.074,
+            "commit": 103.086
+          }
+        },
+        "final": {
+          "parent": {
+            "ws": 11.133,
+            "private_ws": 1.254,
+            "commit": 1.766
+          },
+          "core": {
+            "ws": 22.055,
+            "private_ws": 6.918,
+            "commit": 54.328
+          },
+          "ui": {
+            "ws": 45.738,
+            "private_ws": 17.152,
+            "commit": 47.434
+          },
+          "sum": {
+            "ws": 78.926,
+            "private_ws": 25.324,
+            "commit": 103.527
+          }
+        },
+        "echoes": 15,
+        "cycles": [
+          {
+            "how": "button",
+            "hide_ms": 128.03,
+            "restore_ms": 437.18
+          },
+          {
+            "how": "menu",
+            "hide_ms": 139.87,
+            "restore_ms": 173.14
+          },
+          {
+            "how": "crash",
+            "hide_ms": 31.79,
+            "restore_ms": 298.83
+          }
+        ]
+      }
+    ],
+    "mihomo": [
+      {
+        "open": {
+          "parent": {
+            "ws": 11.125,
+            "private_ws": 1.281,
+            "commit": 1.805
+          },
+          "ui": {
+            "ws": 46.121,
+            "private_ws": 17.414,
+            "commit": 47.484
+          },
+          "core": {
+            "ws": 27.352,
+            "private_ws": 8.348,
+            "commit": 61.91
+          },
+          "sum": {
+            "ws": 84.598,
+            "private_ws": 27.043,
+            "commit": 111.199
+          }
+        },
+        "hidden": {
+          "parent": {
+            "ws": 11.141,
+            "private_ws": 1.266,
+            "commit": 1.762
+          },
+          "core": {
+            "ws": 27.363,
+            "private_ws": 8.352,
+            "commit": 61.91
+          },
+          "sum": {
+            "ws": 38.504,
+            "private_ws": 9.617,
+            "commit": 63.672
+          }
+        },
+        "restored": {
+          "parent": {
+            "ws": 11.156,
+            "private_ws": 1.281,
+            "commit": 1.805
+          },
+          "core": {
+            "ws": 27.363,
+            "private_ws": 8.352,
+            "commit": 61.91
+          },
+          "ui": {
+            "ws": 45.883,
+            "private_ws": 17.312,
+            "commit": 47.535
+          },
+          "sum": {
+            "ws": 84.402,
+            "private_ws": 26.945,
+            "commit": 111.25
+          }
+        },
+        "final": {
+          "parent": {
+            "ws": 11.168,
+            "private_ws": 1.281,
+            "commit": 1.805
+          },
+          "core": {
+            "ws": 27.363,
+            "private_ws": 8.352,
+            "commit": 61.91
+          },
+          "ui": {
+            "ws": 45.965,
+            "private_ws": 17.398,
+            "commit": 47.699
+          },
+          "sum": {
+            "ws": 84.496,
+            "private_ws": 27.031,
+            "commit": 111.414
+          }
+        },
+        "echoes": 15,
+        "cycles": [
+          {
+            "how": "button",
+            "hide_ms": 128.92,
+            "restore_ms": 78.81
+          },
+          {
+            "how": "menu",
+            "hide_ms": 127.55,
+            "restore_ms": 94.39
+          },
+          {
+            "how": "crash",
+            "hide_ms": 31.75,
+            "restore_ms": 64.66
+          }
+        ]
+      },
+      {
+        "open": {
+          "parent": {
+            "ws": 11.109,
+            "private_ws": 1.27,
+            "commit": 1.793
+          },
+          "ui": {
+            "ws": 46.238,
+            "private_ws": 17.535,
+            "commit": 47.641
+          },
+          "core": {
+            "ws": 27.465,
+            "private_ws": 8.367,
+            "commit": 63.16
+          },
+          "sum": {
+            "ws": 84.812,
+            "private_ws": 27.172,
+            "commit": 112.594
+          }
+        },
+        "hidden": {
+          "parent": {
+            "ws": 11.133,
+            "private_ws": 1.254,
+            "commit": 1.75
+          },
+          "core": {
+            "ws": 27.473,
+            "private_ws": 8.367,
+            "commit": 63.16
+          },
+          "sum": {
+            "ws": 38.605,
+            "private_ws": 9.621,
+            "commit": 64.91
+          }
+        },
+        "restored": {
+          "parent": {
+            "ws": 11.148,
+            "private_ws": 1.27,
+            "commit": 1.793
+          },
+          "core": {
+            "ws": 27.473,
+            "private_ws": 8.367,
+            "commit": 63.16
+          },
+          "ui": {
+            "ws": 45.928,
+            "private_ws": 17.354,
+            "commit": 47.609
+          },
+          "sum": {
+            "ws": 84.549,
+            "private_ws": 26.99,
+            "commit": 112.562
+          }
+        },
+        "final": {
+          "parent": {
+            "ws": 11.156,
+            "private_ws": 1.266,
+            "commit": 1.789
+          },
+          "core": {
+            "ws": 27.473,
+            "private_ws": 8.367,
+            "commit": 63.16
+          },
+          "ui": {
+            "ws": 45.863,
+            "private_ws": 17.281,
+            "commit": 47.477
+          },
+          "sum": {
+            "ws": 84.492,
+            "private_ws": 26.914,
+            "commit": 112.426
+          }
+        },
+        "echoes": 15,
+        "cycles": [
+          {
+            "how": "button",
+            "hide_ms": 146.07,
+            "restore_ms": 80.74
+          },
+          {
+            "how": "menu",
+            "hide_ms": 125.68,
+            "restore_ms": 582.85
+          },
+          {
+            "how": "crash",
+            "hide_ms": 32.53,
+            "restore_ms": 93.46
+          }
+        ]
+      },
+      {
+        "open": {
+          "parent": {
+            "ws": 11.102,
+            "private_ws": 1.266,
+            "commit": 1.781
+          },
+          "ui": {
+            "ws": 46.344,
+            "private_ws": 17.656,
+            "commit": 47.938
+          },
+          "core": {
+            "ws": 27.352,
+            "private_ws": 8.332,
+            "commit": 62.562
+          },
+          "sum": {
+            "ws": 84.797,
+            "private_ws": 27.254,
+            "commit": 112.281
+          }
+        },
+        "hidden": {
+          "parent": {
+            "ws": 11.125,
+            "private_ws": 1.25,
+            "commit": 1.738
+          },
+          "core": {
+            "ws": 27.359,
+            "private_ws": 8.332,
+            "commit": 62.562
+          },
+          "sum": {
+            "ws": 38.484,
+            "private_ws": 9.582,
+            "commit": 64.301
+          }
+        },
+        "restored": {
+          "parent": {
+            "ws": 11.141,
+            "private_ws": 1.262,
+            "commit": 1.777
+          },
+          "core": {
+            "ws": 27.359,
+            "private_ws": 8.332,
+            "commit": 62.562
+          },
+          "ui": {
+            "ws": 45.82,
+            "private_ws": 17.27,
+            "commit": 47.504
+          },
+          "sum": {
+            "ws": 84.32,
+            "private_ws": 26.863,
+            "commit": 111.844
+          }
+        },
+        "final": {
+          "parent": {
+            "ws": 11.164,
+            "private_ws": 1.266,
+            "commit": 1.781
+          },
+          "core": {
+            "ws": 27.359,
+            "private_ws": 8.332,
+            "commit": 62.562
+          },
+          "ui": {
+            "ws": 45.852,
+            "private_ws": 17.297,
+            "commit": 47.609
+          },
+          "sum": {
+            "ws": 84.375,
+            "private_ws": 26.895,
+            "commit": 111.953
+          }
+        },
+        "echoes": 15,
+        "cycles": [
+          {
+            "how": "button",
+            "hide_ms": 127.45,
+            "restore_ms": 62.56
+          },
+          {
+            "how": "menu",
+            "hide_ms": 97.26,
+            "restore_ms": 66.78
+          },
+          {
+            "how": "crash",
+            "hide_ms": 16.5,
+            "restore_ms": 62.71
+          }
+        ]
+      }
+    ],
+    "sing-box": [
+      {
+        "open": {
+          "parent": {
+            "ws": 11.109,
+            "private_ws": 1.281,
+            "commit": 1.797
+          },
+          "ui": {
+            "ws": 46.164,
+            "private_ws": 17.453,
+            "commit": 47.547
+          },
+          "core": {
+            "ws": 33.344,
+            "private_ws": 10.277,
+            "commit": 58.676
+          },
+          "sum": {
+            "ws": 90.617,
+            "private_ws": 29.012,
+            "commit": 108.02
+          }
+        },
+        "hidden": {
+          "parent": {
+            "ws": 11.137,
+            "private_ws": 1.266,
+            "commit": 1.754
+          },
+          "core": {
+            "ws": 33.32,
+            "private_ws": 10.277,
+            "commit": 58.676
+          },
+          "sum": {
+            "ws": 44.457,
+            "private_ws": 11.543,
+            "commit": 60.43
+          }
+        },
+        "restored": {
+          "parent": {
+            "ws": 11.168,
+            "private_ws": 1.281,
+            "commit": 1.797
+          },
+          "core": {
+            "ws": 33.297,
+            "private_ws": 10.277,
+            "commit": 58.676
+          },
+          "ui": {
+            "ws": 45.773,
+            "private_ws": 17.195,
+            "commit": 47.453
+          },
+          "sum": {
+            "ws": 90.238,
+            "private_ws": 28.754,
+            "commit": 107.926
+          }
+        },
+        "final": {
+          "parent": {
+            "ws": 11.184,
+            "private_ws": 1.281,
+            "commit": 1.797
+          },
+          "core": {
+            "ws": 33.297,
+            "private_ws": 10.277,
+            "commit": 58.676
+          },
+          "ui": {
+            "ws": 45.68,
+            "private_ws": 17.105,
+            "commit": 47.387
+          },
+          "sum": {
+            "ws": 90.16,
+            "private_ws": 28.664,
+            "commit": 107.859
+          }
+        },
+        "echoes": 15,
+        "cycles": [
+          {
+            "how": "button",
+            "hide_ms": 128.66,
+            "restore_ms": 77.82
+          },
+          {
+            "how": "menu",
+            "hide_ms": 93.57,
+            "restore_ms": 65.74
+          },
+          {
+            "how": "crash",
+            "hide_ms": 31.62,
+            "restore_ms": 81.14
+          }
+        ]
+      },
+      {
+        "open": {
+          "parent": {
+            "ws": 11.078,
+            "private_ws": 1.262,
+            "commit": 1.777
+          },
+          "ui": {
+            "ws": 46.129,
+            "private_ws": 17.402,
+            "commit": 47.547
+          },
+          "core": {
+            "ws": 33.059,
+            "private_ws": 10.043,
+            "commit": 58.352
+          },
+          "sum": {
+            "ws": 90.266,
+            "private_ws": 28.707,
+            "commit": 107.676
+          }
+        },
+        "hidden": {
+          "parent": {
+            "ws": 11.109,
+            "private_ws": 1.25,
+            "commit": 1.738
+          },
+          "core": {
+            "ws": 33.059,
+            "private_ws": 10.043,
+            "commit": 58.352
+          },
+          "sum": {
+            "ws": 44.168,
+            "private_ws": 11.293,
+            "commit": 60.09
+          }
+        },
+        "restored": {
+          "parent": {
+            "ws": 11.129,
+            "private_ws": 1.266,
+            "commit": 1.781
+          },
+          "core": {
+            "ws": 33.059,
+            "private_ws": 10.043,
+            "commit": 58.352
+          },
+          "ui": {
+            "ws": 45.895,
+            "private_ws": 17.305,
+            "commit": 47.605
+          },
+          "sum": {
+            "ws": 90.082,
+            "private_ws": 28.613,
+            "commit": 107.738
+          }
+        },
+        "final": {
+          "parent": {
+            "ws": 11.152,
+            "private_ws": 1.266,
+            "commit": 1.781
+          },
+          "core": {
+            "ws": 33.059,
+            "private_ws": 10.043,
+            "commit": 58.352
+          },
+          "ui": {
+            "ws": 45.805,
+            "private_ws": 17.215,
+            "commit": 47.422
+          },
+          "sum": {
+            "ws": 90.016,
+            "private_ws": 28.523,
+            "commit": 107.555
+          }
+        },
+        "echoes": 15,
+        "cycles": [
+          {
+            "how": "button",
+            "hide_ms": 130.03,
+            "restore_ms": 79.11
+          },
+          {
+            "how": "menu",
+            "hide_ms": 109.31,
+            "restore_ms": 156.84
+          },
+          {
+            "how": "crash",
+            "hide_ms": 31.99,
+            "restore_ms": 80.47
+          }
+        ]
+      },
+      {
+        "open": {
+          "parent": {
+            "ws": 11.117,
+            "private_ws": 1.273,
+            "commit": 1.793
+          },
+          "ui": {
+            "ws": 46.195,
+            "private_ws": 17.461,
+            "commit": 47.594
+          },
+          "core": {
+            "ws": 33.051,
+            "private_ws": 10.117,
+            "commit": 57.957
+          },
+          "sum": {
+            "ws": 90.363,
+            "private_ws": 28.852,
+            "commit": 107.344
+          }
+        },
+        "hidden": {
+          "parent": {
+            "ws": 11.141,
+            "private_ws": 1.258,
+            "commit": 1.75
+          },
+          "core": {
+            "ws": 33.051,
+            "private_ws": 10.117,
+            "commit": 57.957
+          },
+          "sum": {
+            "ws": 44.191,
+            "private_ws": 11.375,
+            "commit": 59.707
+          }
+        },
+        "restored": {
+          "parent": {
+            "ws": 11.16,
+            "private_ws": 1.273,
+            "commit": 1.793
+          },
+          "core": {
+            "ws": 33.051,
+            "private_ws": 10.117,
+            "commit": 57.957
+          },
+          "ui": {
+            "ws": 45.824,
+            "private_ws": 17.25,
+            "commit": 47.578
+          },
+          "sum": {
+            "ws": 90.035,
+            "private_ws": 28.641,
+            "commit": 107.328
+          }
+        },
+        "final": {
+          "parent": {
+            "ws": 11.168,
+            "private_ws": 1.273,
+            "commit": 1.793
+          },
+          "core": {
+            "ws": 33.051,
+            "private_ws": 10.117,
+            "commit": 57.957
+          },
+          "ui": {
+            "ws": 45.863,
+            "private_ws": 17.277,
+            "commit": 47.543
+          },
+          "sum": {
+            "ws": 90.082,
+            "private_ws": 28.668,
+            "commit": 107.293
+          }
+        },
+        "echoes": 15,
+        "cycles": [
+          {
+            "how": "button",
+            "hide_ms": 128.19,
+            "restore_ms": 79.57
+          },
+          {
+            "how": "menu",
+            "hide_ms": 140.43,
+            "restore_ms": 110.62
+          },
+          {
+            "how": "crash",
+            "hide_ms": 16.24,
+            "restore_ms": 444.32
+          }
+        ]
+      }
+    ]
+  },
+  "macos": {
+    "xray": {
+      "same_stream_echoes": 21,
+      "open": {
+        "ui": {
+          "rss_mib": 92.891,
+          "footprint_mib": 64.657
+        },
+        "core": {
+          "rss_mib": 27.156,
+          "footprint_mib": 11.954
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "sum": {
+          "rss_mib": 121.922,
+          "footprint_mib": 77.955
+        },
+        "active": [
+          0,
+          0,
+          0
+        ],
+        "visible": [
+          1,
+          1,
+          1
+        ],
+        "key": [
+          0,
+          0,
+          0
+        ],
+        "samples": [
+          21,
+          21,
+          22
+        ]
+      },
+      "hidden": {
+        "ui": {
+          "rss_mib": 93.953,
+          "footprint_mib": 59.126
+        },
+        "core": {
+          "rss_mib": 27.156,
+          "footprint_mib": 11.954
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "sum": {
+          "rss_mib": 122.984,
+          "footprint_mib": 72.064
+        },
+        "active": [
+          0,
+          0,
+          0
+        ],
+        "visible": [
+          0,
+          0,
+          0
+        ],
+        "key": [
+          0,
+          0,
+          0
+        ],
+        "samples": [
+          21,
+          22,
+          21
+        ]
+      },
+      "restored": {
+        "ui": {
+          "rss_mib": 94.422,
+          "footprint_mib": 65.891
+        },
+        "core": {
+          "rss_mib": 27.156,
+          "footprint_mib": 11.954
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "sum": {
+          "rss_mib": 123.453,
+          "footprint_mib": 78.83
+        },
+        "active": [
+          0,
+          0,
+          0
+        ],
+        "visible": [
+          1,
+          1,
+          1
+        ],
+        "key": [
+          0,
+          0,
+          0
+        ],
+        "samples": [
+          22,
+          21,
+          21
+        ]
+      }
+    },
+    "sing-box": {
+      "same_stream_echoes": 21,
+      "open": {
+        "ui": {
+          "rss_mib": 93.438,
+          "footprint_mib": 63.642
+        },
+        "core": {
+          "rss_mib": 38.844,
+          "footprint_mib": 12.048
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "sum": {
+          "rss_mib": 134.125,
+          "footprint_mib": 76.877
+        },
+        "active": [
+          0,
+          0,
+          0
+        ],
+        "visible": [
+          1,
+          1,
+          1
+        ],
+        "key": [
+          0,
+          0,
+          0
+        ],
+        "samples": [
+          22,
+          21,
+          22
+        ]
+      },
+      "hidden": {
+        "ui": {
+          "rss_mib": 93.766,
+          "footprint_mib": 57.454
+        },
+        "core": {
+          "rss_mib": 39.094,
+          "footprint_mib": 12.157
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "sum": {
+          "rss_mib": 134.672,
+          "footprint_mib": 70.799
+        },
+        "active": [
+          0,
+          0,
+          0
+        ],
+        "visible": [
+          0,
+          0,
+          0
+        ],
+        "key": [
+          0,
+          0,
+          0
+        ],
+        "samples": [
+          21,
+          22,
+          21
+        ]
+      },
+      "restored": {
+        "ui": {
+          "rss_mib": 94.219,
+          "footprint_mib": 64.298
+        },
+        "core": {
+          "rss_mib": 39.094,
+          "footprint_mib": 12.188
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "sum": {
+          "rss_mib": 135.188,
+          "footprint_mib": 77.642
+        },
+        "active": [
+          0,
+          0,
+          0
+        ],
+        "visible": [
+          1,
+          1,
+          1
+        ],
+        "key": [
+          0,
+          0,
+          0
+        ],
+        "samples": [
+          21,
+          21,
+          21
+        ]
+      }
+    },
+    "mihomo": {
+      "same_stream_echoes": 21,
+      "open": {
+        "ui": {
+          "rss_mib": 92.734,
+          "footprint_mib": 64.563
+        },
+        "core": {
+          "rss_mib": 34.25,
+          "footprint_mib": 16.313
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "sum": {
+          "rss_mib": 128.75,
+          "footprint_mib": 81.439
+        },
+        "active": [
+          0,
+          0,
+          0
+        ],
+        "visible": [
+          1,
+          1,
+          1
+        ],
+        "key": [
+          0,
+          0,
+          0
+        ],
+        "samples": [
+          21,
+          21,
+          22
+        ]
+      },
+      "hidden": {
+        "ui": {
+          "rss_mib": 93.141,
+          "footprint_mib": 58.204
+        },
+        "core": {
+          "rss_mib": 34.266,
+          "footprint_mib": 16.313
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "sum": {
+          "rss_mib": 129.391,
+          "footprint_mib": 75.08
+        },
+        "active": [
+          0,
+          0,
+          0
+        ],
+        "visible": [
+          0,
+          0,
+          0
+        ],
+        "key": [
+          0,
+          0,
+          0
+        ],
+        "samples": [
+          21,
+          22,
+          21
+        ]
+      },
+      "restored": {
+        "ui": {
+          "rss_mib": 93.641,
+          "footprint_mib": 65.017
+        },
+        "core": {
+          "rss_mib": 34.266,
+          "footprint_mib": 16.313
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "sum": {
+          "rss_mib": 129.891,
+          "footprint_mib": 81.892
+        },
+        "active": [
+          0,
+          0,
+          0
+        ],
+        "visible": [
+          1,
+          1,
+          1
+        ],
+        "key": [
+          0,
+          0,
+          0
+        ],
+        "samples": [
+          22,
+          21,
+          21
+        ]
+      }
+    },
+    "rust-lite": {
+      "same_stream_echoes": 21,
+      "open": {
+        "ui": {
+          "rss_mib": 92.594,
+          "footprint_mib": 62.985
+        },
+        "core": {
+          "rss_mib": 5.188,
+          "footprint_mib": 1.438
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "sum": {
+          "rss_mib": 99.625,
+          "footprint_mib": 65.611
+        },
+        "active": [
+          0,
+          0,
+          0
+        ],
+        "visible": [
+          1,
+          1,
+          1
+        ],
+        "key": [
+          0,
+          0,
+          0
+        ],
+        "samples": [
+          22,
+          21,
+          22
+        ]
+      },
+      "hidden": {
+        "ui": {
+          "rss_mib": 92.984,
+          "footprint_mib": 57.345
+        },
+        "core": {
+          "rss_mib": 5.188,
+          "footprint_mib": 1.438
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "sum": {
+          "rss_mib": 100.047,
+          "footprint_mib": 59.97
+        },
+        "active": [
+          0,
+          0,
+          0
+        ],
+        "visible": [
+          0,
+          0,
+          0
+        ],
+        "key": [
+          0,
+          0,
+          0
+        ],
+        "samples": [
+          21,
+          21,
+          22
+        ]
+      },
+      "restored": {
+        "ui": {
+          "rss_mib": 93.484,
+          "footprint_mib": 64.141
+        },
+        "core": {
+          "rss_mib": 5.188,
+          "footprint_mib": 1.438
+        },
+        "guard": {
+          "rss_mib": 1.844,
+          "footprint_mib": 1.188
+        },
+        "sum": {
+          "rss_mib": 100.547,
+          "footprint_mib": 66.767
+        },
+        "active": [
+          0,
+          0,
+          0
+        ],
+        "visible": [
+          1,
+          1,
+          1
+        ],
+        "key": [
+          0,
+          0,
+          0
+        ],
+        "samples": [
+          21,
+          21,
+          21
+        ]
+      }
+    }
+  },
+  "pages": {
+    "cleartype": [
+      {
+        "page": 0,
+        "mae": 0.004146,
+        "max_delta": 2,
+        "pixels_over_8": 0,
+        "render_us": {
+          "p50": 4286,
+          "p95": 5426,
+          "p99": 6089,
+          "max": 6735
+        }
+      },
+      {
+        "page": 1,
+        "mae": 0.000421,
+        "max_delta": 2,
+        "pixels_over_8": 0,
+        "render_us": {
+          "p50": 561,
+          "p95": 795,
+          "p99": 1113,
+          "max": 1187
+        }
+      },
+      {
+        "page": 2,
+        "mae": 0.001242,
+        "max_delta": 2,
+        "pixels_over_8": 0,
+        "render_us": {
+          "p50": 794,
+          "p95": 1296,
+          "p99": 1972,
+          "max": 2124
+        }
+      },
+      {
+        "page": 3,
+        "mae": 0.001462,
+        "max_delta": 2,
+        "pixels_over_8": 0,
+        "render_us": {
+          "p50": 881,
+          "p95": 1270,
+          "p99": 1379,
+          "max": 2259
+        }
+      },
+      {
+        "page": 4,
+        "mae": 0.00087,
+        "max_delta": 2,
+        "pixels_over_8": 0,
+        "render_us": {
+          "p50": 809,
+          "p95": 1263,
+          "p99": 1874,
+          "max": 2062
+        }
+      },
+      {
+        "page": 5,
+        "mae": 0.001427,
+        "max_delta": 2,
+        "pixels_over_8": 0,
+        "render_us": {
+          "p50": 712,
+          "p95": 921,
+          "p99": 1063,
+          "max": 1270
+        }
+      },
+      {
+        "page": 6,
+        "mae": 0.000645,
+        "max_delta": 2,
+        "pixels_over_8": 0,
+        "render_us": {
+          "p50": 667,
+          "p95": 912,
+          "p99": 1377,
+          "max": 1792
+        }
+      },
+      {
+        "page": 7,
+        "mae": 0.000813,
+        "max_delta": 2,
+        "pixels_over_8": 0,
+        "render_us": {
+          "p50": 1827,
+          "p95": 2194,
+          "p99": 2341,
+          "max": 2371
+        }
+      },
+      {
+        "page": 8,
+        "mae": 0.014712,
+        "max_delta": 2,
+        "pixels_over_8": 0,
+        "render_us": {
+          "p50": 9398,
+          "p95": 10773,
+          "p99": 11427,
+          "max": 12081
+        }
+      },
+      {
+        "page": 9,
+        "mae": 0.001129,
+        "max_delta": 3,
+        "pixels_over_8": 0,
+        "render_us": {
+          "p50": 792,
+          "p95": 1167,
+          "p99": 1497,
+          "max": 2202
+        }
+      },
+      {
+        "page": 10,
+        "mae": 0.000673,
+        "max_delta": 2,
+        "pixels_over_8": 0,
+        "render_us": {
+          "p50": 583,
+          "p95": 774,
+          "p99": 909,
+          "max": 1255
+        }
+      }
+    ],
+    "gray": [
+      {
+        "page": 0,
+        "mae": 0.003887,
+        "max_delta": 2,
+        "pixels_over_8": 0,
+        "render_us": {}
+      },
+      {
+        "page": 1,
+        "mae": 0.000245,
+        "max_delta": 2,
+        "pixels_over_8": 0,
+        "render_us": {}
+      },
+      {
+        "page": 2,
+        "mae": 0.00105,
+        "max_delta": 2,
+        "pixels_over_8": 0,
+        "render_us": {}
+      },
+      {
+        "page": 3,
+        "mae": 0.001248,
+        "max_delta": 2,
+        "pixels_over_8": 0,
+        "render_us": {}
+      },
+      {
+        "page": 4,
+        "mae": 0.000691,
+        "max_delta": 2,
+        "pixels_over_8": 0,
+        "render_us": {}
+      },
+      {
+        "page": 5,
+        "mae": 0.001275,
+        "max_delta": 2,
+        "pixels_over_8": 0,
+        "render_us": {}
+      },
+      {
+        "page": 6,
+        "mae": 0.00047,
+        "max_delta": 2,
+        "pixels_over_8": 0,
+        "render_us": {}
+      },
+      {
+        "page": 7,
+        "mae": 0.000667,
+        "max_delta": 2,
+        "pixels_over_8": 0,
+        "render_us": {}
+      },
+      {
+        "page": 8,
+        "mae": 0.014531,
+        "max_delta": 2,
+        "pixels_over_8": 0,
+        "render_us": {}
+      },
+      {
+        "page": 9,
+        "mae": 0.000904,
+        "max_delta": 3,
+        "pixels_over_8": 0,
+        "render_us": {}
+      },
+      {
+        "page": 10,
+        "mae": 0.000484,
+        "max_delta": 2,
+        "pixels_over_8": 0,
+        "render_us": {}
+      }
+    ]
+  },
+  "interaction": {
+    "samples": 100,
+    "dpi": 144,
+    "milliseconds": {
+      "p50": 8.206,
+      "p95": 15.315,
+      "p99": 20.302,
+      "p100": 20.792
+    },
+    "end_ws_mib": {
+      "parent": 10.453,
+      "ui": 48.137
+    }
+  },
+  "sha256": {
+    "MimoTrip.exe": "37536eae15058721a0f597659a7551ecc039b5f06333f490cff1a43e3c65185d",
+    "MimoTrip-ui.exe": "ed3be7ef7acb06a09d74e2c1fcc081174e7fe905321057da58bdb1a82b1a2c40",
+    "cores/xray-rust.exe": "7eea763343d88f31efc86929ecda822b542422f7651307ec8af0882f43705f1b",
+    "cores/xray.exe": "ae822a90c80378365c4656b6606b3f226d36aa7cd4c1255c37fb8f031fcab3eb",
+    "cores/mihomo.exe": "b52a72e207ada0074425e75e7bdf8c0cfdf30d5db507a6d9bc52acd7efa1a74b",
+    "cores/sing-box.exe": "a6537f3611a5b3859569d4669cc25668d6989d90b2345782e8b94754a7fd168c"
+  }
+}

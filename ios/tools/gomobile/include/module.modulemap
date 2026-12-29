@@ -1,0 +1,4 @@
+module MimoGo {
+    header "MimoGo.h"
+    export *
+}

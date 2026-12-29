@@ -1,0 +1,69 @@
+name: Source and native tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  source:
+    name: Source checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check repository guard and tracked files
+        run: |
+          python3 tools/check-repo.py --self-test
+          python3 tools/check-repo.py
+
+  native:
+    name: Rust / ${{ matrix.os }}
+    needs: source
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      RUSTUP_TOOLCHAIN: 1.93.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.93.0 --profile minimal --component rustfmt,clippy --no-self-update
+      - name: Check Rust formatting
+        if: runner.os == 'Linux'
+        run: cargo fmt --all -- --check
+      - name: Lint platform code and tests
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test workspace libraries and binaries
+        run: cargo test --workspace --all-targets --locked
+      - name: Test documentation examples
+        run: cargo test --workspace --doc --locked
+      - name: Test subscription errors and TCP probes on loopback
+        run: >-
+          cargo test -p mimotrip --lib --locked -- --ignored --exact
+          import::tests::mock_subscription_errors_are_local_and_redacted
+          import::tests::probe_only_connects_to_the_selected_local_listener
+          stability::five_hundred_local_probes
+      - name: Build desktop and test Blood interactions on Apple Silicon
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
+        shell: bash
+        env:
+          BLOOD_TOOLCHAIN: local
+        run: |
+          python3 -B tools/fetch-blood.py
+          export BLOOD_EXE="$PWD/.tools/0.0.26/blood"
+          (cd desktop && "$BLOOD_EXE" pkg fetch && "$BLOOD_EXE" check)
+          sh tools/build.sh
+          (cd desktop && "$BLOOD_EXE" test --engine native)

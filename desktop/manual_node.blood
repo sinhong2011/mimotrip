@@ -1,0 +1,157 @@
+namespace mimotrip
+
+// The same parameter order is checked by src/node_editor.rs. Omit inactive
+// options so a previous tab's transport or auth settings cannot leak across.
+fn node_params(n: NodeEditor) -> str {
+    let schemes: [str;5] = ["vless","vmess","trojan","shadowsocks","hysteria2"]
+    let networks: [str;5] = ["tcp","ws","grpc","httpupgrade","xhttp"]
+    let security: [str;3] = ["none","tls","reality"]
+    let ciphers: [str;3] = ["aes-128-gcm","aes-256-gcm","chacha20-ietf-poly1305"]
+    let scheme = schemes[n.kind]
+    let net = if n.kind<3 {networks[n.net]} else {""}
+    let secure = security[n.secure]
+    let sni = if n.secure!=0 {n.sni} else {""}
+    let fp = if n.secure!=0 && n.kind!=4 {n.fp} else {""}
+    let alpn = if n.secure==1 {n.alpn} else {""}
+    let pbk = if n.secure==2 {n.pbk} else {""}
+    let sid = if n.secure==2 {n.sid} else {""}
+    let spx = if n.secure==2 {n.spx} else {""}
+    let flow = if n.vision && n.kind==0 && n.net==0 && n.secure!=0 {"xtls-rprx-vision"} else {""}
+    let web = n.net==1 || n.net==3 || n.net==4
+    let http = if web {n.web} else {""}
+    let path = if web {n.path} else {""}
+    let service = if n.net==2 {n.service} else {""}
+    let authority = if n.net==2 {n.authority} else {""}
+    let cipher = if n.kind==3 {ciphers[n.method]} else {""}
+    "${scheme}\n${n.name}\n${n.address}\n${n.port}\n${n.secret}\n${net}\n${secure}\n${sni}\n${fp}\n${alpn}\n${pbk}\n${sid}\n${spx}\n${flow}\n${http}\n${path}\n${service}\n${authority}\n${cipher}"
+}
+
+fn choose_node_option(mut n: NodeEditor, group: u64, value: u64) {
+    if group==0 && value<5 && n.kind!=value {
+        // Never carry a password or ID over to a different protocol.
+        n.kind = value
+        n.secret = ""
+        n.net = 0
+        n.vision = false
+        n.secure = if value==3 {0} else {1}
+    }
+    if group==1 && value<5 && n.kind<3 {
+        if n.secure==2 && (value==1 || value==3) {return}
+        n.net = value
+        if value!=0 {n.vision = false}
+    }
+    if group==2 && n.kind<2 && (value<2 || (value==2 && n.kind==0)) {
+        n.secure = value
+        if value==0 {n.vision = false}
+        if value==2 && (n.net==1 || n.net==3) {n.net = 0}
+    }
+    if group==3 && value<3 {n.method = value}
+    if group==4 && n.kind==0 && n.net==0 && n.secure!=0 {n.vision = !n.vision}
+}
+
+fn option_chip(mut v: ui.View<Msg>, group: u64, id: u64, title: str, current: u64) {
+    let selected = id==current
+    let st = v.style(ui.Style {radius:10.0,bg:.Some(rgb(if selected {LILAC} else {0x282936})),
+        hover_bg:.Some(rgb(if selected {0xccc6ff} else {0x35374a}))})
+    v.row_ix(id,ui.Box {w:.Fill,h:.Fixed(39.0),align:.Center,justify:.Center,style:st}) {mut v =>
+        txt(mut v,"label",title,13.0,if selected {INK} else {WHITE},true)
+    }
+    dracula.activate(mut v,title,.NodeChoice(group,id),.Radio(selected))
+}
+
+fn manual_node(mut v: ui.View<Msg>,s: State) {
+    let n = s.editor
+    if n.review {
+        v.col("review",block(mut v)) {mut v =>
+            heading(mut v,"nodes","確認新增節點",n.spec)
+            divider(mut v,"line")
+            txt(mut v,"title",n.verified_name,18.0,WHITE,true)
+            txt(mut v,"addr",n.verified_host,14.0,SOFT,false)
+            if n.secure!=0 && !n.sni.is_empty() {txt(mut v,"sni","SNI   ·   ${n.sni}",13.0,SOFT,false)}
+            if n.vision {txt(mut v,"flow","Flow   ·   xtls-rprx-vision",13.0,SOFT,false)}
+            divider(mut v,"line2")
+            txt(mut v,"safe",if s.remote {"確認後將切換到新的本機來源。原訂閱與節點會保留在「訂閱管理」。"} else if s.count>0 {"新節點會加到清單末尾，保留目前選取的節點。"} else {"確認後會將此節點加入本機清單。"},14.0,LILAC,true)
+            txt(mut v,"tip","已檢查格式，尚未連線。若要下次繼續使用，加入後請另存至本機保險庫。",13.0,SOFT,false)
+        }
+        return
+    }
+    v.col("manual",ui.Box {gap:14.0,pad:ui.Insets.all(21.0),style:panel(mut v)}) {mut v =>
+        heading(mut v,"nodes","手動新增節點","選擇協定後填入伺服器提供的資料。切換協定會清空密碼或 ID。")
+        v.row("protocol",ui.Box {gap:7.0}) {mut v =>
+            option_chip(mut v,0,0,"VLESS",n.kind)
+            option_chip(mut v,0,1,"VMess",n.kind)
+            option_chip(mut v,0,2,"Trojan",n.kind)
+            option_chip(mut v,0,3,"Shadowsocks",n.kind)
+            option_chip(mut v,0,4,"Hysteria2",n.kind)
+        }
+        v.row("server",ui.Box {gap:12.0}) {mut v =>
+            node_input(mut v,0,"顯示名稱","選填，預設用主機名稱",n.name)
+            node_input(mut v,1,"伺服器位址","主機名稱或 IP 位址",n.address)
+            v.col("port",ui.Box {w:.Fixed(120.0)}) {mut v =>
+                node_input(mut v,2,"連接埠","1 – 65535",n.port)
+            }
+        }
+        let label = if n.kind<2 {"使用者 ID  ·  UUID"} else {"密碼"}
+        v.col("auth",ui.Box {gap:8.0}) {mut v =>
+            txt(mut v,"label",label,13.0,SOFT,true)
+            masked_input(mut v,label,if n.kind<2 {"輸入或貼上使用者 ID"} else {"輸入或貼上密碼"},n.secret,true)
+        }
+        if n.kind==3 {
+            txt(mut v,"cipher","加密方法",13.0,SOFT,true)
+            v.row("method",ui.Box {gap:7.0}) {mut v =>
+                option_chip(mut v,3,0,"AES-128-GCM",n.method)
+                option_chip(mut v,3,1,"AES-256-GCM",n.method)
+                option_chip(mut v,3,2,"ChaCha20-IETF-Poly1305",n.method)
+            }
+        }
+    }
+    if n.kind==3 {return}
+    v.col("transport",ui.Box {gap:14.0,pad:ui.Insets.all(21.0),style:panel(mut v)}) {mut v =>
+        v.row("security",ui.Box {align:.Center,gap:8.0}) {mut v =>
+            txt(mut v,"title",if n.kind==4 {"傳輸安全性   ·   QUIC + TLS"} else if n.kind==2 {"傳輸安全性   ·   TLS"} else {"傳輸安全性"},14.0,WHITE,true)
+            if n.kind<2 {
+                option_chip(mut v,2,1,"TLS",n.secure)
+                if n.kind==0 { option_chip(mut v,2,2,"REALITY",n.secure) }
+                option_chip(mut v,2,0,"無",n.secure)
+            }
+            if n.kind==0 && n.net==0 && n.secure!=0 {
+                button(mut v,"vision",if n.vision {"check"} else {"plus"},"Vision",n.vision,.NodeChoice(4,0))
+            }
+        }
+        if n.kind<3 {
+            v.row("network",ui.Box {align:.Center,gap:8.0}) {mut v =>
+                txt(mut v,"label","傳輸方式",14.0,WHITE,true)
+                option_chip(mut v,1,0,"TCP",n.net)
+                if n.secure!=2 {option_chip(mut v,1,1,"WebSocket",n.net)}
+                option_chip(mut v,1,2,"gRPC",n.net)
+                if n.secure!=2 {option_chip(mut v,1,3,"HTTPUpgrade",n.net)}
+                option_chip(mut v,1,4,"XHTTP",n.net)
+            }
+        }
+        if n.secure!=0 {
+            v.row("tls",ui.Box {gap:12.0}) {mut v =>
+                node_input(mut v,3,"伺服器名稱  ·  SNI",if n.secure==2 {"必填，輸入伺服器名稱"} else {"選填"},n.sni)
+                if n.kind!=4 {node_input(mut v,5,"指紋  ·  Fingerprint","選填，例如 chrome",n.fp)}
+                if n.secure==1 {node_input(mut v,6,"ALPN","選填，半形逗號分隔",n.alpn)}
+            }
+        }
+        if n.secure==2 {
+            node_input(mut v,7,"公鑰  ·  Public key","貼上伺服器公鑰",n.pbk)
+            v.row("reality",ui.Box {gap:12.0}) {mut v =>
+                node_input(mut v,8,"Short ID","選填，十六進位",n.sid)
+                node_input(mut v,9,"SpiderX","選填，預設 /",n.spx)
+            }
+        }
+        if n.net==2 {
+            v.row("grpc",ui.Box {gap:12.0}) {mut v =>
+                node_input(mut v,12,"Service name","gRPC 服務名稱",n.service)
+                node_input(mut v,13,"Authority","選填",n.authority)
+            }
+        } else if n.net!=0 {
+            v.row("web",ui.Box {gap:12.0}) {mut v =>
+                node_input(mut v,10,"Host","選填，HTTP 主機名稱",n.web)
+                node_input(mut v,11,"路徑  ·  Path","選填，預設 /",n.path)
+            }
+        }
+    }
+}

@@ -1,0 +1,152 @@
+{
+  "windows-x64": [
+    {
+      "name": "xray",
+      "url": "https://github.com/XTLS/Xray-core/releases/download/v26.12.22/Xray-windows-64.zip",
+      "download": 17059899,
+      "archive": "911102b2e68f91e38c44a54081657c25c586a1f4119a809b68e24c2e382a369d",
+      "size": 36195328,
+      "sha256": "ae822a90c80378365c4656b6606b3f226d36aa7cd4c1255c37fb8f031fcab3eb"
+    },
+    {
+      "name": "sing-box",
+      "url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.12/sing-box-1.14.12-windows-amd64.zip",
+      "download": 31405525,
+      "archive": "9ac21f14aa2b5e7c9f93109959403fcdbce16932af774e134c34f0ee0da89a47",
+      "size": 73867776,
+      "sha256": "a6537f3611a5b3859569d4669cc25668d6989d90b2345782e8b94754a7fd168c"
+    },
+    {
+      "name": "mihomo",
+      "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-amd64-compatible-v1.19.36.zip",
+      "download": 24858510,
+      "archive": "db4f54de11ebc2e8dcfeb1fe5bee722a4cdcafe66c5f79fc652a55ad98911609",
+      "size": 67561984,
+      "sha256": "b52a72e207ada0074425e75e7bdf8c0cfdf30d5db507a6d9bc52acd7efa1a74b"
+    },
+    {
+      "name": "mimo-inspect",
+      "url": "https://github.com/sinhong2011/mimotrip/releases/download/v0.3.1/mimo-inspect-windows-x64.gz",
+      "download": 11470385,
+      "archive": "ac97ae7220f58dc74a2da7a32824396ed48f5c278468fb3394c4e5c869d88fd6",
+      "size": 11674741,
+      "sha256": "78ca678152633dd9f6292653aca4409198e0ddd8e2e6fe968d8d4ffe788a63f0"
+    },
+    {
+      "name": "geoip.dat",
+      "url": "https://github.com/v2fly/geoip/releases/download/202612050636/geoip.dat",
+      "download": 23429025,
+      "archive": "abfb82e23d03573848fd58c2504813a95ad409abec6e2b234f287a69bae54579",
+      "size": 23429025,
+      "sha256": "abfb82e23d03573848fd58c2504813a95ad409abec6e2b234f287a69bae54579"
+    },
+    {
+      "name": "geosite.dat",
+      "url": "https://github.com/v2fly/domain-list-community/releases/download/20261228130419/dlc.dat",
+      "download": 2459325,
+      "archive": "867b9c270add868c9ae8c4847f0c53ededa00100cf3410803766c73711df0eee",
+      "size": 2459325,
+      "sha256": "867b9c270add868c9ae8c4847f0c53ededa00100cf3410803766c73711df0eee"
+    }
+  ],
+  "mac-arm64": [
+    {
+      "name": "xray",
+      "url": "https://github.com/XTLS/Xray-core/releases/download/v26.12.22/Xray-macos-arm64-v8a.zip",
+      "download": 15644435,
+      "archive": "c3557df4142391c5d10e9f05ef35bd7ed5ea0bb6e6d847eeb03ec350db2f130d",
+      "size": 33938610,
+      "sha256": "382a6da7ba6f36ae88bc2e44bc72d2cf2d22c5f8d18e5f7473bc8121b214afad"
+    },
+    {
+      "name": "sing-box",
+      "url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.12/sing-box-1.14.12-darwin-arm64.tar.gz",
+      "download": 27787883,
+      "archive": "3adef96d98ba1801b4f6af092a43f98d72bfffd773ce5b8a1e1f3b6f055c5e82",
+      "size": 76543970,
+      "sha256": "031dab3f8884f668a74c3117e94f5dc1af01130ee6034b1a3a358fbc39e06345"
+    },
+    {
+      "name": "mihomo",
+      "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-darwin-arm64-v1.19.36.gz",
+      "download": 22903729,
+      "archive": "49ef7ee8877093f645c1c3b233af7846411591fca2c02c95e9626ae558536acb",
+      "size": 62707602,
+      "sha256": "ab7097e9c93227b6f60db8640b3a5057d87e6120ccaaced8f3a4f2381569618d"
+    },
+    {
+      "name": "mimo-inspect",
+      "url": "https://github.com/sinhong2011/mimotrip/releases/download/v0.3.1/mimo-inspect-mac-arm64.gz",
+      "download": 11351168,
+      "archive": "d54dace74e42db50c41d89b76031627ac6140ccd2e19e42f8574ffc62de7e4dc",
+      "size": 11492464,
+      "sha256": "16f04c3ef74d01adbb973493321c9ffc71e3e457feb2dc03b435dc09333047ff"
+    },
+    {
+      "name": "geoip.dat",
+      "url": "https://github.com/v2fly/geoip/releases/download/202612050636/geoip.dat",
+      "download": 23429025,
+      "archive": "abfb82e23d03573848fd58c2504813a95ad409abec6e2b234f287a69bae54579",
+      "size": 23429025,
+      "sha256": "abfb82e23d03573848fd58c2504813a95ad409abec6e2b234f287a69bae54579"
+    },
+    {
+      "name": "geosite.dat",
+      "url": "https://github.com/v2fly/domain-list-community/releases/download/20261228130419/dlc.dat",
+      "download": 2459325,
+      "archive": "867b9c270add868c9ae8c4847f0c53ededa00100cf3410803766c73711df0eee",
+      "size": 2459325,
+      "sha256": "867b9c270add868c9ae8c4847f0c53ededa00100cf3410803766c73711df0eee"
+    }
+  ],
+  "linux-x64": [
+    {
+      "name": "xray",
+      "url": "https://github.com/XTLS/Xray-core/releases/download/v26.12.22/Xray-linux-64.zip",
+      "download": 17103934,
+      "archive": "70d9c5eaee8950b117c1a00ee118ae1e65d3bfd4217c7447a4b37b0cb9d7d34e",
+      "size": 36720764,
+      "sha256": "1c5640ac2686869b34620ced0677c46482279bd371fb290dc4bade4a5fec7fcd"
+    },
+    {
+      "name": "sing-box",
+      "url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.12/sing-box-1.14.12-linux-amd64.tar.gz",
+      "download": 30321950,
+      "archive": "46c37c49897680f296d2af2b142ddc02fce6f9db139ffbf51b61389f6c22be2a",
+      "size": 73502949,
+      "sha256": "e65b2468a3da341e2e12f0497014d3ce8456d512483f512f4e629721e61ebe0c"
+    },
+    {
+      "name": "mihomo",
+      "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-linux-amd64-compatible-v1.19.36.gz",
+      "download": 25160087,
+      "archive": "fd5dffb1d8b3a9428fc63b42dc31c7620165cb46a76e0fe313eb1d41ef4d0f69",
+      "size": 68161662,
+      "sha256": "9c927c23d633c486dd22badbc093a7f4d1bf95460925e37a0c85cb7fb6efc169"
+    },
+    {
+      "name": "mimo-inspect",
+      "url": "https://github.com/sinhong2011/mimotrip/releases/download/v0.3.1/mimo-inspect-linux-x64.gz",
+      "download": 12974467,
+      "archive": "33bb89d99f46e7fb59d49045334a629ea28559cc1d5d6b00976c30a6a7921b23",
+      "size": 13133152,
+      "sha256": "13f50dad40e6bf0c0491bea316d449b6ea841da6c4d4ecddc09a0ae31695c190"
+    },
+    {
+      "name": "geoip.dat",
+      "url": "https://github.com/v2fly/geoip/releases/download/202612050636/geoip.dat",
+      "download": 23429025,
+      "archive": "abfb82e23d03573848fd58c2504813a95ad409abec6e2b234f287a69bae54579",
+      "size": 23429025,
+      "sha256": "abfb82e23d03573848fd58c2504813a95ad409abec6e2b234f287a69bae54579"
+    },
+    {
+      "name": "geosite.dat",
+      "url": "https://github.com/v2fly/domain-list-community/releases/download/20261228130419/dlc.dat",
+      "download": 2459325,
+      "archive": "867b9c270add868c9ae8c4847f0c53ededa00100cf3410803766c73711df0eee",
+      "size": 2459325,
+      "sha256": "867b9c270add868c9ae8c4847f0c53ededa00100cf3410803766c73711df0eee"
+    }
+  ]
+}
