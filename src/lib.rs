@@ -1551,15 +1551,7 @@ impl Session {
                 s.available,
                 s.pending.is_some() || s.system.is_some(),
             );
-            tray.sync(
-                s.language,
-                s.core.is_some(),
-                s.system.is_some(),
-                p.mode,
-                p.selected,
-                &p.nodes,
-                p.port,
-            );
+            tray.sync(s.language, s.core.is_some(), s.system.is_some(), p);
         }
     }
 }

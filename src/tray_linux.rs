@@ -88,16 +88,19 @@ impl Tray {
         !self.handle.is_stopped()
     }
 
-    pub fn sync(
+    pub(super) fn sync(
         &mut self,
         lang: Language,
         live: bool,
         system: bool,
-        mode: u64,
-        selected: usize,
-        nodes: &[Node],
-        port: u16,
+        profile: &crate::Profile,
     ) {
+        let (mode, selected, nodes, port) = (
+            profile.mode,
+            profile.selected,
+            profile.nodes.as_slice(),
+            profile.port,
+        );
         let tcp = nodes
             .get(selected)
             .is_some_and(|n| !matches!(n.protocol.as_str(), "hysteria" | "hysteria2"));
