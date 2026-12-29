@@ -380,7 +380,18 @@ pub(crate) fn from_json(out: &Value, name: &str) -> Option<Node> {
     } else {
         (s, s)
     };
-    let stream = &out["streamSettings"];
+    let opts = stream_options(&out["streamSettings"])?;
+    make_node(
+        field(out, "protocol"),
+        name,
+        field(server, "address"),
+        read_port(&server["port"])?,
+        auth,
+        &opts,
+    )
+}
+
+fn stream_options(stream: &Value) -> Option<Value> {
     let network = or(field(stream, "method"), field(stream, "network"));
     let t = match network {
         "ws" | "websocket" => &stream["wsSettings"],
@@ -414,14 +425,108 @@ pub(crate) fn from_json(out: &Value, name: &str) -> Option<Node> {
     if let Some(value) = stream["realitySettings"].get(REALITY_MLKEM) {
         opts[REALITY_MLKEM] = value.as_bool()?.into();
     }
-    make_node(
-        field(out, "protocol"),
-        name,
-        field(server, "address"),
-        read_port(&server["port"])?,
-        auth,
-        &opts,
-    )
+    Some(opts)
+}
+
+fn escape(value: &str) -> String {
+    use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+    const COMPONENT: &percent_encoding::AsciiSet = &NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'.')
+        .remove(b'_')
+        .remove(b'~');
+    utf8_percent_encode(value, COMPONENT).to_string()
+}
+
+impl Node {
+    /// Export one normalized endpoint. Refuse a lossy conversion, including
+    /// future transport settings the URI encoder does not know how to express.
+    pub fn share_link(&self) -> Option<String> {
+        use base64::prelude::BASE64_STANDARD;
+        let auth = &self.outbound["settings"];
+        let mut opts = stream_options(&self.outbound["streamSettings"])?;
+        let params = opts.as_object_mut()?;
+        params.retain(|_, v| v != "");
+        let proto = self.protocol.as_str();
+        let link = if proto == "vmess" {
+            params.remove("security");
+            if self.transport == "grpc" {
+                let path = params.remove("serviceName").unwrap_or_else(|| "".into());
+                let mode = params.remove("mode").unwrap_or_else(|| "gun".into());
+                opts["path"] = path;
+                opts["type"] = mode;
+            } else {
+                opts["type"] = "none".into();
+            }
+            opts["v"] = "2".into();
+            opts["ps"] = self.name.clone().into();
+            opts["add"] = self.host.clone().into();
+            opts["port"] = self.port.to_string().into();
+            opts["id"] = auth["id"].clone();
+            opts["aid"] = "0".into();
+            opts["scy"] = auth["security"].clone();
+            opts["net"] = self.transport.clone().into();
+            opts["tls"] = self.security.clone().into();
+            format!("vmess://{}", BASE64_STANDARD.encode(opts.to_string()))
+        } else {
+            let (scheme, user) = match proto {
+                "vless" => {
+                    params.insert("encryption".into(), auth["encryption"].clone());
+                    if auth["flow"] != "" {
+                        params.insert("flow".into(), auth["flow"].clone());
+                    }
+                    ("vless", escape(auth["id"].as_str()?))
+                }
+                "trojan" => ("trojan", escape(auth["password"].as_str()?)),
+                "shadowsocks" if self.transport == "tcp" && self.security == "none" => {
+                    let cipher = auth["method"].as_str()?;
+                    let key = auth["password"].as_str()?;
+                    params.clear();
+                    let user = if cipher.starts_with("2022-") {
+                        format!("{}:{}", escape(cipher), escape(key))
+                    } else {
+                        BASE64_URL_SAFE_NO_PAD.encode(format!("{cipher}:{key}"))
+                    };
+                    ("ss", user)
+                }
+                "hysteria" => {
+                    let user = escape(params.remove("auth")?.as_str()?);
+                    params.remove("security");
+                    params.remove("type");
+                    if let Some(pin) = params.remove("pcs") {
+                        params.insert("pinSHA256".into(), pin);
+                    }
+                    ("hysteria2", user)
+                }
+                _ => return None,
+            };
+            let host = if self.host.contains(':') {
+                format!("[{}]", self.host)
+            } else {
+                self.host.clone()
+            };
+            let mut uri = format!("{scheme}://{user}@{host}:{}", self.port);
+            for (i, (key, val)) in params.iter().enumerate() {
+                let value = match val {
+                    Value::String(s) => escape(s),
+                    Value::Bool(b) => b.to_string(),
+                    _ => return None,
+                };
+                uri.push(if i == 0 { '?' } else { '&' });
+                uri.push_str(key);
+                uri.push('=');
+                uri.push_str(&value);
+            }
+            uri.push('#');
+            uri.push_str(&escape(&self.name));
+            uri
+        };
+        if link.len() > 65536 {
+            return None;
+        }
+        let check = from_link(&link)?;
+        (check.outbound == self.outbound && check.name == self.name).then_some(link)
+    }
 }
 
 fn from_sip008(server: &Value) -> Option<Node> {
@@ -870,5 +975,48 @@ mod tests {
                 String::from_utf8_lossy(&out.stderr)
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod sharing_tests {
+    use super::*;
+
+    #[test]
+    fn node_urls_round_trip_credentials_transport_and_name() {
+        let vmess = json!({"ps":"Demo", "add":"server.example", "port":443,"id":"sample", "net":"grpc","tls":"tls","path":"a/b","type":"multi","authority":"edge.example"});
+        let reality = format!(
+            "vless://demo@host.example:1443?security=reality&flow=xtls-rprx-vision&type=tcp&pbk={}&spx=%2Fx&sid=00&support-x25519mlkem768=true&sni=s.example#中文%20%23%2B",
+            BASE64_URL_SAFE_NO_PAD.encode([3; 32])
+        );
+        for raw in [
+            reality,
+            format!("vmess://{}",BASE64_STANDARD_NO_PAD.encode(vmess.to_string())),
+            "hy2://a%3Ab%21%2B@hy.test?sni=s.test&pinSHA256=x%2By".into(),
+            "ss://aes-128-gcm:a%3Ab@ss.test:8080#Tag".into(),
+            "ss://2022-blake3-aes-128-gcm:a%3Ab@ss.test:8080#Tag".into(),
+            "trojan://hello%23%40%2F%25%3F%20@server.test:443?type=ws&host=d.test&path=%2Fabc%3Fx%3D1&alpn=h2,http%2F1.1".into(),
+            "vless://user@[2001:db8::1]:443?type=xhttp&security=tls&mode=stream-up&path=%2Fpath#IPv6".into(),
+        ] {
+            let original = from_link(&raw).unwrap();
+            let url = original.share_link().unwrap();
+            assert!(url.is_ascii() && !url.contains(' '));
+            let copy = parse(&url).unwrap().remove(0);
+            assert_eq!(original.name,copy.name);
+            assert_eq!(original.outbound,copy.outbound);
+        }
+    }
+
+    #[test]
+    fn no_lossy_or_multiline_links() {
+        let mut node = from_link("vless://guest@edge.test:443#A").unwrap();
+        node.outbound["streamSettings"]["unhandled"] = true.into();
+        assert!(node.share_link().is_none());
+        node.outbound["streamSettings"]
+            .as_object_mut()
+            .unwrap()
+            .remove("unhandled");
+        node.name = "A\nB".into();
+        assert!(node.share_link().is_none());
     }
 }

@@ -1,5 +1,5 @@
-//! Desktop adapter. Only the host keeps the plaintext. The window receives
-//! redacted rows and the already encrypted QR, never the subscription tokens.
+//! Full profiles stay in the host. A separate, opt-in preview may expose
+//! one node URI for a plain QR or clipboard, never its subscription token.
 use crate::{
     Group, Profile, Session, abbreviate,
     language::Language,
@@ -555,7 +555,45 @@ impl Transfer {
             _ => 0,
         }
     }
+    fn node_field(&self, k: u64) -> String {
+        let [single] = self.preview.cfg.nodes.as_slice() else {
+            return String::new();
+        };
+        let Ok(n) = single.parse() else {
+            return String::new();
+        };
+        match k {
+            // Only a user-requested plain preview can yield credential bytes.
+            70008 | 70009 if self.phase == 7 => {
+                let Some(url) = n.share_link().map(Zeroizing::new) else {
+                    return String::new();
+                };
+                if k == 70008 {
+                    url.to_string()
+                } else {
+                    quick_rules::bitmap(&url)
+                }
+            }
+            70010 => {
+                if n.host.contains(':') {
+                    format!("[{}]:{}", n.host, n.port)
+                } else {
+                    format!("{}:{}", n.host, n.port)
+                }
+            }
+            70011 => format!("{}  ·  {}  ·  {}", n.protocol, n.transport, n.security)
+                .to_ascii_uppercase(),
+            70012 => mimo_engine::edit::sni(&n)
+                .filter(|s| s.len() <= 253 && !s.contains("://"))
+                .unwrap_or_default()
+                .to_owned(),
+            _ => String::new(),
+        }
+    }
     pub(super) fn display(&self, k: u64, i: usize, l: Language) -> String {
+        if matches!(self.phase, 6 | 7) && (70008..=70012).contains(&k) {
+            return self.node_field(k);
+        }
         if k == 70006 {
             return self
                 .error
@@ -620,6 +658,28 @@ impl Session {
                 t.phase = 1;
                 t.preview = Preview::from_profile(&self.profile, t.lang);
             }
+            // Capture only the requested node. Exclude the source URL, even
+            // when the node belongs to a subscription. Don't touch pending.
+            (70009, 0) => {
+                if text.parse::<u64>().ok() != Some(self.revision) {
+                    return Err(BAD);
+                }
+                let node = self.profile.nodes.get(idx).ok_or(BAD)?;
+                let mut cfg = Config::default();
+                cfg.nodes.push(Node {
+                    name: node.name.clone(),
+                    link: node.outbound.to_string(),
+                    source: None,
+                });
+                // Sharing must never normalize away unknown settings.
+                if cfg.nodes[0].parse()?.outbound != node.outbound {
+                    return Err(BAD);
+                }
+                t.preview = Preview::new(cfg, t.lang);
+                t.phase = 6;
+            }
+            (70010, 6) => t.phase = 7,
+            (70011, 7) => t.phase = 6,
             (70002, 1 | 5) => t.preview.toggle(idx)?,
             (70003, 1 | 5) => {
                 for r in &mut t.preview.rows {
@@ -628,7 +688,7 @@ impl Session {
                     }
                 }
             }
-            (70004, 1) => {
+            (70004, 1 | 6) => {
                 let cfg = t.preview.chosen()?;
                 let pw = Zeroizing::new(text.to_owned());
                 t.spawn(move || transfer::seal(cfg, &pw).map(Output::Sealed))?;
@@ -724,8 +784,8 @@ fn localized_error(l: Language, e: &str) -> String {
             "Camera unavailable. Check permissions or import an image.",
         ),
         crate::transfer_scan::IMAGE => (
-            "未识别加密二维码，请使用清晰的 PNG 或 JPEG 图片。",
-            "No encrypted QR found. Try a clearer PNG or JPEG.",
+            "请使用有效的 .mimoconfig 文件或清晰的 PNG、JPEG 二维码。",
+            "Choose a valid .mimoconfig file or clear PNG or JPEG QR image.",
         ),
         _ => (
             "无法处理配置，请检查内容。",
@@ -765,6 +825,55 @@ mod tests {
         c.order = Some(vec![-1, 0]);
         c
     }
+    #[test]
+    fn single_node_sharing_during_start_preserves_selection_and_pending_work() {
+        let mut s = Session::new();
+        s.profile.merge_config(&fixture()).unwrap();
+        let other = mimo_engine::edit::update(
+            &s.profile.nodes[0],
+            "B",
+            "edge.test",
+            8443,
+            Some("example.net"),
+            None,
+        )
+        .unwrap();
+        s.profile.nodes.push(other);
+        let original = serde_json::to_vec(&s.profile).unwrap();
+        let (tx, rx) = mpsc::channel();
+        s.pending = Some(rx);
+        s.act(70009, 1, "999").unwrap();
+        assert_eq!(s.value(70000), 0);
+        s.act(70009, 1, "0").unwrap();
+        assert_eq!(s.value(70000), 6);
+        assert_eq!(s.display(70010, 0), "edge.test:8443");
+        assert_eq!(s.display(70012, 0), "example.net");
+        assert!(s.display(70008, 0).is_empty() && s.display(70009, 0).is_empty());
+        let cfg = s.transfer.preview.chosen().unwrap();
+        assert_eq!(cfg.nodes.len(), 1);
+        assert!(
+            cfg.nodes[0].source.is_none() && cfg.rules.is_empty() && cfg.subscriptions.is_empty()
+        );
+        assert!(cfg.selected.is_none() && cfg.mode.is_none() && cfg.engine.is_none());
+        s.act(70010, 0, "").unwrap();
+        let url = s.display(70008, 0);
+        assert!(
+            url.starts_with("vless://")
+                && url.contains("@edge.test:8443")
+                && !url.contains("private")
+        );
+        assert_eq!(s.display(70009, 0), quick_rules::bitmap(&url));
+        s.act(70011, 0, "").unwrap();
+        assert!(s.display(70008, 0).is_empty());
+        s.act(70001, 0, "").unwrap();
+        assert_eq!(s.value(70000), 0);
+        assert_eq!(serde_json::to_vec(&s.profile).unwrap(), original);
+        assert!(s.pending.is_some() && !s.changed);
+        assert!(tx.send(Ok(crate::Done::Latency(28))).is_ok());
+        s.poll();
+        assert_eq!(s.latency, Some(28));
+    }
+
     #[test]
     fn preview_is_redacted_atomic_with_selective_sources_and_saved_rule_order() {
         let c = fixture();

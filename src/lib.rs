@@ -1,5 +1,5 @@
 //! The Blood UI owns interaction and layout. Rust owns the secrets, workers and Xray process.
-//! Only short display strings cross back into the UI, never the outbound configuration.
+//! The UI requests a single credential URI only on explicit plain sharing.
 use mimo_engine::{Engine, Selection, routing, subscription};
 mod activity;
 mod components;
@@ -619,7 +619,7 @@ impl Session {
         Ok(())
     }
     fn act(&mut self, op: u64, idx: usize, input: &str) -> Result<(), String> {
-        if (70000..=70008).contains(&op) {
+        if (70000..=70011).contains(&op) {
             let result = self.transfer_action(op, idx, input);
             // The transfer sheet owns its errors. Never add a password or
             // information about imported items to persistent activity.
@@ -1241,7 +1241,7 @@ impl Session {
     }
 
     fn raw_display(&self, key: u64, idx: usize) -> String {
-        if (70000..=70007).contains(&key) {
+        if (70000..=70012).contains(&key) {
             return self.transfer.display(key, idx, self.language);
         }
         let ram = |reading: Option<u64>| {

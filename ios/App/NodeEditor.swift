@@ -60,7 +60,7 @@ struct NodeEditor: View {
                         .font(.footnote).foregroundStyle(Color.mist)
                 }.listRowBackground(Color.plate)
             }
-            if app.locked {
+            if !app.canEdit(target.node) {
                 Text("請先中斷 VPN，並等待目前的操作完成。").foregroundStyle(.orange).listRowBackground(Color.plate)
             }
         }
@@ -75,7 +75,7 @@ struct NodeEditor: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button(preview == nil ? MLS("預覽") : MLS("套用變更"), action: advance)
-                    .disabled(!loaded || !changed || app.locked)
+                    .disabled(!loaded || !changed || !app.canEdit(target.node))
             }
         }
         .interactiveDismissDisabled(changed)
@@ -168,7 +168,7 @@ struct NodeEditor: View {
     }
 
     private func advance() {
-        guard loaded, !app.locked, changed else { return }
+        guard loaded, app.canEdit(target.node), changed else { return }
         do {
             if let preview {
                 try app.editNode(target.node, source: target.source, to: preview)

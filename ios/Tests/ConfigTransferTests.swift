@@ -31,6 +31,13 @@ struct ConfigTransferTests {
             .joined(separator: "\n")
         let config = ConfigTransfer(library: sender)
         let passphrase = String(repeating: "頁", count: 10) + " "
+        // A node-level share must not export the entire subscription or active preferences.
+        let singleton = ConfigTransfer(node: second)
+        precondition(singleton.all == [.node(0)])
+        let singlePages = try singleton.seal(singleton.all, password: passphrase)
+        let single = try ConfigFrames.collect(singlePages.joined(separator: "\n")).open(password: passphrase)
+        precondition(single.nodes.map(\.link) == [second.link] && single.subscriptions.isEmpty)
+        precondition(single.preferences.isEmpty && single.routing.isEmpty)
         let pages = try config.seal(config.all, password: passphrase)
         precondition(pages.count > 1 && pages.allSatisfy(ConfigFrames.recognizes))
         let partial = try ConfigFrames.collect(pages.last!)

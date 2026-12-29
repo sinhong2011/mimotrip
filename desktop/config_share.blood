@@ -1,8 +1,9 @@
 namespace mimotrip
 
 // The host owns the transfer. Fetch only the current page of redacted previews
-// or the encrypted QR being displayed, never the decrypted configuration.
+// or the requested QR. A plain node URL only crosses for explicit copy.
 enum ConfigAction {
+    NodeDetails, Reveal, Conceal, AskLink(bool), CopyLink
     Share, Receive, Close, Toggle(u64), All(bool), Page(u64)
     ReadImage(bool), Paste, Copy, Unlock, Commit
 }
@@ -31,6 +32,11 @@ struct ConfigTransfer {
     received:u64 = 0
     code:RuleCode = RuleCode {}
     copied:bool = false
+    asking_link:bool = false
+    link_copied:bool = false
+    endpoint:str = ""
+    spec:str = ""
+    sni:str = ""
     mask:ui.TextField = ui.TextField {}
     password:str = ""
     overflow:bool = false
@@ -63,7 +69,7 @@ priv fn password_byte(text:str,masked_byte:u64) -> u64 {
 
 fn edit_transfer_password(mut q:ConfigTransfer,move change:ui.FieldChange) {
     defer std.text.zeroize(mut change.text)
-    if q.busy || (q.phase!=1 && q.phase!=4) {return}
+    if q.busy || (q.phase!=1 && q.phase!=4 && q.phase!=6) {return}
     let .Some(span) = dracula.edit_span(mut q.mask,change) else {return}
     let start = password_byte(q.password,span.start)
     let end = password_byte(q.password,span.end)
@@ -93,7 +99,18 @@ fn sync_transfer(mut q:ConfigTransfer,lang:dracula.Locale) needs { Proxy } {
     q.busy = Proxy.number(70005)==1
     q.error = if Proxy.number(70006)==1 {read(70006,0)} else {""}
     if q.busy || phase==0 {return}
-    if phase==1 || phase==5 {
+    if phase==6 || phase==7 {
+        q.checked = 1
+        q.endpoint = read(70010,0)
+        q.spec = read(70011,0)
+        q.sni = read(70012,0)
+        q.code.name = read(70000,0)
+        if phase==7 {
+            let name = q.code.name.clone()
+            q.code = parse_code_matrix(lang,"",read_list(70009,0))
+            q.code.name = move name
+        }
+    } else if phase==1 || phase==5 {
         q.count = Proxy.number(70001)
         q.checked = Proxy.number(70002)
         let page = dracula.Page.at(q.count,TRANSFER_ROWS,q.offset)
@@ -126,10 +143,47 @@ fn update_transfer(mut s:State,move event:ConfigAction) needs { Proxy, ui.Window
     let selecting = phase==1 || phase==5
     match event {
         .Share | .Receive => {
-            if phase!=0 || s.busy {return}
+            if phase!=0 || s.page==1 {return}
             s.confirm = 0
             if s.page==4 {std.text.zeroize(mut s.field);s.field = ""}
             action(if event is .Share {70000} else {70005},0,"")
+        }
+        .NodeDetails => {
+            if phase!=6 || s.transfer.endpoint.is_empty() {return}
+            s.transfer.link_copied = false
+            s.transfer.asking_link = false
+            // Deliberately omit user-controlled names, credentials, SNI and subscription tokens.
+            s.transfer.copied = ui.engine.host_clipboard_write(s.host,"${s.transfer.endpoint}   ${s.transfer.spec}")
+            s.transfer.error = if s.transfer.copied {""} else {t(s.lang,"無法寫入剪貼簿")}
+            return
+        }
+        .Reveal => {
+            if phase!=6 {return}
+            action(70010,0,"")
+        }
+        .Conceal => {
+            if phase!=7 {return}
+            action(70011,0,"")
+        }
+        .AskLink(visible) => {
+            if phase!=6 {return}
+            s.transfer.asking_link = visible
+            s.transfer.link_copied = false
+            return
+        }
+        .CopyLink => {
+            if phase!=7 && !(phase==6 && s.transfer.asking_link) {return}
+            // When copying directly, never request or paint the credential QR.
+            if phase==6 {action(70010,0,"")}
+            let link = read_list(70008,0)
+            defer std.text.zeroize(mut link)
+            if phase==6 {action(70011,0,"")}
+            s.transfer.asking_link = false
+            s.transfer.copied = false
+            s.transfer.link_copied = !link.is_empty() && ui.engine.host_clipboard_write(s.host,link)
+            s.transfer.error = if link.is_empty() {dracula.tr(s.lang,"Use an encrypted QR to keep all node settings.","請改用加密 QR 碼保留完整節點設定。","请改用加密二维码保留完整节点配置。")}
+                else if s.transfer.link_copied {""} else {t(s.lang,"無法寫入剪貼簿")}
+            return
         }
         .Close => return
         .Toggle(i) => {
@@ -166,11 +220,11 @@ fn update_transfer(mut s:State,move event:ConfigAction) needs { Proxy, ui.Window
             return
         }
         .Unlock => {
-            if (phase!=1 && phase!=4) || !transfer_password_ready(s.transfer) {return}
+            if (phase!=1 && phase!=4 && phase!=6) || !transfer_password_ready(s.transfer) {return}
             if phase==1 && s.transfer.checked==0 {return}
             let bytes = std.bytes.of_str(s.transfer.password)
             defer bytes.zeroize()
-            Proxy.action(if phase==1 {70004} else {70007},0,bytes.view_of())
+            Proxy.action(if phase==1 || phase==6 {70004} else {70007},0,bytes.view_of())
             wipe_transfer_password(mut s.transfer)
         }
         .Commit => {

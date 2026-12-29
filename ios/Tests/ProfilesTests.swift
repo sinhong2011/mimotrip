@@ -8,6 +8,11 @@ struct ProfilesTests {
 
     static func checkPlans(_ uri: String) throws {
         let node = try ProfileParser.parse(uri)[0]
+        let title = "東京 · Test / #42"
+        let share = try EngineBridge.command(["op": "node_share", "input": node.link, "name": title])
+        guard let link = share["link"] as? String, link.hasPrefix("vless://") else { fatalError() }
+        let parsed = try ProfileParser.parse(link)
+        precondition(parsed.count == 1 && parsed[0].link == node.link && parsed[0].name == title)
         let rules = "DOMAIN,ad.example.test,REJECT\nDOMAIN-SUFFIX,example.test,DIRECT"
         for choice in [Choice.xray, .sing, .mihomo, .lite] {
             let (selected, plan) = try EngineBridge.plan(choice, mode: "rule", input: node.link, rules: rules)

@@ -65,6 +65,9 @@ struct MainView: View {
     @State private var incomingRules: RuleGroupModel.Shared?
     @State private var scanning = false
     @State private var scannedLink: String?
+    @State private var pendingFile: String?
+    @State private var fileRead: Task<Void, Never>?
+    @State private var fileSource = false
     @State private var showImporter = false
     @State private var menu: NavigationSplitViewVisibility = .all
     private var regular: Bool { horizontal == .regular }
@@ -102,7 +105,7 @@ struct MainView: View {
                         }
                         Section("網路工具") {
                             sideButton(MLS("路線地圖"),"map",.map)
-                            sideButton(MLS("規則分流"),"arrow.triangle.branch",.rules).disabled(app.locked)
+                            sideButton(MLS("規則分流"),"arrow.triangle.branch",.rules)
                             sideButton(MLS("請求檢視"),"list.bullet.rectangle",.inspector)
                         }
                     }
@@ -128,11 +131,6 @@ struct MainView: View {
         .sheet(isPresented: $scanning, onDismiss: {
             guard showImporter else { return }
             showImporter = false
-            guard !app.locked else {
-                scannedLink = nil
-                app.message = MLS("請先中斷連線再匯入節點。")
-                return
-            }
             // A home scan has already dismissed the camera. Present a valid
             // group directly instead of dismissing the importer during onAppear.
             if let value = scannedLink, let rules = try? RuleGroupModel.Shared.decode(value) {
@@ -152,14 +150,15 @@ struct MainView: View {
         }
         .sheet(item:$sheet,onDismiss:{
             scannedLink = nil
+            fileSource = false
             if let target = nextSheet { nextSheet = nil; sheet = target }
-            else { incomingRules = nil }
+            else { incomingRules = nil; dispatchPage() }
         }) { panel in
             NavigationStack {
                 Group {
                     switch panel {
                     case .add:
-                        ImportView(quickScan: $scannedLink, reviewRules: { rules in
+                        ImportView(quickScan: $scannedLink, quickSource: fileSource ? MLS("檔案") : MLS("相機"), reviewRules: { rules in
                             draft = ""
                             incomingRules = rules
                             nextSheet = .rules
@@ -217,6 +216,27 @@ struct MainView: View {
             dispatchPage()
         }
         .onOpenURL { url in
+            if url.isFileURL {
+                guard url.pathExtension.lowercased() == "mimoconfig" else { return }
+                fileRead?.cancel()
+                fileRead = Task {
+                    do {
+                        let text = try await ImportSource.readFile(url)
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !Task.isCancelled else { return }
+                        guard ConfigFrames.recognizes(text) else {
+                            app.message = MLS("無效的加密設定碼。")
+                            return
+                        }
+                        pendingFile = text
+                        dispatchPage()
+                    } catch {
+                        guard !Task.isCancelled else { return }
+                        app.message = (error as? ImportSource.Failure)?.message ?? MLS("無法開啟檔案。")
+                    }
+                }
+                return
+            }
             if let page = MimoPage(link: url) { quick.pending = page; dispatchPage() }
         }
         .onChange(of: quick.pending) { _, _ in dispatchPage() }
@@ -246,9 +266,19 @@ struct MainView: View {
         .overlay { if phase != .active { Color.night.ignoresSafeArea().overlay(Image(systemName:"paperplane.fill").font(.largeTitle).foregroundStyle(Color.lavender)) } }
     }
     private func dispatchPage() {
-        guard loaded, phase == .active, let page = quick.pending else { return }
-        quick.pending = nil
+        guard loaded, phase == .active else { return }
         guard sheet == nil, !deleting, !scanning, !showImporter else { return }
+        // Let an existing editor finish before presenting a file from Files or AirDrop.
+        if let text = pendingFile {
+            pendingFile = nil
+            quick.pending = nil
+            fileSource = true
+            scannedLink = text
+            sheet = .add
+            return
+        }
+        guard let page = quick.pending else { return }
+        quick.pending = nil
         switch page {
         case .home: tab = .home
         case .nodes: tab = .nodes
@@ -256,7 +286,6 @@ struct MainView: View {
         case .tools: tab = .tools
         case .add:
             tab = .nodes
-            guard !app.locked else { app.message = MLS("請先中斷連線，或等目前操作完成後再匯入。"); return }
             sheet = .add
         }
     }
@@ -272,7 +301,6 @@ struct MainView: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .disabled(app.locked)
         .accessibilityLabel("掃描 QR 碼")
         .accessibilityIdentifier("import.quickScan")
         .accessibilityHint("掃描後先預覽節點或規則群組")
@@ -295,7 +323,7 @@ struct MainView: View {
                     Button { sheet = .add } label: {
                         Image(systemName:"plus").font(.title3.weight(.semibold)).frame(width:44,height:44)
                             .background(Color.lavender.opacity(0.13),in:Circle())
-                    }.disabled(app.locked).accessibilityLabel("匯入節點")
+                    }.accessibilityLabel("匯入節點")
                 }
             }
         }.padding(.bottom,2)
@@ -368,7 +396,8 @@ struct MainView: View {
             HStack {
                 Label("分流模式",systemImage:"arrow.triangle.branch").font(.subheadline.weight(.semibold))
                 Spacer()
-                Button("編輯規則") { draft = ""; sheet = .rules }.font(.footnote).disabled(app.locked).accessibilityIdentifier("routing.open")
+                Button(app.locked ? MLS("分流規則") : MLS("編輯規則")) { draft = ""; sheet = .rules }
+                    .font(.footnote).accessibilityIdentifier("routing.open")
             }
             HStack(spacing:6) {
                 ForEach(Route.allCases) { m in
@@ -418,41 +447,52 @@ struct MainView: View {
     }
     var nodeCard: some View {
         VStack(spacing:15) {
-            Button { tab = .nodes } label: {
-                HStack(spacing:12) {
-                    Image(systemName:"globe").foregroundStyle(Color.lavender).font(.title3).frame(width:42,height:42)
-                        .background(Color.lavender.opacity(0.12),in:RoundedRectangle(cornerRadius:14))
-                    VStack(alignment:.leading,spacing:4) {
-                        Text("目前節點").font(.caption).foregroundStyle(Color.mist)
-                        Text(app.library.current?.name ?? MLS("選擇代理節點")).font(.headline).lineLimit(1).privacySensitive()
-                    }
-                    Spacer()
-                    Image(systemName:"chevron.right").font(.footnote.bold()).foregroundStyle(Color.mist)
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
-            if app.connected {
-                Divider()
-                Button { sheet = .check } label: {
-                    HStack {
-                        Label("出口診斷",systemImage:"network")
-                        Spacer()
-                        Text("HTTPS · IPv4 · IPv6").font(.caption)
-                        Image(systemName:"chevron.right").font(.caption)
-                    }.font(.subheadline.bold()).frame(minHeight: 38)
+            HStack(spacing:10) {
+                nodePicker
+                if let node = app.library.current {
+                    NodeQRButton(node: node).accessibilityIdentifier("node.current.share")
                 }
-            } else if let choice = app.library.current, choice.supportsTCPProbe {
-                Divider()
-                HStack {
-                    Label("TCP 延遲",systemImage:"waveform.path.ecg").font(.footnote).foregroundStyle(Color.mist)
-                    Spacer()
-                    Button(app.probing ? MLS("連線中…") : app.latency ?? MLS("測試延遲")) { app.test() }
-                        .font(.subheadline.bold()).disabled(app.locked || app.probing)
-                }
-            } else if app.library.current != nil {
-                Label("此節點使用 UDP。請先連線，再執行出口診斷。", systemImage:"info.circle")
-                    .font(.footnote).foregroundStyle(Color.mist)
             }
+            nodeChecks
         }.panel()
+    }
+    private var nodePicker: some View {
+        Button { tab = .nodes } label: {
+            HStack(spacing:12) {
+                Image(systemName:"globe").foregroundStyle(Color.lavender).font(.title3).frame(width:42,height:42)
+                    .background(Color.lavender.opacity(0.12),in:RoundedRectangle(cornerRadius:14))
+                VStack(alignment:.leading,spacing:4) {
+                    Text("目前節點").font(.caption).foregroundStyle(Color.mist)
+                    Text(app.library.current?.name ?? MLS("選擇代理節點")).font(.headline).lineLimit(1).privacySensitive()
+                }
+                Spacer()
+                Image(systemName:"chevron.right").font(.footnote.bold()).foregroundStyle(Color.mist)
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+    @ViewBuilder private var nodeChecks: some View {
+        if app.connected {
+            Divider()
+            Button { sheet = .check } label: {
+                HStack {
+                    Label("出口診斷",systemImage:"network")
+                    Spacer()
+                    Text("HTTPS · IPv4 · IPv6").font(.caption)
+                    Image(systemName:"chevron.right").font(.caption)
+                }.font(.subheadline.bold()).frame(minHeight: 38)
+            }
+        } else if let choice = app.library.current, choice.supportsTCPProbe {
+            Divider()
+            HStack {
+                Label("TCP 延遲",systemImage:"waveform.path.ecg").font(.footnote).foregroundStyle(Color.mist)
+                Spacer()
+                Button(app.probing ? MLS("連線中…") : app.latency ?? MLS("測試延遲")) { app.test() }
+                    .font(.subheadline.bold()).disabled(app.locked || app.probing)
+            }
+        } else if app.library.current != nil {
+            Label("此節點使用 UDP。請先連線，再執行出口診斷。", systemImage:"info.circle")
+                .font(.footnote).foregroundStyle(Color.mist)
+        }
     }
     var metering: some View {
         Toggle(isOn:$app.metered) {
@@ -480,7 +520,7 @@ struct MainView: View {
                 Divider()
                 tool("list.bullet.rectangle",MLS("請求檢視"),MLS("匯入 HAR、篩選狀態與耗時")) { sheet = .inspector }
                 Divider()
-                tool("arrow.triangle.branch",MLS("規則分流"),app.ruleSummary.detail) { draft = ""; sheet = .rules }.disabled(app.locked)
+                tool("arrow.triangle.branch",MLS("規則分流"),app.ruleSummary.detail) { draft = ""; sheet = .rules }
             }.panel(16)
             VStack(spacing:0) {
                 tool("hand.raised",MLS("隱私與授權"),MLS("連線方式、DNS 與開源授權")) { sheet = .privacy }

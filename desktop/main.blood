@@ -13,7 +13,7 @@ enum Msg {
     Config(ConfigAction), ConfigPassword(ui.FieldChange)
     QuickPage(u64), QuickRow(u64,bool), QuickCopy
     NodeNew, NodeChoice(u64,u64), NodeCheck, NodeStore
-    NodeOpen(u64), NodeInput(u64,str), NodeApply(bool), NodeCancel, NodePaste, CopyRules
+    NodeInfo(u64), NodeOpen(u64), NodeInput(u64,str), NodeApply(bool), NodeCancel, NodePaste, CopyRules
     DebugMode(u64), DebugInput(u64,str), DebugStart, DebugTab(bool), Certificate, Preset(str)
     LogFilter(u64), LogSearch(str), LogCopy
     Boot, Tray(u64,u64), Mode(u64), Switch(u64), Rules(bool), Go(u64), Select(u64), Run(u64), Edit(str), Page(u64),
@@ -413,6 +413,18 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                 s.offset = dracula.Page.at(count,6,count).start
             }
         }
+        .NodeInfo(i) => {
+            if s.preview || s.hidden || s.page>1 || s.editor.active || i>=s.count || s.transfer.phase!=0 {return move cmds}
+            if s.page==0 {
+                s.page = 1
+                s.field = ""
+                s.offset = i
+                action(96,1,"")
+            }
+            s.confirm = 0
+            action(70009,i,"${s.rev}")
+            sync_transfer(mut s.transfer,s.lang)
+        }
         .NodeOpen(i) => {
             action(37,i,"${s.rev}")
             if Proxy.number(5) == 0 { load_node(mut s,i,false) }
@@ -497,11 +509,11 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             return move cmds
         }
         .Config(event) => {
-            if s.preview || s.hidden || (s.page!=2 && s.page!=4) {return move cmds}
+            if s.preview || s.hidden || (s.page!=1 && s.page!=2 && s.page!=4) {return move cmds}
             update_transfer(mut s,move event)
         }
         .RuleQR(i) => {
-            if s.page!=5 || s.busy || s.quick.active || i>=s.lists.len() {return move cmds}
+            if s.page!=5 || s.quick.active || i>=s.lists.len() {return move cmds}
             s.confirm = 0
             s.share = build_code(s.lang,read_list(94,i),read_list(95,i))
             s.share.name = read(80,i)
@@ -670,6 +682,10 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             action(96,p,"")
         }
         .Select(i) => {
+            if (s.live || s.busy) && s.page<=1 && !s.editor.active {
+                cmds.send(.NodeInfo(i))
+                return move cmds
+            }
             close_transfer(mut s.transfer)
             action(3, i, "")
             if Proxy.number(5) == 0 && !s.busy && !s.editor.active { s.page = 0; action(20,0,""); s.field = "" }

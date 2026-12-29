@@ -113,7 +113,7 @@ fn nodes(mut v: ui.View<Msg>, s: State) {
         v.row("caption",ui.Box { align:.Center,h:.Fixed(35.0),pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
             txt(mut v,"count",dracula.format_text(t(s.lang,"{0} / {1} 個節點"), ["${s.total}", "${s.count}"]),14.0,WHITE,true)
             v.space()
-            txt(mut v,"help",if s.live {t(s.lang,"停止代理後即可切換與編輯")} else {t(s.lang,"選擇節點後回到總覽")},13.0,MUTED,false)
+            txt(mut v,"help",if s.live || s.busy {dracula.tr(s.lang,"View or share without switching nodes","檢視或分享不會切換節點","查看或分享不会切换节点")} else {t(s.lang,"選擇節點後回到總覽")},13.0,MUTED,false)
         }
         for item in s.items {
             let chosen = item.id == s.selected
@@ -129,7 +129,9 @@ fn nodes(mut v: ui.View<Msg>, s: State) {
                     txt(mut v,"type",item.spec,12.0,if chosen {LILAC} else {SOFT},true)
                     v.row("choose",ui.Box {w:.Hug}) { mut v => icon(mut v,if chosen {"check"} else {"arrow"},rgb(if chosen {LILAC} else {MUTED})) }
                 }
-                dracula.activate(mut v,item.name,.Select(item.id),.Radio(chosen))
+                if s.live || s.busy {dracula.activate(mut v,item.name,.NodeInfo(item.id))}
+                else {dracula.activate(mut v,item.name,.Select(item.id),.Radio(chosen))}
+                if !s.preview {button(mut v,"share","qr",dracula.tr(s.lang,"Share","分享","分享"),false,.NodeInfo(item.id))}
                 if !s.live && !s.busy { button(mut v,"edit","",t(s.lang,"編輯"),false,.NodeOpen(item.id)) }
             }
         }

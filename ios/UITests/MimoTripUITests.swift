@@ -2,6 +2,66 @@ import XCTest
 
 final class MimoTripUITests: XCTestCase {
     @MainActor
+    func testConnectedSharing() throws { try connectedSharing(connecting: false) }
+
+    @MainActor
+    func testConnectingSharing() throws { try connectedSharing(connecting: true) }
+
+    @MainActor
+    private func connectedSharing(connecting: Bool) throws {
+        #if targetEnvironment(simulator) || MIMO_PREVIEW
+        // An in-memory connection state, never a real proxy. Do not write to
+        // the system clipboard or send anything through the share sheet.
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "--ui-connected-share"]
+        if connecting { app.launchArguments.append("--ui-connecting") }
+        app.launch()
+        func tap(_ id: String) {
+            let button = app.buttons[id].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 10), id)
+            XCTAssertTrue(button.isEnabled, id)
+            if !button.isHittable { app.swipeUp() }
+            button.tap()
+        }
+        let state = app.staticTexts[connecting ? "Connecting" : "Connected"].firstMatch
+        XCTAssertTrue(state.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["import.quickScan"].firstMatch.isEnabled)
+        tap("routing.open")
+        XCTAssertTrue(app.buttons["rules.tester"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["rules.save"].firstMatch.isEnabled)
+        tap("Close")
+        tap("node.current.share")
+        XCTAssertTrue(app.buttons["node.encrypt"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["node.copy"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["share.send"].firstMatch.exists)
+        tap("I Understand, Show Code")
+        XCTAssertTrue(app.buttons["node.copy"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertEqual(app.buttons["share.send"].firstMatch.label, "Share link")
+        tap("Hide Now")
+        XCTAssertFalse(app.buttons["node.copy"].firstMatch.exists)
+        tap("Close")
+        if !state.isHittable { app.swipeDown() }
+        XCTAssertTrue(state.waitForExistence(timeout: 5))
+        if app.tabBars.firstMatch.exists { app.tabBars.buttons["Nodes"].tap() }
+        else { tap("Proxy Nodes") }
+        let other = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Osaka")).firstMatch
+        XCTAssertTrue(other.waitForExistence(timeout: 6))
+        if !other.isHittable { app.swipeUp() }
+        other.tap()
+        XCTAssertTrue(app.buttons["node.shareInfo"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Edit Node"].firstMatch.isEnabled)
+        tap("Share Node QR Code")
+        tap("node.encrypt")
+        XCTAssertTrue(app.buttons["config.node.0"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["config.node.1"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["config.mode"].firstMatch.exists)
+        #else
+        throw XCTSkip("Requires a preview or simulator with isolated fixtures")
+        #endif
+    }
+
+    @MainActor
     func testSecureConfigQR() throws {
         #if targetEnvironment(simulator) || MIMO_PREVIEW
         continueAfterFailure = false
@@ -44,6 +104,7 @@ final class MimoTripUITests: XCTestCase {
         XCTAssertFalse(app.buttons["config.subscription.1"].firstMatch.exists)
         tap("config.seal")
         XCTAssertTrue(app.buttons["config.copy"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["config.shareFile"].firstMatch.waitForExistence(timeout: 5))
         capture("ConfigEncryptedQR")
         tap("config.hide")
         XCTAssertTrue(app.secureTextFields["config.password"].firstMatch.waitForExistence(timeout: 6))

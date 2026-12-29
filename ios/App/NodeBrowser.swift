@@ -130,7 +130,7 @@ struct NodeBrowser<Header: View>: View {
                 Button { Task { update = await app.previewRefresh(url) } } label: {
                     if app.busy {ProgressView().frame(width:44,height:44)}
                     else {Image(systemName:"arrow.triangle.2.circlepath").frame(width:44,height:44)}
-                }.disabled(app.locked || batch.running).accessibilityLabel("更新訂閱")
+                }.disabled(app.busy || batch.running).accessibilityLabel("更新訂閱")
             }
             if let info {
                 if let total = info.total,let left = info.remaining {
@@ -213,7 +213,10 @@ struct NodeBrowser<Header: View>: View {
                         }
                     }
                 }.panel(16).buttonStyle(.borderless)
-                if app.locked {Text("中斷 VPN 後可編輯、切換或測試節點。").font(.footnote).foregroundStyle(Color.mist)}
+                if app.active {
+                    Label("點按節點查看或分享。切換節點或修改目前節點前，請先中斷連線。", systemImage: "info.circle")
+                        .font(.footnote).foregroundStyle(Color.mist)
+                }
                 if list.isEmpty {
                     ContentUnavailableView("沒有符合的節點",systemImage:"line.3.horizontal.decrease.circle",
                         description:Text("試試其他篩選條件，或點選星號加入收藏。"))
@@ -304,7 +307,10 @@ struct NodeBrowser<Header: View>: View {
         let chosen = node.id == app.library.current?.id
         let local = app.library.localEdits?.contains(node.id) == true
         return HStack(spacing:4) {
-            Button { choose(node) } label:{
+            Button {
+                if app.locked { details = NodeEditTarget(node: node, source: app.library.url) }
+                else { choose(node) }
+            } label:{
                 HStack(spacing:10) {
                     Image(systemName:chosen ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(chosen ? Color.jade : .mist)
@@ -321,7 +327,7 @@ struct NodeBrowser<Header: View>: View {
                     }
                     Spacer(minLength:0)
                 }.contentShape(Rectangle())
-            }.buttonStyle(.plain).disabled(app.locked)
+            }.buttonStyle(.plain)
             Button {app.library.star(node.id); app.dirty = true} label:{
                 Image(systemName:star ? "star.fill" : "star").foregroundStyle(star ? Color.yellow : .mist)
                     .frame(width:44,height:44)
@@ -337,7 +343,7 @@ struct NodeBrowser<Header: View>: View {
             }.tint(.orange)
         }
         .swipeActions(edge:.trailing, allowsFullSwipe:false) {
-            if !app.locked && !batch.running {
+            if app.canEdit(node) && !batch.running {
                 if app.library.url == nil || local {
                     Button { removing = node } label: {
                         Label("移除節點", systemImage:"trash")
@@ -349,12 +355,15 @@ struct NodeBrowser<Header: View>: View {
             }
         }
         .contextMenu {
+            Button { details = NodeEditTarget(node: node, source: app.library.url) } label: {
+                Label("節點詳情", systemImage: "info.circle")
+            }
             Button { editing = NodeEditTarget(node: node, source: app.library.url) } label: {
                 Label("編輯節點", systemImage: "pencil")
-            }.disabled(app.locked || batch.running)
+            }.disabled(!app.canEdit(node) || batch.running)
             if app.library.url == nil || local {
                 Button(role:.destructive) {removing = node} label:{Label("移除節點",systemImage:"trash")}
-                    .disabled(app.locked || batch.running)
+                    .disabled(!app.canEdit(node) || batch.running)
             }
         }
     }
@@ -364,6 +373,11 @@ private struct SubscriptionReview:View {
     let change:SubscriptionChange
     @EnvironmentObject private var app:Client
     @Environment(\.dismiss) private var dismiss
+    private var affectsConnection: Bool {
+        guard app.active else { return false }
+        guard let current = app.library.current else { return !change.nodes.isEmpty }
+        return !change.nodes.contains(current)
+    }
     var body: some View {
         NavigationStack {
             List {
@@ -372,6 +386,9 @@ private struct SubscriptionReview:View {
                         Label(MLS("新增 %d", change.added.count),systemImage:"plus.circle.fill").foregroundStyle(Color.jade)
                         Spacer()
                         Label(MLS("移除 %d", change.removed.count),systemImage:"minus.circle.fill").foregroundStyle(Color.orange)
+                    }
+                    if affectsConnection {
+                        Label("中斷連線後才可取代目前設定。", systemImage: "lock").foregroundStyle(Color.orange)
                     }
                     if change.losesSelection, let first = change.nodes.first {
                         Text(MLS("目前選取的節點將移除。套用後會改選「%@」。", first.name)).foregroundStyle(.orange).privacySensitive()
@@ -390,7 +407,7 @@ private struct SubscriptionReview:View {
             .toolbar {
                 ToolbarItem(placement:.cancellationAction){ Button("取消"){dismiss()} }
                 ToolbarItem(placement:.confirmationAction){
-                    Button("套用更新"){ app.accept(change);dismiss() }.disabled(app.locked)
+                    Button("套用更新"){ app.accept(change);dismiss() }.disabled(app.busy || affectsConnection)
                 }
             }
         }.preferredColorScheme(.dark).tint(Color.lavender)

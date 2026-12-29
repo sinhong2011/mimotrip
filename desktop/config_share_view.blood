@@ -6,11 +6,8 @@ fn transfer_entry(mut v:ui.View<Msg>,s:State) {
         heading(mut v,"qr",dracula.tr(s.lang,"Encrypted config QR","加密設定 QR Code","加密配置二维码"),
             dracula.tr(s.lang,"Nodes, subscriptions and routing rules","節點、訂閱與分流規則","节点、订阅与分流规则"))
         v.space()
-        if s.busy {txt(mut v,"busy",t(s.lang,"請等待目前工作完成"),13.0,MUTED,true)}
-        else {
-            button(mut v,"share","lock",dracula.tr(s.lang,"Share","分享設定","分享配置"),false,.Config(.Share))
-            button(mut v,"receive","qr",dracula.tr(s.lang,"Scan or paste","掃碼或貼上","扫码或粘贴"),false,.Config(.Receive))
-        }
+        button(mut v,"share","lock",dracula.tr(s.lang,"Share","分享設定","分享配置"),false,.Config(.Share))
+        button(mut v,"receive","qr",dracula.tr(s.lang,"Scan or paste","掃碼或貼上","扫码或粘贴"),false,.Config(.Receive))
     }
 }
 
@@ -106,7 +103,7 @@ priv fn transfer_selection(mut v:ui.View<Msg>,s:State,w:f32) {
 
 priv fn transfer_password(mut v:ui.View<Msg>,s:State) {
     let q = s.transfer
-    let sharing = q.phase==1
+    let sharing = q.phase==1 || q.phase==6
     let ready = transfer_password_ready(q) && (!sharing || q.checked>0)
     let label = if sharing {dracula.tr(s.lang,"Set a sharing password","設定分享密碼","设置分享密码")}
         else {dracula.tr(s.lang,"Enter the sharing password","輸入分享密碼","输入分享密码")}
@@ -180,14 +177,104 @@ priv fn transfer_receive(mut v:ui.View<Msg>,s:State,w:f32) {
         v.row("sources",ui.Box {align:.Center,gap:12.0}) {mut v =>
             let camera = (std.os.target() is .Windows) || (std.os.target() is .MacOs)
             if camera {button(mut v,"camera","qr",dracula.tr(s.lang,"Scan with camera","使用相機掃描","使用相机扫描"),true,.Config(.ReadImage(true)))}
-            button(mut v,"file","",dracula.tr(s.lang,"Open QR image","開啟 QR 圖片","打开二维码图片"),!camera,.Config(.ReadImage(false)))
+            button(mut v,"file","",dracula.tr(s.lang,"QR or .mimoconfig","圖片或 .mimoconfig","图片或 .mimoconfig"),!camera,.Config(.ReadImage(false)))
             button(mut v,"paste","paste",dracula.tr(s.lang,"Paste code","貼上分享碼","粘贴分享码"),false,.Config(.Paste))
+        }
+    }
+}
+
+// The node preview is a snapshot of one row, never a change of selection.
+// Keep plain credentials out of the visible text and accessibility tree.
+priv fn node_transfer(mut v:ui.View<Msg>,s:State,w:f32) {
+    let q = s.transfer
+    let l = s.lang
+    let name = dracula.fit_font(mut v,q.code.name,ui.Font.sized(19.0,ui.FACE_SEMIBOLD),w-315.0)
+    v.row("head",ui.Box {gap:12.0,align:.Center}) {mut v =>
+        mark(mut v,"nodes",0x302c4c,LILAC)
+        v.col("summary",ui.Box {gap:4.0}) {mut v =>
+            txt(mut v,"title",name,19.0,WHITE,true)
+            v.describe_heading()
+            txt(mut v,"type",q.spec,13.0,SOFT,true)
+        }
+        v.space()
+        button(mut v,"close","",dracula.tr(l,"Done","完成","完成"),false,.Config(.Close))
+    }
+    if !q.error.is_empty() {dracula.notice(mut v,dracula.palette(true),"error",q.error,.Error)}
+    divider(mut v,"line")
+    if q.busy {
+        txt(mut v,"busy",t(l,"處理中…"),15.0,LILAC,true)
+        v.describe_live_polite()
+        return
+    }
+    if q.phase==7 {
+        let side = std.num.min(458.0,std.num.min(w-376.0,v.height()-236.0))
+        v.row("plain",ui.Box {align:.Center,gap:24.0,justify:.Center}) {mut v =>
+            if q.code.side>0 {code_matrix(mut v,q.code,side)}
+            v.col("controls",ui.Box {w:.Fixed(280.0),gap:15.0}) {mut v =>
+                txt(mut v,"label",dracula.tr(l,"Node link","節點連結","节点链接"),18.0,WHITE,true)
+                if q.code.side==0 {
+                    dracula.paragraph(mut v,dracula.palette(true),"unavailable",dracula.tr(l,
+                        "No single QR available. Copy the link or use encrypted sharing.",
+                        "無法產生單張 QR 碼。可複製連結或改用加密分享。","无法生成单张二维码。可复制链接或改用加密分享。"),.Body)
+                }
+                dracula.paragraph(mut v,dracula.palette(true),"plain-risk",dracula.tr(l,
+                    "Anyone with this code or link can use this node. Your clipboard may sync to other devices.",
+                    "取得此碼或連結的人都可使用這個節點。剪貼簿可能會同步到其他裝置。",
+                    "取得此码或链接的人都可使用这个节点。剪贴板可能会同步到其他设备。"),.Body)
+                button(mut v,"link",if q.link_copied {"check"} else {"copy"},
+                    if q.link_copied {dracula.tr(l,"Link copied","已複製連結","已复制链接")}
+                    else {dracula.tr(l,"Copy node link","複製節點連結","复制节点链接")},true,.Config(.CopyLink))
+                button(mut v,"hide","lock",dracula.tr(l,"Hide and go back","隱藏並返回","隐藏并返回"),false,.Config(.Conceal))
+            }
+        }
+        return
+    }
+    v.row("details",ui.Box {align:.Center,gap:14.0}) {mut v =>
+        v.col("endpoint",ui.Box {gap:6.0,w:.Fill}) {mut v =>
+            let host = dracula.fit_font(mut v,q.endpoint,ui.Font.sized(16.0,ui.FACE_SEMIBOLD),w-284.0)
+            txt(mut v,"host",host,16.0,WHITE,true)
+            if !q.sni.is_empty() {
+                let sni = dracula.fit(mut v,"SNI   ${q.sni}",.Body,w-284.0)
+                txt(mut v,"sni",sni,13.0,SOFT,false)
+            }
+            txt(mut v,"desc",dracula.tr(l,"Copy address, port and protocol only","只複製位址、連接埠和協定資料","只复制地址、端口和协议信息"),13.0,SOFT,false)
+        }
+        button(mut v,"copy",if q.copied {"check"} else {"copy"},
+            if q.copied {dracula.tr(l,"Details copied","已複製資料","已复制信息")}
+            else {dracula.tr(l,"Copy details","複製資料","复制信息")},false,.Config(.NodeDetails))
+    }
+    divider(mut v,"protect")
+    heading(mut v,"lock",dracula.tr(l,"Encrypted sharing","加密分享","加密分享"),dracula.tr(l,
+        "Only this node is included. Send the password separately.",
+        "只會分享此節點，不含訂閱網址。請另行傳送密碼。",
+        "仅分享此节点，不含订阅链接。请单独发送密码。"))
+    transfer_password(mut v,s)
+    divider(mut v,"expose")
+    v.row("standard",ui.Box {align:.Center,gap:12.0}) {mut v =>
+        v.col("text",ui.Box {w:.Fill,gap:6.0}) {mut v =>
+            txt(mut v,"title",dracula.tr(l,"For other proxy apps","供其他代理程式使用","供其他代理应用使用"),15.0,WHITE,true)
+            let warning = if q.asking_link {dracula.tr(l,"Clipboard sync may expose credentials.","剪貼簿同步可能會把憑證傳到其他裝置。","剪贴板同步可能会把凭据传到其他设备。")}
+                else {dracula.tr(l,"The QR and link contain unencrypted credentials.","QR 碼和連結含有未加密憑證。","二维码和链接含有未加密凭据。")}
+            txt(mut v,"warning",warning,13.0,0xffcb99,true)
+        }
+        if q.asking_link {
+            button(mut v,"cancel","",t(l,"取消"),false,.Config(.AskLink(false)))
+            button(mut v,"confirm","copy",dracula.tr(l,"Copy with credentials","確認複製含憑證的連結","确认复制含凭据的链接"),true,.Config(.CopyLink))
+        } else {
+            button(mut v,"copy",if q.link_copied {"check"} else {"copy"},
+                if q.link_copied {dracula.tr(l,"Link copied","已複製連結","已复制链接")}
+                else {dracula.tr(l,"Copy link","複製連結","复制链接")},false,.Config(.AskLink(true)))
+            button(mut v,"show","qr",dracula.tr(l,"Show QR","顯示 QR 碼","显示二维码"),false,.Config(.Reveal))
         }
     }
 }
 
 fn transfer_page(mut v:ui.View<Msg>,s:State,w:f32) {
     let q = s.transfer
+    if q.phase==6 || q.phase==7 {
+        v.col("node",ui.Box {pad:ui.Insets.all(22.0),gap:17.0,style:panel(mut v)}) {mut v => node_transfer(mut v,s,w)}
+        return
+    }
     let title = match q.phase {
         1 => dracula.tr(s.lang,"Share configuration","分享設定","分享配置")
         2 => dracula.tr(s.lang,"Encrypted config QR","加密設定 QR Code","加密配置二维码")

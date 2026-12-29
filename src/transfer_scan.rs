@@ -1,7 +1,7 @@
-//! Read a user-selected PNG/JPEG, or sample the camera only after an explicit
+//! Read a user-selected encrypted file or PNG/JPEG, or sample the camera only after an explicit
 //! click. Never persist camera frames or launch a URL embedded in an image.
 use std::{path::PathBuf, sync::atomic::AtomicBool};
-pub(super) const IMAGE: &str = "未辨識到加密設定碼，請使用清晰的 PNG 或 JPEG 圖片。";
+pub(super) const IMAGE: &str = "請選擇有效的 .mimoconfig 檔案或清晰的 PNG、JPEG 設定碼圖片。";
 pub(super) const CAMERA: &str = "無法使用相機，請檢查權限或改用圖片匯入。";
 type Result<T> = std::result::Result<T, &'static str>;
 const BYTES: u64 = 20 * 1024 * 1024;
@@ -17,16 +17,42 @@ pub(super) fn scan(idx: usize, cancel: &AtomicBool) -> Result<String> {
         return Ok(String::new());
     };
     use std::io::Read;
+    let config = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("mimoconfig"));
+    let max = if config { 128 * 1024 } else { BYTES };
     let file = std::fs::File::open(path).map_err(|_| IMAGE)?;
     let info = file.metadata().map_err(|_| IMAGE)?;
-    if !info.is_file() || info.len() > BYTES {
+    if !info.is_file() || info.len() > max {
         return Err(IMAGE);
     }
     let mut data = Vec::new();
-    file.take(BYTES + 1)
+    file.take(max + 1)
         .read_to_end(&mut data)
         .map_err(|_| IMAGE)?;
+    if data.len() as u64 > max {
+        return Err(IMAGE);
+    }
+    if config {
+        return decode_config(&data);
+    }
     decode(&data)
+}
+
+// The file contains exactly the same encrypted frames as the QR carousel.
+// Reject incomplete or mixed documents before opening the password prompt.
+fn decode_config(bytes: &[u8]) -> Result<String> {
+    let text = std::str::from_utf8(bytes).map_err(|_| IMAGE)?;
+    let frames = text
+        .split_whitespace()
+        .take(257)
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    let batch = mimo_engine::transfer::collect(&frames).map_err(|_| IMAGE)?;
+    if !batch.complete {
+        return Err(IMAGE);
+    }
+    Ok(batch.frames.join("\n"))
 }
 fn decode(bytes: &[u8]) -> Result<String> {
     if bytes.len() as u64 > BYTES {
@@ -72,7 +98,7 @@ fn decode(bytes: &[u8]) -> Result<String> {
 fn pick() -> Result<Option<PathBuf>> {
     use std::os::windows::ffi::OsStringExt;
     use windows_sys::Win32::UI::Controls::Dialogs::*;
-    let filter: Vec<_> = "QR Code · PNG / JPEG\0*.png;*.jpg;*.jpeg\0\0"
+    let filter: Vec<_> = "MimoTrip · Config / QR\0*.mimoconfig;*.png;*.jpg;*.jpeg\0\0"
         .encode_utf16()
         .collect();
     let mut path = vec![0u16; 32768];
@@ -103,18 +129,18 @@ fn pick() -> Result<Option<PathBuf>> {
 fn pick() -> Result<Option<PathBuf>> {
     use std::process::Command;
     #[cfg(target_os="macos")]
-    let out=Command::new("/usr/bin/osascript").args(["-e",r#"POSIX path of (choose file with prompt "MimoTrip · QR Code" of type {"public.png","public.jpeg"})"#]).output();
+    let out=Command::new("/usr/bin/osascript").args(["-e",r#"POSIX path of (choose file with prompt "MimoTrip · Config / QR" of type {"public.png","public.jpeg","mimoconfig"})"#]).output();
     #[cfg(not(target_os = "macos"))]
     let out = Command::new("zenity")
         .args([
             "--file-selection",
-            "--title=MimoTrip · QR Code",
-            "--file-filter=*.png *.jpeg *.jpg",
+            "--title=MimoTrip · Config / QR",
+            "--file-filter=*.mimoconfig *.png *.jpeg *.jpg",
         ])
         .output()
         .or_else(|_| {
             Command::new("kdialog")
-                .args(["--getopenfilename", ".", "*.png *.jpg *.jpeg"])
+                .args(["--getopenfilename", ".", "*.mimoconfig *.png *.jpg *.jpeg"])
                 .output()
         });
     let out = out.map_err(|_| IMAGE)?;
@@ -214,6 +240,33 @@ fn camera(_: &AtomicBool) -> Result<String> {
 mod tests {
     use super::*;
     use mimo_engine::transfer;
+    #[test]
+    fn config_attachment_is_ciphertext_only() {
+        let mut input = transfer::Config::default();
+        input
+            .subscriptions
+            .push("https://example.test/config".into());
+        let password = &"p".repeat(12);
+        let frames = transfer::seal(input.clone(), password).unwrap();
+        let file = frames.join("\r\n");
+        let text = decode_config(file.as_bytes()).unwrap();
+        assert!(!text.contains("example.test"));
+        assert!(
+            transfer::open(
+                &text.lines().map(str::to_owned).collect::<Vec<_>>(),
+                password
+            )
+            .unwrap()
+                == input
+        );
+        for invalid in [
+            "https://example.test",
+            "",
+            "mimotrip://config/v1/aaaaaaaaaaaaaaaa/2/2/test",
+        ] {
+            assert!(decode_config(invalid.as_bytes()).is_err());
+        }
+    }
     #[test]
     fn rendered_qr_decodes_but_no_url_is_followed() {
         use std::io::Cursor;

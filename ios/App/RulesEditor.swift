@@ -127,6 +127,7 @@ private struct RuleBook {
 }
 
 struct RulesEditor: View {
+    @EnvironmentObject private var app: Client
     let initial: String
     let save: (String) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -196,10 +197,12 @@ struct RulesEditor: View {
             }.padding(.horizontal,13).frame(minHeight:44)
                 .background(ruleSurface, in:RoundedRectangle(cornerRadius:15))
             Menu {
-                Button { change = RuleChange(group:true) } label: { Label("新增規則組",systemImage:"rectangle.stack.badge.plus") }
-                Button { change = RuleChange(batch:true) } label: { Label("批次貼上", systemImage:"doc.on.clipboard") }
-                Button { pickingFile = true } label: { Label("匯入規則檔", systemImage:"square.and.arrow.down") }
-                    .accessibilityIdentifier("rules.import")
+                if !app.locked {
+                    Button { change = RuleChange(group:true) } label: { Label("新增規則組",systemImage:"rectangle.stack.badge.plus") }
+                    Button { change = RuleChange(batch:true) } label: { Label("批次貼上", systemImage:"doc.on.clipboard") }
+                    Button { pickingFile = true } label: { Label("匯入規則檔", systemImage:"square.and.arrow.down") }
+                        .accessibilityIdentifier("rules.import")
+                }
                 Button {
                     do {
                         document = RuleDocument(text:try RuleFile.exportText(book.expanded))
@@ -213,10 +216,12 @@ struct RulesEditor: View {
                 Image(systemName:"ellipsis").font(.headline).frame(width:44,height:44)
                     .background(ruleSurface,in:Circle())
             }.accessibilityLabel("更多規則操作").accessibilityIdentifier("rules.more")
-            Button { change = RuleChange() } label: {
-                Image(systemName:"plus").font(.title3.weight(.semibold)).foregroundStyle(ruleBackground)
-                    .frame(width:44,height:44).background(ruleAccent,in:Circle())
-            }.accessibilityLabel("新增規則").accessibilityIdentifier("rules.add")
+            if !app.locked {
+                Button { change = RuleChange() } label: {
+                    Image(systemName:"plus").font(.title3.weight(.semibold)).foregroundStyle(ruleBackground)
+                        .frame(width:44,height:44).background(ruleAccent,in:Circle())
+                }.accessibilityLabel("新增規則").accessibilityIdentifier("rules.add")
+            }
         }.buttonStyle(.plain).disabled(mode.isEditing)
     }
 
@@ -314,17 +319,19 @@ struct RulesEditor: View {
                     updated.enabled = enabled
                     let result = book.lines.map { $0.id == item.id ? RuleLine(group:updated) : $0 }
                     if let error = replace(result) { fileError = error }
-                })).labelsHidden().tint(ruleMint).accessibilityIdentifier("rules.group.toggle")
+                })).labelsHidden().tint(ruleMint).disabled(app.locked).accessibilityIdentifier("rules.group.toggle")
             }
         }
         .padding(.horizontal,14).padding(.vertical,12).frame(minHeight:56)
         .background(ruleSurface, in:RoundedRectangle(cornerRadius:17))
         .disabled(mode.isEditing)
         .swipeActions(edge:.trailing, allowsFullSwipe:false) {
-            Button { remove([item.id]) } label: { Label("刪除",systemImage:"trash") }.tint(.red)
-            Button { change = RuleChange(original:item,batch:!editable,group:item.group != nil) } label: {
-                Label("編輯",systemImage:"pencil")
-            }.tint(.indigo)
+            if !app.locked {
+                Button { remove([item.id]) } label: { Label("刪除",systemImage:"trash") }.tint(.red)
+                Button { change = RuleChange(original:item,batch:!editable,group:item.group != nil) } label: {
+                    Label("編輯",systemImage:"pencil")
+                }.tint(.indigo)
+            }
         }
     }
 
@@ -332,7 +339,7 @@ struct RulesEditor: View {
         HStack {
             Text(filtering ? MLS("篩選結果") : MLS("比對順序")).font(.subheadline.bold())
             Spacer()
-            if beforeDelete == nil && !filtering && !mode.isEditing {
+            if !app.locked && beforeDelete == nil && !filtering && !mode.isEditing {
                 Button { change = RuleChange(group:true) } label: {
                     Label("新增規則組",systemImage:"plus").font(.subheadline.weight(.medium))
                 }.accessibilityIdentifier("rules.group.add")
@@ -345,7 +352,7 @@ struct RulesEditor: View {
             }
             if filtering {
                 Button("清除篩選") { clearFilter() }
-            } else if !book.lines.isEmpty {
+            } else if !app.locked && !book.lines.isEmpty {
                 Button(mode.isEditing ? MLS("完成") : MLS("重新排序")) {
                     withAnimation { mode = mode.isEditing ? .inactive : .active }
                 }.accessibilityIdentifier("rules.reorder")
@@ -375,7 +382,7 @@ struct RulesEditor: View {
                     Text(selected == .all ? MLS("自動") : selected.title)
                     Image(systemName:"chevron.up.chevron.down").font(.caption)
                 }.foregroundStyle(selected.color).font(.subheadline.bold()).fixedSize().frame(minHeight:44)
-            }.buttonStyle(.borderless).disabled(mode.isEditing).accessibilityIdentifier("rules.fallback")
+            }.buttonStyle(.borderless).disabled(mode.isEditing || app.locked).accessibilityIdentifier("rules.fallback")
         }.padding(.horizontal,14).padding(.vertical,12)
             .background(ruleSurface,in:RoundedRectangle(cornerRadius:17))
     }
@@ -387,7 +394,17 @@ struct RulesEditor: View {
                 VStack(spacing:13) {
                     actions
                     filters
-                    RuleShortcuts { tool = $0 }.disabled(mode.isEditing)
+                    if app.locked {
+                        HStack(spacing: 12) {
+                            Label("連線期間可檢視、測試及分享規則。", systemImage: "lock")
+                                .font(.footnote).foregroundStyle(Color.mist)
+                            Spacer()
+                            Button("規則測試") { tool = .tester }
+                                .buttonStyle(.bordered).accessibilityIdentifier("rules.tester")
+                        }
+                    } else {
+                        RuleShortcuts { tool = $0 }.disabled(mode.isEditing)
+                    }
                     if book.lines.contains(where:\.proposed) {
                         Text("HAR 草稿已置頂，儲存後生效。").font(.footnote).foregroundStyle(ruleAccent)
                     }
@@ -401,13 +418,13 @@ struct RulesEditor: View {
                         Image(systemName:filtering ? "magnifyingglass" : "arrow.triangle.branch")
                             .font(.title2.weight(.medium)).foregroundStyle(ruleAccent)
                         Text(filtering ? MLS("沒有符合的規則") : MLS("尚無自訂規則")).font(.headline)
-                        if !filtering {
+                        if !app.locked && !filtering {
                             Button("新增第一條規則") { change = RuleChange() }.buttonStyle(.borderless)
                         }
                     }.frame(maxWidth:.infinity).padding(.vertical,25)
                         .background(ruleSurface,in:RoundedRectangle(cornerRadius:18))
                 }
-                ForEach(rows) { item in row(item).moveDisabled(filtering) }
+                ForEach(rows) { item in row(item).moveDisabled(filtering || app.locked).deleteDisabled(app.locked) }
                     .onDelete { offsets in remove(Set(offsets.map { rows[$0].id })) }
                     .onMove { indices, offset in
                         guard !filtering else { return }
@@ -423,9 +440,40 @@ struct RulesEditor: View {
         }.listStyle(.plain).scrollDismissesKeyboard(.interactively)
     }
 
+    private func connectionPreview(_ edit: RuleChange) -> some View {
+        let group = edit.incoming?.group ?? edit.original?.group
+        let targets = group?.targets ?? [edit.original?.text ?? ""]
+        return NavigationStack {
+            List {
+                if let group {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(verbatim: group.name).font(.headline)
+                            Text(RuleFilter(rawValue: group.action)?.title ?? group.action)
+                            Text(group.suffix ? MLS("包含子網域") : MLS("完整網域")).font(.footnote)
+                        }
+                        Spacer()
+                        RuleGroupQRButton(group: group, fallback: edit.incoming?.fallback ?? book.fallback)
+                    }
+                }
+                if edit.incoming != nil {
+                    Label("請先中斷 VPN 再調整規則。", systemImage: "lock").foregroundStyle(Color.mist)
+                }
+                ForEach(targets.indices, id: \.self) { index in
+                    Text(verbatim: targets[index]).textSelection(.enabled)
+                }
+            }
+            .privacySensitive().navigationTitle("分流規則").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("完成") { change = nil } }
+            }
+        }
+    }
+
     var body: some View {
         ruleList
         .disabled(reading != nil)
+        .onChange(of: app.locked) { _, locked in if locked { mode = .inactive } }
         .overlay {
             if reading != nil {
                 ProgressView("檢查規則檔…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
@@ -453,7 +501,7 @@ struct RulesEditor: View {
                     dismiss()
                 } label: { Image(systemName:"checkmark").fontWeight(.semibold) }
                 .accessibilityLabel("確認儲存").accessibilityIdentifier("rules.save")
-                .disabled(book.warning != nil || reading != nil || mode.isEditing)
+                .disabled(app.locked || book.warning != nil || reading != nil || mode.isEditing)
             }
         }
         .alert("規則如何生效？",isPresented:$help) {
@@ -491,7 +539,9 @@ struct RulesEditor: View {
             change = RuleChange(group: true, incoming: pending)
         }
         .sheet(item: $change) { edit in
-            if edit.group {
+            if app.locked {
+                connectionPreview(edit)
+            } else if edit.group {
                 RuleGroupForm(group: edit.incoming?.group ?? edit.original?.group,
                               fallback: edit.incoming?.fallback ?? book.fallback,
                               importing: edit.incoming != nil) { group, final in

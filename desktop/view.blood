@@ -273,7 +273,7 @@ fn bottom(mut v:ui.View<Msg>, s:State, w:f32) {
         dracula.activate(mut v, t(s.lang,"應用程式日誌"), .Go(11))
         v.col("nodes",ui.Box {h:.Fill,gap:10.0,pad:ui.Insets.all(18.0),style:panel(mut v)}) { mut v =>
             v.row("title",ui.Box {align:.Center}) { mut v =>
-                caption(mut v,"nodes",t(s.lang,"快速選擇"))
+                caption(mut v,"nodes",if s.live || s.busy {dracula.tr(s.lang,"Node details","節點資料","节点信息")} else {t(s.lang,"快速選擇")})
                 v.space()
                 txt(mut v,"more",t(s.lang,"全部節點  ↗"),12.5,LILAC,true)
             }
@@ -291,9 +291,11 @@ fn bottom(mut v:ui.View<Msg>, s:State, w:f32) {
                             dot(mut v,if selected {GREEN} else {MUTED})
                             txt(mut v,"nm",item.name,13.0,WHITE,true)
                             v.space()
-                            if selected { icon(mut v,"check",rgb(LILAC)) }
+                            if s.live || s.busy {icon(mut v,"qr",rgb(LILAC))}
+                            else if selected { icon(mut v,"check",rgb(LILAC)) }
                         }
-                        dracula.activate(mut v, item.name, .Select(item.id), .Radio(selected))
+                        if s.live || s.busy {dracula.activate(mut v,item.name,.NodeInfo(item.id))}
+                        else {dracula.activate(mut v, item.name, .Select(item.id), .Radio(selected))}
                     }
                 }
             }
@@ -359,7 +361,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     else if s.editor.review { button(mut v,"save","check",t(s.lang,"確認加入"),true,.NodeStore) }
                     else {button(mut v,"preview","arrow",t(s.lang,"預覽節點"),true,.NodeCheck)}
                 } else if s.page == 0 || s.page == 1 {
-                    if s.page==1 && !s.editor.active && !s.live && !s.busy {button(mut v,"new","plus",t(s.lang,"手動新增"),true,.NodeNew)}
+                    if s.page==1 && !s.editor.active && s.transfer.phase==0 && !s.live && !s.busy {button(mut v,"new","plus",t(s.lang,"手動新增"),true,.NodeNew)}
                     button(mut v,"engine","chip",s.core_name,false,.Go(3))
                     button(mut v,"import","plus",t(s.lang,"匯入訂閱"),false,.Go(2))
                 } else { button(mut v,"home","home",t(s.lang,"回到總覽"),false,.Go(0)) }

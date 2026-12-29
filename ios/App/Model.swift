@@ -144,7 +144,11 @@ final class Client: ObservableObject {
     }
     var connected: Bool { status == .connected }
     var active: Bool { ![.invalid,.disconnected].contains(status) }
+    // This lock guards the active connection, never browsing or sharing a snapshot.
     var locked: Bool { busy || active }
+    func canEdit(_ node: ProxyNode) -> Bool {
+        !busy && (!active || node.id != library.current?.id)
+    }
     var headline: String {
         switch status {
         case .connected: MLS("已連線")
@@ -172,9 +176,24 @@ final class Client: ObservableObject {
     }
 
     func restore() async {
+        #if targetEnvironment(simulator) || MIMO_PREVIEW
+        if ready && ProcessInfo.processInfo.arguments.contains("--ui-connected-share") { return }
+        #endif
         guard !ready else { updateStatus(); return }
         ready = true
         #if targetEnvironment(simulator) || MIMO_PREVIEW
+        if ProcessInfo.processInfo.arguments.contains("--ui-connected-share") {
+            // This preview never reads the user's vault, activates VPN, or contacts a server.
+            let fixtures = ["Tokyo", "Osaka"].enumerated().map { i, name in
+                ProxyNode(id: UUID(), name: name, host: "node\(i).example.test", port: 443,
+                          kind: "vless", transport: "tcp", security: "tls",
+                          link: "vless://00000000-0000-4000-a000-000000000001@node\(i).example.test:443?security=tls&encryption=none&type=tcp#\(name)")
+            }
+            try? library.replace(fixtures, source: nil, details: nil, append: false)
+            library.rules = "DOMAIN,local.example.test,DIRECT\nMATCH,REJECT"
+            status = ProcessInfo.processInfo.arguments.contains("--ui-connecting") ? .connecting : .connected
+            return
+        }
         if ProcessInfo.processInfo.arguments.contains("--ui-config-qr") {
             // Isolated, in-memory review with no vault or VPN access.
             library.rules = "DOMAIN,local.example.test,DIRECT\nMATCH,REJECT"
@@ -260,7 +279,7 @@ final class Client: ObservableObject {
         dirty = true
     }
     func previewImport(_ input: String) async -> ImportDraft? {
-        guard !locked else { return nil }
+        guard !busy else { return nil }
         busy = true
         defer { busy = false }
         let prior = library
@@ -276,9 +295,15 @@ final class Client: ObservableObject {
         return nil
     }
     func commitImport(_ draft: ImportDraft, append: Bool) -> Bool {
-        guard !locked else { return false }
+        guard !busy, !active || append else { return false }
         do {
-            try draft.apply(to: &library, append: append)
+            var next = library
+            try draft.apply(to: &next, append: append)
+            guard !active || next.preservesConnection(of: library) else {
+                message = MLS("中斷連線後才可取代目前設定。")
+                return false
+            }
+            library = next
             dirty = true
             probe?.cancel()
             probe = nil
@@ -291,7 +316,8 @@ final class Client: ObservableObject {
         }
     }
     func commitConfig(_ next: Library, reviewed: UInt64) -> Bool {
-        guard !locked, !saving, revision == reviewed else { return false }
+        guard !busy, !saving, revision == reviewed,
+              !active || next.preservesConnection(of: library) else { return false }
         if library.current != next.current {
             probe?.cancel()
             probe = nil
@@ -303,7 +329,7 @@ final class Client: ObservableObject {
         return true
     }
     func previewRefresh(_ address: String) async -> SubscriptionChange? {
-        guard !locked, library.subscriptions.contains(address) else {return nil}
+        guard !busy, library.subscriptions.contains(address) else {return nil}
         busy = true
         defer {busy = false}
         do {
@@ -319,9 +345,15 @@ final class Client: ObservableObject {
         }
     }
     func accept(_ change:SubscriptionChange) {
-        guard !locked else { return }
+        guard !busy else { return }
         do {
-            try change.apply(to:&library)
+            var next = library
+            try change.apply(to: &next)
+            guard !active || next.preservesConnection(of: library) else {
+                message = MLS("中斷連線後才可取代目前設定。")
+                return
+            }
+            library = next
             dirty = true
             probe?.cancel()
             probe = nil
@@ -330,7 +362,7 @@ final class Client: ObservableObject {
         } catch { message = MLS("目前清單已變更，請重新檢查訂閱。") }
     }
     func editNode(_ original: ProxyNode, source: String?, to update: ProxyNode) throws {
-        guard !locked else {
+        guard canEdit(original) else {
             throw EngineBridge.Failure(reason: MLS("請先中斷 VPN，並等待目前的操作完成。"))
         }
         do {
@@ -349,7 +381,7 @@ final class Client: ObservableObject {
         dirty = true
     }
     func removeNode(_ node:ProxyNode) {
-        guard !locked, library.nodes.contains(node),
+        guard canEdit(node), library.nodes.contains(node),
               library.url == nil || library.localEdits?.contains(node.id) == true else { return }
         let selected = library.current?.id == node.id
         library.nodes.removeAll { $0.id == node.id }
@@ -410,8 +442,10 @@ final class Client: ObservableObject {
             latency = nil
         } catch { message = MLS("無法移除本機副本。") }
     }
+    // Import and refresh can be waiting on a provider while the user needs to disconnect.
+    var canDisconnect: Bool { active && status != .disconnecting }
     func disconnect() {
-        guard active, !busy else { return }
+        guard canDisconnect else { return }
         manager?.connection.stopVPNTunnel()
     }
 

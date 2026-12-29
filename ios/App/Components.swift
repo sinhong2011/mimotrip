@@ -28,7 +28,7 @@ struct Hero: View {
                 Button(action:start) {
                     Label(app.active ? MLS("中斷連線") : app.library.current == nil && app.library.mode != .direct ? MLS("匯入節點") : MLS("啟動 VPN"),
                           systemImage: app.active || app.library.current != nil || app.library.mode == .direct ? "power" : "plus").spotlight()
-                }.disabled(app.busy)
+                }.disabled(app.active ? !app.canDisconnect : app.busy)
             }.padding(21)
         }
         .frame(height:210)

@@ -65,6 +65,18 @@ struct ConfigTransfer {
     private let sources: [String?]
     private static let modes: [Route] = [.proxy, .rule, .direct]
 
+    // A row share must never include its source URL, other nodes or routing preferences.
+    init(node: ProxyNode) {
+        nodes = [node]
+        sources = [nil]
+        subscriptions = []
+        routing = []
+        selected = nil
+        engine = nil
+        mode = nil
+        fallback = nil
+    }
+
     init(library: Library) {
         nodes = library.nodes
         sources = library.nodes.map { library.source(for: $0.id) }

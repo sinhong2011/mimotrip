@@ -67,7 +67,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld libssl-dev libfontconfig1-dev libfreetype-dev libharfbuzz-dev libvulkan-dev libwayland-dev libxcb1-dev libxcb-randr0-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-dev binutils dpkg-dev desktop-file-utils
+          sudo apt-get install -y clang-19 lld libssl-dev libfontconfig1-dev libfreetype-dev libharfbuzz-dev libvulkan-dev libwayland-dev libxcb1-dev libxcb-randr0-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-dev binutils dpkg-dev desktop-file-utils
       - name: Verify toolchains
         shell: bash
         run: |

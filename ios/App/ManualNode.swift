@@ -18,7 +18,7 @@ struct ManualNode: View {
                 endpoint
                 security
                 if !form.transports.isEmpty { transport }
-                if app.locked {
+                if app.busy {
                     Text("請先中斷 VPN，並等待目前的操作完成。").foregroundStyle(.orange)
                         .listRowBackground(Color.plate)
                 }
@@ -31,7 +31,7 @@ struct ManualNode: View {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("預覽", action: preview)
-                        .accessibilityIdentifier("manual.preview").disabled(app.locked)
+                        .accessibilityIdentifier("manual.preview").disabled(app.busy)
                 }
             }
             .alert("無法預覽節點", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
@@ -138,7 +138,7 @@ struct ManualNode: View {
     }
 
     private func preview() {
-        guard !app.locked else { return }
+        guard !app.busy else { return }
         do {
             let node = try ProfileParser.create(form)
             let draft = try ImportDraft(prior: app.library, incoming: [node], source: nil, details: nil, manual: true)

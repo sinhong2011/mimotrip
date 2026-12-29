@@ -33,7 +33,19 @@ private struct TransferPassword: View {
     }
 }
 
+/// Hand only ciphertext to the system share sheet. No persistent copy in the app's Documents folder.
+private struct EncryptedConfigFile: Transferable {
+    let frames: [String]
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: UTType(exportedAs: "com.mimotrip.encrypted-config", conformingTo: .plainText)) {
+            (file: Self) in Data(file.frames.joined(separator: "\n").utf8)
+        }
+        .suggestedFileName("MimoTrip.mimoconfig")
+    }
+}
+
 struct ConfigExport: View {
+    var node: ProxyNode? = nil
     @EnvironmentObject private var app: Client
     @Environment(\.scenePhase) private var phase
     @State private var transfer: ConfigTransfer?
@@ -71,6 +83,10 @@ struct ConfigExport: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.night)
         .navigationTitle("加密分享設定").navigationBarTitleDisplayMode(.inline)
         .task {
+            if let node {
+                transfer = ConfigTransfer(node: node)
+                return
+            }
             let snapshot = app.library
             transfer = await Task.detached(priority: .userInitiated) { ConfigTransfer(library: snapshot) }.value
         }
@@ -112,6 +128,10 @@ private struct ConfigCodes: View {
                 }
                 Text("在另一台裝置上使用 MimoTrip 逐頁掃描。請另行告知密碼。")
                     .font(.callout).foregroundStyle(Color.mist).multilineTextAlignment(.center)
+                ShareLink(item: EncryptedConfigFile(frames: frames),
+                          preview: SharePreview("MimoTrip.mimoconfig", image: Image(systemName: "lock.doc"))) {
+                    Label("分享加密檔案", systemImage: "square.and.arrow.up").spotlight()
+                }.accessibilityIdentifier("config.shareFile")
                 Button {
                     UIPasteboard.general.setItems([[UTType.plainText.identifier: frames.joined(separator: "\n")]],
                                                   options: [.expirationDate: Date().addingTimeInterval(120)])
@@ -154,7 +174,7 @@ struct ConfigImport: View {
         Group {
             if let transfer {
                 ConfigChoices(transfer: transfer, duplicates: duplicates, keepPreferences: app.hasProfile,
-                              busy: busy || app.locked || app.saving, error: error) { choices in
+                              protectingConnection: app.active, busy: busy || app.busy || app.saving, error: error) { choices in
                     commit(transfer, choices)
                 }
             } else {
@@ -220,7 +240,7 @@ struct ConfigImport: View {
     }
 
     private func commit(_ config: ConfigTransfer, _ choices: Set<ConfigItem>) {
-        guard !busy, !app.locked, !app.saving else { return }
+        guard !busy, !app.busy, !app.saving else { return }
         busy = true
         error = nil
         let prior = app.library
@@ -231,6 +251,10 @@ struct ConfigImport: View {
                     try config.merging(choices, into: prior)
                 }.value
                 guard !Task.isCancelled else { return }
+                guard !app.active || next.preservesConnection(of: prior) else {
+                    error = MLS("中斷連線後才可取代目前設定。")
+                    return
+                }
                 guard app.commitConfig(next, reviewed: reviewed) else {
                     error = MLS("清單已變更。請重新預覽後再匯入。")
                     return
@@ -252,6 +276,7 @@ struct ConfigImport: View {
 private struct ConfigChoices: View {
     let transfer: ConfigTransfer
     let duplicates: Set<ConfigItem>
+    let protectingConnection: Bool
     let passphrase: Binding<String>?
     let busy: Bool
     let error: String?
@@ -260,15 +285,17 @@ private struct ConfigChoices: View {
     private var exporting: Bool { passphrase != nil }
 
     init(transfer: ConfigTransfer, duplicates: Set<ConfigItem> = [], keepPreferences: Bool = false,
-         passphrase: Binding<String>? = nil, busy: Bool, error: String?, submit: @escaping (Set<ConfigItem>) -> Void) {
+         protectingConnection: Bool = false, passphrase: Binding<String>? = nil, busy: Bool, error: String?, submit: @escaping (Set<ConfigItem>) -> Void) {
         self.transfer = transfer
         self.duplicates = duplicates
+        self.protectingConnection = protectingConnection
         self.passphrase = passphrase
         self.busy = busy
         self.error = error
         self.submit = submit
         var initial = transfer.all.subtracting(duplicates)
         if keepPreferences { initial.subtract(transfer.preferences) }
+        if protectingConnection { initial = initial.filter(\.canAddWhileConnected) }
         _choices = State(initialValue: initial)
     }
 
@@ -283,6 +310,10 @@ private struct ConfigChoices: View {
                     } else {
                         Label("選擇匯入內容", systemImage: "checklist").font(.headline).foregroundStyle(Color.jade)
                         Text("保留現有項目並略過重複資料。只會套用勾選的設定，不會下載訂閱、連線或儲存到鑰匙圈。")
+                        if protectingConnection {
+                            Label("連線期間可加入節點和訂閱。分流及連線設定僅供預覽。", systemImage: "lock")
+                                .foregroundStyle(Color.jade)
+                        }
                     }
                 }.font(.footnote).foregroundStyle(Color.mist).lineSpacing(3).panel()
                 section(MLS("訂閱"), symbol: "rectangle.stack", items: transfer.subscriptions.indices.map(ConfigItem.subscription))
@@ -293,6 +324,9 @@ private struct ConfigChoices: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .disabled(busy)
+        .onChange(of: protectingConnection) { _, protect in
+            if protect { choices = choices.filter(\.canAddWhileConnected) }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 8) {
                 if let error { Text(error).font(.footnote).foregroundStyle(.orange) }
@@ -313,7 +347,7 @@ private struct ConfigChoices: View {
 
     private func disabled(_ item: ConfigItem) -> Bool {
         if item == .selected, let index = transfer.selected, !choices.contains(.node(index)) { return true }
-        return duplicates.contains(item)
+        return duplicates.contains(item) || (protectingConnection && !item.canAddWhileConnected)
     }
 
     private func change(_ items: [ConfigItem], add: Bool) {
@@ -407,6 +441,13 @@ private struct ConfigChoices: View {
 }
 
 private extension ConfigItem {
+    var canAddWhileConnected: Bool {
+        switch self {
+        case .node, .subscription: return true
+        default: return false
+        }
+    }
+
     var identifier: String {
         switch self {
         case .node(let i): return "config.node.\(i)"

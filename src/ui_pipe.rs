@@ -29,7 +29,8 @@ pub(crate) fn display_limit(key: u64) -> usize {
     match key {
         65 | 81 | 83 | 70005 => 128 * 1024,
         70003 => 1024,
-        70004 => 177 * 178 - 1,
+        70008 => 65536,
+        70004 | 70009 => 177 * 178 - 1,
         crate::activity::BATCH => 64 * 512,
         94 => crate::quick_rules::MAX_QR_LINK,
         95 => 177 * 178 - 1, // Maximum QR dimension, including row separators.

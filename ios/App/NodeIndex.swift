@@ -37,6 +37,13 @@ struct Library: Codable {
         return additionalFeeds?.first { $0.nodes.contains(id) }?.url ?? url
     }
     var current: ProxyNode? { nodes.first { $0.id == selected } ?? nodes.first }
+
+    // Changes to other nodes are safe while the tunnel uses the original snapshot.
+    // Check the whole selected node, not just its UUID (edits retain the UUID).
+    func preservesConnection(of prior: Library) -> Bool {
+        current == prior.current && mode == prior.mode && rules == prior.rules &&
+            (preferred ?? .auto) == (prior.preferred ?? .auto)
+    }
 }
 
 enum InputError: Error { case storage, invalid, oversized, tooMany, duplicate }

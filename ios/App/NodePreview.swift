@@ -49,6 +49,14 @@ struct NodeDetails: View {
             ScrollView {
                 VStack(spacing: 16) {
                     NodeSummary(node: node).panel()
+                    VStack(alignment: .leading, spacing: 8) {
+                        ShareLink(item: node.maskedSummary, preview: SharePreview("MimoTrip")) {
+                            Label("分享已隱藏位址的節點資料", systemImage: "square.and.arrow.up")
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        }.accessibilityIdentifier("node.shareInfo")
+                        Divider()
+                        NodeQRButton(node: node, labeled: true)
+                    }.panel(16)
                     VStack(alignment: .leading, spacing: 10) {
                         Label("全域模式可用核心", systemImage: "cpu").font(.headline)
                         if let supported {
@@ -71,7 +79,7 @@ struct NodeDetails: View {
                                 Text("清單中已有相容副本。").font(.footnote).foregroundStyle(Color.jade)
                             } else {
                                 Button("建立相容副本") { confirming = true }.buttonStyle(.bordered)
-                                    .disabled(app.locked || app.library.nodes.count >= 512)
+                                    .disabled(app.busy || app.library.nodes.count >= 512)
                             }
                             if let error { Text(error).foregroundStyle(.orange).font(.footnote) }
                         }.panel()
@@ -82,14 +90,14 @@ struct NodeDetails: View {
                 ToolbarItem(placement: .topBarLeading) {
                     NavigationLink("編輯節點") {
                         NodeEditor(target: target) { dismiss() }
-                    }.disabled(app.locked || testing)
+                    }.disabled(!app.canEdit(node) || testing)
                 }
                 ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
             }
         }
         .confirmationDialog("新增相容副本並保留原節點？", isPresented: $confirming, titleVisibility: .visible) {
             Button("新增到清單") {
-                guard let compatible, !app.locked, app.library.nodes.contains(node),
+                guard let compatible, !app.busy, app.library.nodes.contains(node),
                       let draft = try? ImportDraft(prior: app.library, incoming: [compatible], source: nil, details: nil),
                       draft.canAppend, app.commitImport(draft, append: true) else {
                     error = MLS("清單已變更，無法新增副本。")

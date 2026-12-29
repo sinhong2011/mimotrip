@@ -822,3 +822,16 @@
 "點按查看最新狀態" = "Tap to refresh";
 "點按開啟總覽" = "Tap for overview";
 "點選網域可產生封鎖規則草稿，確認後才會套用。" = "Tap a domain to draft a block rule. Review and confirm to apply it.";
+"分享加密檔案" = "Share encrypted file";
+"資料超過單一 QR 碼容量，可複製或分享文字。" = "This is too large for one QR code. Copy or share the text instead.";
+"分享連結和 QR 碼未經加密，只向信任的人分享。" = "The link and code are unencrypted. Only share them with people you trust.";
+"複製節點 JSON" = "Copy node JSON";
+"分享節點 JSON" = "Share node JSON";
+"分享連結" = "Share link";
+"分享已隱藏位址的節點資料" = "Share masked node details";
+"分享節點連結或 QR 碼" = "Share link or QR code";
+"包含連線憑證，可選擇加密分享。" = "Includes credentials. Encryption is available.";
+"中斷連線後才可取代目前設定。" = "Disconnect to replace the active configuration.";
+"點按節點查看或分享。切換節點或修改目前節點前，請先中斷連線。" = "Tap a node to view or share it. Disconnect to switch nodes or edit the active one.";
+"連線期間可加入節點和訂閱。分流及連線設定僅供預覽。" = "You can add nodes and subscriptions while connected. Rules and connection settings are available to preview.";
+"連線期間可檢視、測試及分享規則。" = "You can view, test and share rules while connected.";

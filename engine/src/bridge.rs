@@ -41,6 +41,13 @@ fn execute(input: &[u8]) -> Result<Value, String> {
             routing::validate(&rules)?;
             Ok(json!({"rules":rules}))
         }
+        Some("node_share") => {
+            let mut node = one()?;
+            if let Some(name) = obj["name"].as_str() {
+                node.name = name.to_owned();
+            }
+            Ok(json!({"link":node.share_link().unwrap_or_default()}))
+        }
         Some("node_info") => Ok(json!({"sni":edit::sni(&one()?)})),
         Some("import" | "edit_node" | "replace_node" | "create_node") => {
             let nodes = match op {
@@ -192,6 +199,12 @@ mod tests {
             json!({"op":"import","input":"vless://00000000-0000-4000-a000-000000000001@127.0.0.1:1234#Try"}),
         );
         assert_eq!(v["nodes"][0]["name"], "Try");
+        let shared =
+            call(json!({"op":"node_share","input":v["nodes"][0]["link"],"name":"Try another"}));
+        let uri = shared["link"].as_str().unwrap();
+        assert!(uri.starts_with("vless://") && uri.ends_with("#Try%20another"));
+        let copied = call(json!({"op":"import","input":uri}));
+        assert_eq!(copied["nodes"][0]["link"], v["nodes"][0]["link"]);
         for engine in ALL {
             let p = call(
                 json!({"op":"plan","engine":engine,"input":v["nodes"][0]["link"],"mode":"rule","available":15,"rules":"DOMAIN,test.invalid,REJECT"}),

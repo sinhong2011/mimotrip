@@ -12,9 +12,13 @@ unzip -q "$dest/wgpu.zip" -d "$dest"
 [ "${GITHUB_ACTIONS:-}" = true ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] || exit 1
 sudo install -d /usr/local/include/webgpu
 sudo install -m 644 "$dest/include/webgpu/"*.h /usr/local/include/webgpu/
+# Blood embeds its WGSL shaders with C23 #embed (requires Clang 19+).
+printf '#embed "shaders.wgsl.inc"\n' > "$dest/check.c"
+printf 'test' > "$dest/shaders.wgsl.inc"
+clang-19 -E "$dest/check.c" >/dev/null
 cat > "$dest/cc" <<'SCRIPT'
 #!/bin/sh
-exec clang -DUI_LINUX_HAS_WGPU=1 -L"$WGPU_LIB" '-Wl,-rpath,$ORIGIN/lib' "$@"
+exec clang-19 -DUI_LINUX_HAS_WGPU=1 -L"$WGPU_LIB" '-Wl,-rpath,$ORIGIN/lib' "$@"
 SCRIPT
 chmod +x "$dest/cc"
 export BLOOD_CC="$dest/cc" WGPU_LIB="$dest/lib"

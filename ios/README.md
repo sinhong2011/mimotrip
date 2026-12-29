@@ -2,6 +2,8 @@
 
 ## 加密分享設定
 
+0.3.3 Build 12 支援從總覽或節點詳情分享。需要傳多個項目時，請到「工具」選「加密分享設定」，產生後按「分享加密檔案」。AirDrop 和「檔案」都可使用，收件者可在 MimoTrip 內開啟 `.mimoconfig` 檔、解密及選擇要匯入的項目。
+
 0.3.3 Build 11 新增[加密設定 QR](../docs/CONFIG-QR.md)。在「匯入節點」或「工具」可分享，在掃碼、圖片或貼上入口接收。解密後可以逐項選擇。匯入完成後請手動儲存至鑰匙圈。
 
 支援 iOS／iPadOS 17 及以上。實機請先把 `project.yml` 和 `preview.yml` 中的 `MIMO_IDENTIFIER` 改為自己的 Bundle ID，再產生 Xcode 工程。示範識別碼僅供本機開發參考。

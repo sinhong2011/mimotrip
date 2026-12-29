@@ -236,7 +236,7 @@ fn quick_rules(mut v:ui.View<Msg>,s:State) {
                     txt(mut v,"summary",s.lists[i].spec,12.5,SOFT,false)
                 }
                 if !s.busy {dracula.activate(mut v,dracula.format_text(t(s.lang,"編輯 {0}"), ["${s.lists[i].name}"]),.QuickOpen(i))}
-                if !s.busy && (s.lists[i].id%100)/10<2 && s.confirm!=5000+i {
+                if (s.lists[i].id%100)/10<2 && s.confirm!=5000+i {
                     button(mut v,"share","qr",dracula.tr(s.lang,"Share","分享","分享"),false,.RuleQR(i))
                 }
                 if s.live || s.busy {

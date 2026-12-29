@@ -22,11 +22,12 @@ struct ImportView: View {
     @State private var loading = false
     @State private var reader: Task<Void, Never>?
     @Binding var quickScan: String?
+    var quickSource: String = MLS("相機")
     let reviewRules: (RuleGroupModel.Shared) -> Void
     let imported: () -> Void
 
     private var input: String { source == nil ? link.trimmingCharacters(in: .whitespacesAndNewlines) : link }
-    private var locked: Bool { app.locked || loading }
+    private var locked: Bool { app.busy || loading }
     private var subscription: Bool { input.prefix(8).lowercased() == "https://" }
     private var ruleLink: Bool { RuleGroupModel.Shared.recognizes(input) }
     private var configLink: Bool { ConfigFrames.recognizes(input) }
@@ -96,10 +97,10 @@ struct ImportView: View {
         .scrollDismissesKeyboard(.interactively)
         .background(Color.night)
         .navigationTitle("匯入節點或規則")
-        .onAppear {
-            guard let value = quickScan else { return }
+        .onChange(of: app.busy, initial: true) { _, busy in
+            guard !busy, let value = quickScan else { return }
             quickScan = nil
-            receive(value, via: MLS("相機"))
+            receive(value, via: quickSource)
         }
         .sheet(isPresented: $camera, onDismiss: receiveScan) {
             ImportScanner(batch: batch) { text in
@@ -261,7 +262,7 @@ struct ImportView: View {
     }
 
     private func receive(_ text: String, via origin: String) {
-        guard !app.locked else { return }
+        guard !app.busy else { return }
         guard text.utf8.count <= ImportSource.limit else { app.message = MLS("匯入內容超過 2 MiB。"); return }
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{feff}")))
         guard !clean.isEmpty else { app.message = MLS("未找到可匯入的文字。"); return }
@@ -280,7 +281,7 @@ struct ImportView: View {
 
     private func preview(_ received: String? = nil) {
         let payload = received ?? input
-        guard !app.locked, !payload.isEmpty else { return }
+        guard !app.busy, !payload.isEmpty else { return }
         guard payload.utf8.count <= ImportSource.limit else { app.message = MLS("匯入內容超過 2 MiB。"); return }
         previewTask?.cancel()
         if ConfigFrames.recognizes(payload) || batch != nil {
@@ -322,7 +323,10 @@ struct ImportView: View {
 
     private func reviewActions(_ draft: ImportDraft) -> some View {
         VStack(spacing: 10) {
-            if hasSource {
+            if app.active && !canAppend {
+                Label("中斷連線後才可取代目前設定。", systemImage: "lock")
+                    .font(.footnote).foregroundStyle(Color.mist)
+            } else if hasSource {
                 Text(canAppend ? (app.library.url == nil ? MLS("加入會保留原本的 %d 個節點。", app.library.nodes.count) :
                      MLS("加入會保留訂閱。手動新增的節點會標為「本機編輯」，更新同一訂閱時仍會保留。")) :
                      MLS("取代將移除原有的 %d 個節點及訂閱來源。", app.library.nodes.count))
@@ -338,13 +342,14 @@ struct ImportView: View {
                     .font(.headline).frame(maxWidth: .infinity, minHeight: 50)
                     .background(Color.lavender, in: Capsule()).foregroundStyle(Color.night)
             }.buttonStyle(.plain).accessibilityIdentifier("import.commit")
+                .disabled(app.active && !canAppend).opacity(app.active && !canAppend ? 0.45 : 1)
             HStack {
                 Button("取消預覽") { self.draft = nil; manualDraft = nil; link = ""; source = nil }.frame(minHeight: 44)
                 if manualDraft != nil {
                     Spacer()
                     Button("修改欄位") { manual = true }.frame(minHeight: 44)
                 }
-                if canAppend {
+                if canAppend && !app.active {
                     Spacer()
                     Button("改為取代…", role: .destructive) { confirm = true }.frame(minHeight: 44)
                 }

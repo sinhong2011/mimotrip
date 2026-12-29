@@ -1,10 +1,12 @@
 import SwiftUI
 import CoreImage
+import UniformTypeIdentifiers
 import CoreImage.CIFilterBuiltins
 
 struct NodeQRButton: View {
     let node: ProxyNode
-    var body: some View { QRAction(item: .node(node)) }
+    var labeled = false
+    var body: some View { QRAction(item: .node(node), labeled: labeled) }
 }
 
 struct SubscriptionQRButton: View {
@@ -33,6 +35,10 @@ enum QRItem {
         case .rules: return MLS("規則群組 QR 碼")
         }
     }
+    var containsCredentials: Bool {
+        if case .rules = self { return false }
+        return true
+    }
     var warning: String {
         switch self {
         case .node: return MLS("這張 QR 碼含有節點位址和連線憑證。任何取得圖片的人都可能使用此節點。")
@@ -56,7 +62,12 @@ enum QRItem {
                   address.host != nil, address.user == nil, address.password == nil else { return nil }
             return Data(url.utf8)
         case .node(let node):
-            guard node.link.utf8.count <= 2300 else { return nil }
+            // The engine emits a share URL only if parsing it gives the same outbound.
+            // A lossless JSON export remains useful even when too large for one QR.
+            if let response = try? EngineBridge.command(["op":"node_share", "input":node.link, "name":node.name]),
+               let link = response["link"] as? String, !link.isEmpty {
+                return Data(link.utf8)
+            }
             // The engine keeps a normalized outbound. Retain its display name in
             // the supported Xray envelope, without including other nodes or rules.
             let raw = Data(node.link.utf8)
@@ -84,12 +95,23 @@ enum QRItem {
 
 private struct QRAction: View {
     let item: QRItem
+    var labeled = false
     @State private var open = false
     var body: some View {
         Button { open = true } label: {
-            Image(systemName: "qrcode").font(.title3).foregroundStyle(Color.lavender)
-                .frame(width: 44, height: 44)
-                .background(Color.lavender.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+            HStack(spacing: 12) {
+                Image(systemName: "qrcode").font(.title3).foregroundStyle(Color.lavender)
+                    .frame(width: 44, height: 44)
+                    .background(Color.lavender.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+                if labeled {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("分享節點連結或 QR 碼").font(.headline)
+                        Text("包含連線憑證，可選擇加密分享。").font(.footnote).foregroundStyle(Color.mist)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.mist)
+                }
+            }.contentShape(Rectangle())
         }
         .accessibilityLabel(MLS("分享%@", item.title))
         .buttonStyle(.plain)
@@ -104,23 +126,50 @@ private struct QRPresentation: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var image: CGImage?
-    @State private var ruleLink: String?
+    @State private var shareText: String?
     @State private var copied = false
     @State private var failure: String?
 
+    private var copyID: String {
+        switch item {
+        case .rules: return "rules.group.copy"
+        case .node: return "node.copy"
+        case .subscription: return "subscription.copy"
+        }
+    }
+
+    private func shareActions(_ text: String) -> some View {
+        let json = text.first == "{"
+        let copyLabel = json ? MLS("複製節點 JSON") : MLS("複製分享文字")
+        let shareLabel = json ? MLS("分享節點 JSON") : MLS("分享連結")
+        return VStack(spacing: 10) {
+            ShareLink(item: text, preview: SharePreview(Text(item.title), image: Image(systemName: "lock.doc"))) {
+                Label(shareLabel, systemImage: "square.and.arrow.up").frame(minHeight: 44)
+            }.accessibilityIdentifier("share.send")
+            Button {
+                UIPasteboard.general.setItems([[UTType.plainText.identifier: text]],
+                    options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
+                copied = true
+            } label: {
+                Label(copied ? MLS("已複製，兩分鐘後到期") : copyLabel,
+                      systemImage: copied ? "checkmark" : "doc.on.doc").frame(minHeight: 44)
+            }.accessibilityIdentifier(copyID)
+        }.buttonStyle(.bordered)
+    }
+
     private func hide() {
         image = nil
-        ruleLink = nil
+        shareText = nil
         copied = false
     }
 
     private func reveal() {
         do {
-            guard let data = try item.payload(), let output = QRItem.image(data) else {
+            guard phase == .active, let data = try item.payload(), !data.isEmpty else {
                 throw RuleGroupModel.Shared.Failure.invalid
             }
-            image = output
-            if case .rules = item { ruleLink = String(decoding: data, as: UTF8.self) }
+            image = QRItem.image(data)
+            shareText = String(decoding: data, as: UTF8.self)
         } catch RuleGroupModel.Shared.Failure.invalidName {
             failure = MLS("分享時請使用 1 至 32 個字元的單行群組名稱，不含網址。")
         } catch {
@@ -136,22 +185,19 @@ private struct QRPresentation: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 22) {
-                    if let image, phase == .active {
-                        Image(decorative: image, scale: 1).interpolation(.none).resizable()
-                            .scaledToFit().frame(maxWidth: 350)
-                            .padding(24).background(.white, in: RoundedRectangle(cornerRadius: 24))
-                            .privacySensitive()
-                        Text("使用另一台裝置上的 MimoTrip 掃描。QR 碼會在 60 秒後隱藏。")
-                            .font(.footnote).foregroundStyle(Color.mist)
-                        if let ruleLink {
-                            Button {
-                                UIPasteboard.general.string = ruleLink
-                                copied = true
-                            } label: {
-                                Label(copied ? MLS("已複製分享文字") : MLS("複製分享文字"),
-                                      systemImage: copied ? "checkmark" : "doc.on.doc")
-                            }.accessibilityIdentifier("rules.group.copy")
+                    if let shareText, phase == .active {
+                        if let image {
+                            Image(decorative: image, scale: 1).interpolation(.none).resizable()
+                                .scaledToFit().frame(maxWidth: 350)
+                                .padding(24).background(.white, in: RoundedRectangle(cornerRadius: 24))
+                                .privacySensitive()
+                            Text("使用另一台裝置上的 MimoTrip 掃描。QR 碼會在 60 秒後隱藏。")
+                                .font(.footnote).foregroundStyle(Color.mist)
+                        } else {
+                            Text("資料超過單一 QR 碼容量，可複製或分享文字。")
+                                .font(.footnote).foregroundStyle(Color.mist)
                         }
+                        shareActions(shareText)
                         Button(action: hide) {
                             Label("立即隱藏", systemImage: "eye.slash").spotlight()
                         }
@@ -162,6 +208,10 @@ private struct QRPresentation: View {
                         VStack(spacing: 10) {
                             Text(item.detail).font(.title3.bold()).lineLimit(2).privacySensitive()
                             Text(item.warning).font(.body).lineSpacing(4)
+                            if item.containsCredentials {
+                                Text("分享連結和 QR 碼未經加密，只向信任的人分享。")
+                                    .font(.footnote.weight(.semibold)).foregroundStyle(Color.orange)
+                            }
                             Text("只向信任的人展示，請避免截圖或錄影。")
                                 .font(.footnote.weight(.semibold)).foregroundStyle(Color.jade)
                         }.panel()
@@ -169,8 +219,13 @@ private struct QRPresentation: View {
                             Text(failure)
                                 .foregroundStyle(Color.mist).font(.callout)
                         } else {
-                            Button(action: reveal) { Label("了解風險並顯示", systemImage: "qrcode").spotlight() }
-                            .disabled(phase != .active)
+                            if case .node(let node) = item {
+                                NavigationLink { ConfigExport(node: node) } label: {
+                                    Label("加密分享設定", systemImage: "lock.shield").spotlight()
+                                }.accessibilityIdentifier("node.encrypt")
+                            }
+                            Button(action: reveal) { Label("了解風險並顯示", systemImage: "qrcode").frame(minHeight: 44) }
+                                .disabled(phase != .active)
                         }
                     }
                 }.frame(maxWidth: 460).padding(24).frame(maxWidth: .infinity)
@@ -181,8 +236,8 @@ private struct QRPresentation: View {
                 }
         }
         .onChange(of: phase) { _, next in if next != .active { hide() } }
-        .task(id: image != nil) {
-            guard image != nil else { return }
+        .task(id: shareText != nil) {
+            guard shareText != nil else { return }
             do { try await Task.sleep(for: .seconds(60)) } catch { return }
             hide()
         }

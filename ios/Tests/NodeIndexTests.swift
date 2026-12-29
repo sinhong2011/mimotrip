@@ -51,7 +51,26 @@ struct NodeIndexTests {
         try local.replace([first], source: nil, details: nil, append: false)
         let draft = try ImportDraft(prior:local, incoming:[first,second,second], source:nil, details:nil)
         precondition(local.nodes.count == 1 && draft.duplicates == 1 && draft.added == 1 && draft.canAppend)
+        let connected = local
         try draft.apply(to:&local, append:true)
+        precondition(local.preservesConnection(of: connected))
+        var changed = local
+        try changed.edit(second, source: nil, to: demo("New", "other"))
+        precondition(changed.preservesConnection(of: connected))
+        try changed.edit(first, source: nil, to: demo("Same ID", "different"))
+        precondition(!changed.preservesConnection(of: connected))
+        changed = local
+        changed.selected = second.id
+        precondition(!changed.preservesConnection(of: connected))
+        changed = local
+        changed.rules = "MATCH,REJECT"
+        precondition(!changed.preservesConnection(of: connected))
+        changed = local
+        changed.preferred = .xray
+        precondition(!changed.preservesConnection(of: connected))
+        changed = local
+        changed.mode = .direct
+        precondition(!changed.preservesConnection(of: connected))
         precondition(local.nodes.count == 2 && local.selected == first.id)
         do { try draft.apply(to:&local, append:false); fatalError() } catch InputError.invalid {}
         let remote = try ImportDraft(prior:local, incoming:[second], source:"https://example.test/sample", details:info)

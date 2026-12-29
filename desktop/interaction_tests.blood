@@ -221,3 +221,64 @@ test "tray-only scene trims and reopens the same page" {
         assert !s.hidden && s.page == 7
     }
 }
+
+test "busy and live node rows share one filtered snapshot without switching" {
+    provide { Proxy, ui.WindowHost } {
+        let scene = ui.Scene.open<Msg>(256,1010.0,696.0)
+        let sh = ui.FakeShell {}
+        action(10,0,"")
+        defer action(10,0,"")
+        action(1,0,"vless://alpha@a.example:443#Alpha\ntrojan://sample@node.example:8443?sni=s.example#Beta")
+        let deadline = Proxy.number(91)+5000
+        while Proxy.number(4)==1 && Proxy.number(91)<deadline {action(0,0,"")}
+        for lang in [dracula.Locale.En,dracula.Locale.ZhHant,dracula.Locale.ZhHans] {
+            let s = State {lang}
+            refresh(mut s)
+            send(mut scene,mut s,.Go(1))
+            send(mut scene,mut s,.Edit("beta"))
+            assert s.items.len()==1 && s.items[0].id==1 && s.selected==0
+            s.live = true
+            s.busy = true
+            let main = ui.key("app").child("main")
+            let share = main.child("body-1").child("list").index(1).child("share")
+            scene.invalidate()
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert dracula.testing.click(mut scene,mut s,share,draw,
+                |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+            assert s.transfer.phase==6 && s.transfer.code.name=="Beta"
+            assert s.transfer.endpoint=="node.example:8443" && s.transfer.sni=="s.example"
+            assert s.transfer.code.side==0 && read_list(70008,0).is_empty()
+            assert s.selected==0 && s.field=="beta"
+            let sheet = main.child("transfer-6").child("node")
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert dracula.testing.click(mut scene,mut s,sheet.child("standard").child("copy"),draw,
+                |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+            assert s.transfer.asking_link && s.transfer.phase==6 && read_list(70008,0).is_empty()
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let confirm = scene.rect_of(sheet.child("standard").child("confirm")) ?? ui.Rect.zero()
+            assert confirm.w>0.0 && confirm.x+confirm.w<=1010.0
+            send(mut scene,mut s,.Config(.AskLink(false)))
+            assert !s.transfer.asking_link && s.transfer.code.side==0
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let show = sheet.child("standard").child("show")
+            let frame = scene.rect_of(show) ?? ui.Rect.zero()
+            assert frame.w>0.0 && frame.x+frame.w<=1010.0 && frame.y+frame.h<=660.0
+            assert dracula.testing.click(mut scene,mut s,show,draw,
+                |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+            assert s.transfer.phase==7 && s.transfer.code.side>=21 && s.transfer.code.link.is_empty()
+            assert read_list(70008,0).starts_with("trojan://sample@node.example:8443")
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let hide = main.child("transfer-7").child("node").child("plain").child("controls").child("hide")
+            assert dracula.testing.click(mut scene,mut s,hide,draw,
+                |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+            assert s.transfer.phase==6 && s.transfer.code.side==0 && read_list(70008,0).is_empty()
+            send(mut scene,mut s,.Config(.Close))
+            assert s.selected==0 && s.field=="beta" && s.items[0].id==1
+            send(mut scene,mut s,.Go(2))
+            s.busy = true
+            send(mut scene,mut s,.Config(.Share))
+            assert s.transfer.phase==1
+            send(mut scene,mut s,.Config(.Close))
+        }
+    }
+}

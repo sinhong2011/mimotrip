@@ -272,6 +272,28 @@ fn live_switch_keeps_the_same_loopback_port() {
         assert_eq!(s.value(29), idx as u64);
         assert_eq!(s.display(37, 0), engine.label());
         assert_eq!((s.value(2), s.value(3), s.value(14)), (port.into(), 1, 0));
+        // Exercise the same requests as the node details view with a live
+        // core. Never write a test credential to the operating system clipboard.
+        let before = s.core.as_ref().unwrap().0.id();
+        let revision = s.revision.to_string();
+        s.act(70009, 0, &revision).unwrap();
+        assert_eq!(s.value(70000), 6);
+        s.act(70010, 0, "").unwrap();
+        assert!(s.display(70008, 0).starts_with("vless://"));
+        assert!(s.display(70009, 0).lines().count() >= 21);
+        s.act(70011, 0, "").unwrap();
+        s.act(70004, 0, "loopback fixture").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while s.value(70005) == 1 {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+            s.act(0, 0, "").unwrap();
+        }
+        assert_eq!(s.value(70000), 2);
+        assert!(s.display(70005, 0).starts_with("mimotrip://config/v1/"));
+        s.act(70001, 0, "").unwrap();
+        assert_eq!(s.core.as_ref().unwrap().0.id(), before);
+        assert_eq!(s.revision.to_string(), revision);
         let result = mimo_engine::bench::transfer(port).unwrap();
         assert_eq!(result["bytes"], 32 * 1024 * 1024);
         s.core.as_ref().unwrap().0.id()
