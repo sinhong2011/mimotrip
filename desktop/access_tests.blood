@@ -1,0 +1,45 @@
+namespace mimotrip
+
+test "connection log copy uses the visible rows, supports ipv6 and omits malformed input" {
+    let a=AccessPanel {selected:true,source:2}
+    access_parse(mut a,"00:20:01.046\t127.0.0.1:1234\tsocks\tapi.example.org:443\tproxy\nnot a row\n00:20:02.101\t[::1]:2345\thttp\tother.test:80\tdirect")
+    assert a.rows.len()==2 && a.jump
+    assert access_copy(a,1)=="00:20:02.101 UTC  [::1]:2345  →  other.test:80  [http → direct]"
+    assert access_copy(a,512).contains("api.example.org:443") && access_copy(a,512).contains("[http → direct]")
+    a.follow=false
+    access_parse(mut a,"00:20:03.032\t127.0.0.1:5555\tsocks\tapi.example.org:443\tproxy")
+    assert !a.jump && access_copy(a,1).is_empty() && !access_copy(a,512).contains("other.test")
+}
+
+test "connection log follows newest at capacity and keeps filter tools accessible" {
+    provide {Proxy,ui.WindowHost} {
+        let root=ui.key("app").child("main").child("access")
+        let list=root.child("entries")
+        let tools=root.child("tools")
+        for lang in [dracula.Locale.En,dracula.Locale.ZhHant,dracula.Locale.ZhHans] {
+            let scene=ui.Scene.open<Msg>(256,1010.0,696.0)
+            let sh=ui.FakeShell {}
+            let s=State {lang,page:11,tray:true,live:true,core_name:"Xray-core"}
+            s.access=AccessPanel {selected:true,source:2,auto:false,jump:true,count:512,query:"proxy"}
+            for i in 0u64..512u64 {
+                s.access.rows.push(AccessLine {stamp:"18:52:12.775",peer:"127.0.0.1:54321",inbound:"socks",target:"api.example.org:443",outbound:"proxy"})
+            }
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let follow=scene.rect_of(tools.child("follow")) ?? ui.Rect.zero()
+            let query=scene.rect_of(tools.child("query")) ?? ui.Rect.zero()
+            assert follow.w>0.0 && follow.x+follow.w<1010.0 && query.w>100.0
+            let list_box=scene.rect_of(list) ?? ui.Rect.zero()
+            if access_align(mut s.access,scene) {
+                scene.invalidate()
+                let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            }
+            assert s.access.trailing>=0.0 && s.access.trailing<28.0
+            let rows=(list_box.h-s.access.trailing)/28.0
+            assert std.f32.abs(rows-rows.to_u64().to_f32())<0.01
+            assert access_scroll(mut scene,mut s.access)
+            let .Some(range)=scene.scroll_range_of(list) else {assert false; return}
+            assert range.most>13000.0 && scene.scroll_of(list)==range.most
+            assert !access_scroll(mut scene,mut s.access)
+        }
+    }
+}

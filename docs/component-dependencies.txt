@@ -1,19 +1,24 @@
-MimoTrip 0.3.3 desktop
-Additional third-party notices for desktop components and QR codes
+MimoTrip 0.3.13 desktop
+Supplemental third-party notices
 
-This supplement covers the component downloader, QR code generation,
-PNG and JPEG decoding, QR recognition and the Windows camera interface.
-It includes the crates added for these features on the following targets.
+These notices accompany the primary licensing files in each desktop
+package. They cover components used for downloads, QR codes, image
+decoding, camera access, regular expressions and the desktop interface.
+Build dependencies and optional packages are identified where listed.
 
   Windows x86_64       x86_64-pc-windows-msvc
   macOS Apple Silicon  aarch64-apple-darwin
   Linux x86_64         x86_64-unknown-linux-gnu
 
-Versions and archive SHA-256 digests come from Cargo.lock. The License
-field records the expression in the crate manifest. The notice text comes
-from the corresponding crate archive. For crates with multiple licenses,
-the MIT text is included where available, or the BSD-3-Clause text for
-moxcms and pxfm. Some crates also appear in the primary Rust notices.
+Rust versions and archive SHA-256 digests come from Cargo.lock. Each
+license expression comes from the corresponding crate manifest. The
+notice text is taken from that crate's source archive.
+
+The desktop uses Blood 0.0.26 and Dracula 0.5.0. The Blood license is
+included in the primary third-party notices. The Blood packages in
+desktop/package.lock are pinned to the following source revision.
+
+https://github.com/anomalyco/blood/tree/5e39bf1df33b6f948a10ad29dc8060682bf0233d
 
 ==========================================================================
 adler2 2.0.1
@@ -518,8 +523,15 @@ SOFTWARE.
 Some files in the "tests/data" subdirectory of this repository are under other
 licences; see files named LICENSE.*.txt for details.
 
-==============================================================================
-qrcodegen 1.8.0 — Routing group and encrypted configuration QR codes
+==========================================================================
+qrcodegen 1.8.0
+Targets    Windows, macOS and Linux
+License    MIT
+Source     https://crates.io/crates/qrcodegen/1.8.0
+Archive    https://static.crates.io/crates/qrcodegen/qrcodegen-1.8.0.crate
+SHA-256    4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142
+
+src/lib.rs
 
 QR Code generator library (Rust)
 
@@ -533,14 +545,14 @@ use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
 the Software, and to permit persons to whom the Software is furnished to do so,
 subject to the following conditions:
 - The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
+  all copies or substantial portions of the Software.
 - The Software is provided "as is", without warranty of any kind, express or
-implied, including but not limited to the warranties of merchantability,
-fitness for a particular purpose and noninfringement. In no event shall the
-authors or copyright holders be liable for any claim, damages or other
-liability, whether in an action of contract, tort or otherwise, arising from,
-out of or in connection with the Software or the use or other dealings in the
-Software.
+  implied, including but not limited to the warranties of merchantability,
+  fitness for a particular purpose and noninfringement. In no event shall the
+  authors or copyright holders be liable for any claim, damages or other
+  liability, whether in an action of contract, tort or otherwise, arising from,
+  out of or in connection with the Software or the use or other dealings in the
+  Software.
 
 ==========================================================================
 bytemuck 1.25.2
@@ -1225,10 +1237,221 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==========================================================================
-Dracula 0.1.0
+aho-corasick 1.1.5
+Targets    Optional dependency in Cargo.lock (not enabled by MimoTrip)
+License    Unlicense OR MIT
+Source     https://crates.io/crates/aho-corasick/1.1.5
+Archive    https://static.crates.io/crates/aho-corasick/aho-corasick-1.1.5.crate
+SHA-256    c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba
+
+LICENSE-MIT
+
+The MIT License (MIT)
+
+Copyright (c) 2015 Andrew Gallant
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+==========================================================================
+autocfg 1.5.2
+Targets    Windows, macOS and Linux (build dependency)
+License    Apache-2.0 OR MIT
+Source     https://crates.io/crates/autocfg/1.5.2
+Archive    https://static.crates.io/crates/autocfg/autocfg-1.5.2.crate
+SHA-256    107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c
+
+LICENSE-MIT
+
+Copyright (c) 2018 Josh Stone
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+==========================================================================
+regex 1.13.2
+Targets    Windows, macOS and Linux
+License    MIT OR Apache-2.0
+Source     https://crates.io/crates/regex/1.13.2
+Archive    https://static.crates.io/crates/regex/regex-1.13.2.crate
+SHA-256    9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857
+
+LICENSE-MIT
+
+Copyright (c) 2014 The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+==========================================================================
+regex-automata 0.4.19
+Targets    Windows, macOS and Linux
+License    MIT OR Apache-2.0
+Source     https://crates.io/crates/regex-automata/0.4.19
+Archive    https://static.crates.io/crates/regex-automata/regex-automata-0.4.19.crate
+SHA-256    41d60ef07df457506a0a1a2073112eb4aae5733dbd2813c3da77d1b0fd441158
+
+LICENSE-MIT
+
+Copyright (c) 2014 The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+==========================================================================
+regex-syntax 0.8.12
+Targets    Windows, macOS and Linux
+License    MIT OR Apache-2.0
+Source     https://crates.io/crates/regex-syntax/0.8.12
+Archive    https://static.crates.io/crates/regex-syntax/regex-syntax-0.8.12.crate
+SHA-256    d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6
+
+LICENSE-MIT
+
+Copyright (c) 2014 The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+==========================================================================
+syn 2.0.119
+Targets    Windows, macOS and Linux (build dependency)
+License    MIT OR Apache-2.0
+Source     https://crates.io/crates/syn/2.0.119
+Archive    https://static.crates.io/crates/syn/syn-2.0.119.crate
+SHA-256    872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297
+
+LICENSE-MIT
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+==========================================================================
+Dracula 0.5.0
 Targets    Windows, macOS and Linux
 License    MIT
 Source     desktop/pkg/dracula
+Lockfile   desktop/dracula.lock
 
 MIT License
 

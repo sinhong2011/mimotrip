@@ -1432,6 +1432,10 @@ pub fn main() -> u8 {
                     scene.invalidate()
                 }
                 let kind = scene.step_host_with(s,mut win,draw)
+                if s.access.selected && access_align(mut s.access,scene) {
+                    scene.invalidate()
+                    kind=scene.step_host_with(s,mut win,draw)
+                }
                 if s.access.jump && access_scroll(mut scene,mut s.access) {
                     scene.invalidate()
                     kind=scene.step_host_with(s,mut win,draw)

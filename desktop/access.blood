@@ -4,6 +4,7 @@ namespace mimotrip
 // copying a paused view can never include later requests or hidden rows.
 struct AccessLine { stamp:str, peer:str, inbound:str, target:str, outbound:str }
 struct AccessPanel {
+    trailing:f32 = 0.0
     selected: bool = false
     source: u64 = 0
     auto: bool = true
@@ -54,6 +55,21 @@ fn access_refresh(mut a:AccessPanel) needs {Proxy} {
     let batch=dracula.read_utf8(262144,262144) {mut out=>Proxy.display(77100,0,mut out)} ?? ""
     access_parse(mut a,batch)
     a.revision=revision
+}
+
+fn access_align(mut a:AccessPanel,scene:ui.Scene<Msg>) -> bool {
+    if !a.selected || a.rows.is_empty() {return false}
+    let id=ui.key("app").child("main").child("access").child("entries")
+    let .Some(box)=scene.rect_of(id) else {return false}
+    if box.h<=0.0 {return false}
+    // Leave partial rows' worth of space below the newest entry instead
+    // of clipping the first timestamp when following a busy feed.
+    let visible=(box.h/28.0).to_u64()
+    let tail=if a.rows.len()>visible {box.h-visible.to_f32()*28.0} else {0.0}
+    if std.f32.abs(a.trailing-tail)<0.5 {return false}
+    a.trailing=tail
+    a.jump=a.follow
+    true
 }
 
 fn access_scroll(mut scene:ui.Scene<Msg>,mut a:AccessPanel) -> bool {
@@ -169,6 +185,7 @@ fn access_panel(mut v:ui.View<Msg>,s:State,w:f32) {
                     let label=dracula.tr(l,"Copy","複製","复制")
                     dracula.activate(mut v,"${label} ${r.target}",.AccessCopy(i))
                 }
+                if a.trailing>0.0 {v.spacer("tail",.Fixed(1.0),.Fixed(a.trailing))}
             }
         }
         divider(mut v,"border")
