@@ -81,7 +81,7 @@ def main():
     cli.add_argument("--exe", type=Path, default=ROOT / "dist/MimoTrip-ui.exe")
     cli.add_argument("--cleartype", action="store_true")
     cli.add_argument("--replay", action="store_true", help="time 120 draws after five warm-up draws")
-    cli.add_argument("--pages", nargs="+", type=int, choices=range(11), default=range(11))
+    cli.add_argument("--pages", nargs="+", type=int, choices=range(12), default=range(12))
     args = cli.parse_args()
     results = []
     with tempfile.TemporaryDirectory() as path:
@@ -90,10 +90,13 @@ def main():
             a, _ = render(args.exe.resolve(), folder, "gpu", page, args.cleartype, False)
             b, timings = render(args.exe.resolve(), folder, "compact", page, args.cleartype, args.replay)
             delta = np.abs(a - b)
-            # Only the number in the home memory readout varies by process.
+            # Memory usage and the startup timestamp vary between processes.
             # Coordinates belong to the fixed 2320x1496 preview, in pixels.
             if page == 0:
-                delta[832:873, 1920:2160, :] = 0
+                delta[730:760, 2100:2244, :] = 0
+                delta[819:849, 1936:2070, :] = 0
+            elif page == 11:
+                delta[551:576, 506:645, :] = 0
             maximum = np.max(delta, axis=2)
             results.append({"page": page, "mae": round(float(delta.mean()), 6),
                             "max_delta": int(maximum.max()),

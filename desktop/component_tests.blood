@@ -1,0 +1,50 @@
+namespace mimotrip
+
+// Capture clicks without calling the proxy or starting a real download.
+priv fn capture_component(mut s:State,move msg:Msg,move cmds:ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .RuleOp(op,i) => s.notice="${op} ${i}"
+        _ => s.notice="unexpected"
+    }
+    move cmds
+}
+
+test "only the component being installed shows progress and other installs stay disabled" {
+    let scene=ui.Scene.open<Msg>(640,1160.0,960.0)
+    let sh=ui.FakeShell {}
+    scene.prefer(.Instant)
+    let s=State {page:3,confirm:70,busy:true}
+    let packages=ui.key("app").child("main").child("body-3").child("packages")
+    for i in 0u64..6u64 {
+        s.packages.push("1 MB")
+        s.downloaded.push(if i==0 {1u64} else {0u64})
+    }
+    // Zero means an unrelated job. The six component IDs begin at one.
+    for active in 0u64..7u64 {
+        s.installing=active
+        scene.invalidate()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        for i in 0u64..6u64 {
+            let row=packages.index(i)
+            let install=row.child("install")
+            if active==i+1 {
+                assert scene.rect_of(row.child("wait")) is .Some(_)
+                assert scene.rect_of(install) is .None
+            } else {
+                assert scene.rect_of(row.child("wait")) is .None
+                assert dracula.testing.click(mut scene,mut s,install,draw,capture_component)
+                assert s.notice.is_empty()
+            }
+        }
+    }
+    s.installing=0
+    s.busy=false
+    scene.invalidate()
+    let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+    for i in 0u64..6u64 {
+        let row=packages.index(i)
+        assert scene.rect_of(row.child("wait")) is .None
+        assert dracula.testing.click(mut scene,mut s,row.child("install"),draw,capture_component)
+        assert s.notice=="43 ${i}"
+    }
+}

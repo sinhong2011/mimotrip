@@ -91,7 +91,7 @@ def main():
         subprocess.run(["xcrun", "clang", "-O2", HERE / "pixels.c", "-o", tool,
                         "-framework", "CoreGraphics", "-framework", "CoreFoundation",
                         "-framework", "ImageIO"], check=True)
-        for page in range(11):
+        for page in range(12):
             first, _ = render(a, work, page, False)
             second, timings = render(b, work, page, True)
             changed, maximum, mae = subprocess.check_output(

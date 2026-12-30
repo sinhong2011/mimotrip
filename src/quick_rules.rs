@@ -527,8 +527,8 @@ mod tests {
         s.tun = true;
         assert!(s.act(60, 0, edit).unwrap_err().contains("已停止"));
         s.tun = false;
-        let (_tx, rx) = std::sync::mpsc::channel();
-        s.pending = Some(rx);
+        let (_tx, pending) = crate::PendingWork::channel(None);
+        s.pending = Some(pending);
         for op in [46, 58, 59, 60, 61] {
             assert!(s.act(op, 0, edit).unwrap_err().contains("等待"));
         }

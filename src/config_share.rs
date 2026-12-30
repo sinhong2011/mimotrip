@@ -871,8 +871,8 @@ mod tests {
         .unwrap();
         s.profile.nodes.push(other);
         let original = serde_json::to_vec(&s.profile).unwrap();
-        let (tx, rx) = mpsc::channel();
-        s.pending = Some(rx);
+        let (tx, pending) = crate::PendingWork::channel(None);
+        s.pending = Some(pending);
         s.act(70009, 1, "999").unwrap();
         assert_eq!(s.value(70000), 0);
         s.act(70009, 1, "0").unwrap();

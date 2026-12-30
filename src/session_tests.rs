@@ -107,8 +107,8 @@ fn pasted_node_preview_is_reversible_and_cannot_commit_a_stale_or_busy_edit() {
     assert_eq!(s.profile.nodes[1].name, "second");
     assert!((60..=66).all(|key| !s.display(key, 1).contains("paste-key")));
     assert!(s.act(38, 1, &format!("{link}\n{link}")).is_err());
-    let (_tx, rx) = mpsc::channel();
-    s.pending = Some(rx);
+    let (_tx, pending) = crate::PendingWork::channel(None);
+    s.pending = Some(pending);
     let form = "edited\nnew.test\n443\ncdn.test\n";
     assert!(s.act(39, 1, form).is_err());
     s.act(40, 0, "").unwrap();
@@ -187,6 +187,42 @@ fn shared_rules_copy_in_full_and_merge_without_overwriting_local_policy() {
 }
 
 #[test]
+fn component_busy_row_tracks_the_worker_across_navigation_and_completion() {
+    let mut s = Session::new();
+    assert_eq!((s.value(4), s.value(39)), (0, 0));
+    assert!(s.act(43, 6, "").is_err());
+
+    // Inject the worker replies so this never downloads files or starts a service.
+    let (tx, pending) = PendingWork::channel(Some(components::GEOIP));
+    s.pending = Some(pending);
+    assert_eq!((s.value(4), s.value(39)), (1, 5));
+    s.act(96, 3, "").unwrap();
+    s.act(43, 0, "").unwrap();
+    assert_eq!(s.value(39), 5);
+    assert!(tx.send(Ok(Done::Installed("GeoIP"))).is_ok());
+    s.act(0, 0, "").unwrap();
+    assert_eq!((s.value(4), s.value(39)), (0, 0));
+    assert!(!s.error);
+
+    for index in [0, 5] {
+        let (tx, pending) = PendingWork::channel(Some(index));
+        s.pending = Some(pending);
+        assert_eq!(s.value(39), index as u64 + 1);
+        if index == 0 {
+            assert!(tx.send(Err("failed".into())).is_ok());
+        }
+        drop(tx);
+        s.act(0, 0, "").unwrap();
+        assert_eq!((s.value(4), s.value(39)), (0, 0));
+        assert!(s.error);
+    }
+
+    let (_tx, pending) = PendingWork::channel(None);
+    s.pending = Some(pending);
+    assert_eq!((s.value(4), s.value(39)), (1, 0));
+}
+
+#[test]
 fn navigation_resets_only_relevant_filters_and_keeps_pending_status() {
     let mut s = Session::new();
     s.act(24, 0, r#"{"log":{"entries":[{"request":{"method":"GET","url":"https://alpha.test"},"response":{"status":200,"bodySize":1},"time":1}]}}"#).unwrap();
@@ -195,8 +231,8 @@ fn navigation_resets_only_relevant_filters_and_keeps_pending_status() {
     s.act(96, 1, "").unwrap();
     assert_eq!(s.value(25), 0);
     assert!(s.status.is_empty() && !s.error);
-    let (_tx, rx) = mpsc::channel();
-    s.pending = Some(rx);
+    let (_tx, pending) = crate::PendingWork::channel(None);
+    s.pending = Some(pending);
     s.notice("working", false);
     s.act(96, 9, "").unwrap();
     assert_eq!(s.value(25), 1);

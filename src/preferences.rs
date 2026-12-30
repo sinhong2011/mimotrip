@@ -106,8 +106,8 @@ mod tests {
         }
         let mut s = crate::Session::new();
         let profile = serde_json::to_vec(&s.profile).unwrap();
-        let (_tx, rx) = std::sync::mpsc::channel();
-        s.pending = Some(rx);
+        let (_tx, pending) = crate::PendingWork::channel(None);
+        s.pending = Some(pending);
         for (value, expected) in [(1, 1), (2, 1), (0, 0), (u64::MAX, 0)] {
             s.apply(COMPACT_NODES, value, &[]);
             assert_eq!(s.value(COMPACT_NODES), expected);
@@ -120,8 +120,8 @@ mod tests {
     fn resizing_while_busy_preserves_the_profile_and_pending_work() {
         let mut s = crate::Session::new();
         let profile = serde_json::to_vec(&s.profile).unwrap();
-        let (_tx, rx) = std::sync::mpsc::channel();
-        s.pending = Some(rx);
+        let (_tx, pending) = crate::PendingWork::channel(None);
+        s.pending = Some(pending);
         for width in [160, 320, 218] {
             s.apply(SIDEBAR_WIDTH, width, &[]);
             assert_eq!(s.value(SIDEBAR_WIDTH), width);

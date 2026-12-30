@@ -1,4 +1,4 @@
-MimoTrip 0.3.13 desktop
+MimoTrip 0.3.14 desktop
 Supplemental third-party notices
 
 These notices accompany the primary licensing files in each desktop

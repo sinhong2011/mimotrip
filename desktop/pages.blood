@@ -465,9 +465,12 @@ fn settings(mut v: ui.View<Msg>, s: State) {
                     }
                     v.space()
                     txt(mut v,"size",s.packages[i],13.0,SOFT,false)
-                    if s.busy {txt(mut v,"wait",t(s.lang,"處理中"),13.0,MUTED,true)}
+                    if s.busy && s.installing==i+1 {txt(mut v,"wait",t(s.lang,"處理中"),13.0,LILAC,true)}
                     else if s.live || s.debug_on {txt(mut v,"running",t(s.lang,"請先停止服務"),13.0,MUTED,true)}
-                    else {button(mut v,"install","",if ok {t(s.lang,"檢查與修復")} else if found {t(s.lang,"另裝指定版")} else {t(s.lang,"下載安裝")},!ok && !found,.RuleOp(43,i))}
+                    else {
+                        let title = if ok {t(s.lang,"檢查與修復")} else if found {t(s.lang,"另裝指定版")} else {t(s.lang,"下載安裝")}
+                        action_button(mut v,"install","",title,!ok && !found,!s.busy && !s.preview,.RuleOp(43,i))
+                    }
                 }
             }
         }

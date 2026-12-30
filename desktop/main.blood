@@ -164,6 +164,7 @@ struct State {
     port: u64 = 10818
     live: bool = false
     busy: bool = false
+    installing: u64 = 0 // One-based component index, zero for other work.
     switching: bool = false
     checking_switch: bool = false
     app_overrides: bool = false
@@ -286,6 +287,7 @@ fn refresh(mut s: State) needs { Proxy } {
     s.switching = Proxy.number(76801)==1
     s.checking_switch = s.switching && Proxy.number(76802)==1
     s.busy = s.switching || Proxy.number(4) == 1
+    s.installing = if s.busy {Proxy.number(39)} else {0u64}
     s.error = Proxy.number(5) == 1
     if s.quick.applying && !s.busy {
         if s.live && !s.error { s.quick = QuickEditor {} }
@@ -1088,6 +1090,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             }
         }
         .RuleOp(op,i) => {
+            if op==43 && (s.busy || s.live || s.debug_on || s.preview || s.page!=3 || s.confirm!=70 || i>=6) {return move cmds}
             if op>=LIVE_TOGGLE && op<=LIVE_UP {
                 if group_approved(s,op,i) && s.rev==Proxy.number(10) && Proxy.number(3)==1 && Proxy.number(12)==1 && Proxy.number(4)==0 {
                     action(op,i,"")

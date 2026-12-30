@@ -401,6 +401,19 @@ struct MemorySample {
     total: Option<u64>,
 }
 
+// Dropping the worker also clears its component indicator on every exit path.
+struct PendingWork {
+    rx: Receiver<Result<Done, String>>,
+    installing: Option<usize>,
+}
+
+impl PendingWork {
+    fn channel(installing: Option<usize>) -> (mpsc::SyncSender<Result<Done, String>>, Self) {
+        let (tx, rx) = mpsc::sync_channel(1);
+        (tx, Self { rx, installing })
+    }
+}
+
 struct Session {
     atlas: atlas::Panel,
     diagnosis: diagnosis::Panel,
@@ -440,7 +453,7 @@ struct Session {
     qr_preview: quick_rules::QrPreview,
     editor: Option<node_editor::Editor>,
     core: Option<(runtime::Core, Instant)>,
-    pending: Option<Receiver<Result<Done, String>>>,
+    pending: Option<PendingWork>,
     switch_phase: switch::Phase,
     #[cfg(test)]
     switch_probe: Option<(String, reqwest::Certificate)>,
@@ -521,14 +534,22 @@ impl Session {
         self.error = error;
     }
     fn work(&mut self, label: &str, f: impl FnOnce() -> Result<Done, String> + Send + 'static) {
-        let (tx, rx) = mpsc::sync_channel(1);
+        self.start_work(label, None, f);
+    }
+    fn start_work(
+        &mut self,
+        label: &str,
+        installing: Option<usize>,
+        f: impl FnOnce() -> Result<Done, String> + Send + 'static,
+    ) {
+        let (tx, pending) = PendingWork::channel(installing);
         match thread::Builder::new()
             .name("mimo-worker".into())
             .spawn(move || {
                 let _ = tx.send(f());
             }) {
             Ok(_) => {
-                self.pending = Some(rx);
+                self.pending = Some(pending);
                 self.notice(label, false);
             }
             Err(_) => self.notice("背景工作無法啟動", true),
@@ -719,8 +740,8 @@ impl Session {
             self.system = None;
             self.cancel_switch();
         }
-        if let Some(rx) = &self.pending {
-            match rx.try_recv() {
+        if let Some(pending) = &self.pending {
+            match pending.rx.try_recv() {
                 Ok(v) => self.complete(v),
                 Err(TryRecvError::Disconnected) => self.complete(Err("工作已中斷".into())),
                 Err(TryRecvError::Empty) => {}
@@ -1259,7 +1280,7 @@ impl Session {
                 if idx >= 6 {
                     return Err("未知元件".into());
                 }
-                self.work("正在下載並核對元件…", move || {
+                self.start_work("正在下載並核對元件…", Some(idx), move || {
                     components::install(idx).map(Done::Installed)
                 });
             }
@@ -1678,6 +1699,12 @@ impl Session {
                     as u64
             }
             36 => policy::needs_geo(&self.profile.rules) as u64,
+            // Same IPC snapshot as busy (4). Zero means no component is installing.
+            39 => self
+                .pending
+                .as_ref()
+                .and_then(|work| work.installing)
+                .map_or(0, |index| index as u64 + 1),
             40..=49 | 6000..=6999 => self.debug.number(key),
             92 => self.blocked as u64,
             91 => clock_ms(),

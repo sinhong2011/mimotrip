@@ -35,10 +35,12 @@ int main(int argc, char **argv) {
     uint8_t *a = decode(argv[1]), *b = decode(argv[2]);
     int diff = 0, maximum = 0, n = 0;
     long long total = 0;
-    const int home = atoi(argv[3]) == 0;
+    const int page = atoi(argv[3]);
     for (int y = 0; y < H; ++y) {
         for (int x = 0; x < W; ++x) {
-            if (home && x >= 1920 && x < 2160 && y >= 832 && y < 873) continue;
+            // Memory usage and the startup timestamp vary between processes.
+            if (page == 0 && x >= 1960 && x < 2090 && y >= 835 && y < 864) continue;
+            if (page == 11 && x >= 525 && x < 666 && y >= 565 && y < 593) continue;
             int changed = 0;
             for (int i = (y * W + x) * 4; i < (y * W + x) * 4 + 4; ++i) {
                 int d = abs((int)a[i] - b[i]);
