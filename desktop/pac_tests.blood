@@ -1,0 +1,114 @@
+namespace mimotrip
+
+// Dispatch only draft edits. The remaining messages are captured before IPC,
+// so these checks never change Windows, the clipboard or network settings.
+priv fn capture_pac(mut s:State,move msg:Msg,move cmds:ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Pac(event) => {
+            if !edit_pac(mut s.pac,event) {
+                match move event {
+                    .Example(i) => s.notice="sample ${i}"
+                    .CopyScript => s.notice="copy"
+                    .Apply => s.notice="apply"
+                    .TurnOff => s.notice="release"
+                    .Back => s.notice="back"
+                    .Open => s.notice="open"
+                    .Inspect => s.notice="inspect"
+                    .Preview => s.notice="preview"
+                    _ => s.notice="unexpected"
+                }
+            }
+        }
+        .Run(op) => s.notice="run ${op}"
+        _ => s.notice="unexpected"
+    }
+    move cmds
+}
+
+test "PAC edits invalidate decisions and preserve exceptions across method changes" {
+    let p=PacPanel {open:true,code:14,decision:3,reason:"AI"}
+    assert edit_pac(mut p,.Host("example.org"))
+    assert p.decision==0 && p.reason.is_empty() && p.host=="example.org"
+    assert edit_pac(mut p,.Custom("example.org, *.example.org"))
+    assert edit_pac(mut p,.Flag(4)) && p.code==10
+    assert edit_pac(mut p,.Flag(8)) && p.code==2
+    assert edit_pac(mut p,.Flag(2)) && p.code==2
+    assert edit_pac(mut p,.Flag(4)) && p.code==6
+    if std.os.target() is .Windows {
+        assert edit_pac(mut p,.Method(0)) && p.code==4
+        assert edit_pac(mut p,.Flag(8)) && p.code==4
+        assert edit_pac(mut p,.Method(1)) && p.code==5
+        assert edit_pac(mut p,.Method(2)) && p.code==6
+    }
+    assert p.custom=="example.org, *.example.org" && p.original.is_empty()
+    assert !edit_pac(mut p,.Apply) && !edit_pac(mut p,.Preview) && !edit_pac(mut p,.CopyScript)
+    let s=State {page:3,pac:PacPanel {open:true,code:0,custom:"unfinished.*"}}
+    assert !pac_changed(s)
+    s.system_code=14
+    assert pac_changed(s)
+}
+
+test "Preferences opens PAC separately from the system switch" {
+    let scene=ui.Scene.open<Msg>(640,1010.0,696.0)
+    let sh=ui.FakeShell {}
+    let entry=ui.key("app").child("main").child("body-3").child("system")
+    for lang in [dracula.Locale.En,dracula.Locale.ZhHant,dracula.Locale.ZhHans] {
+        let s=State {page:3,lang,live:true,system:true,system_code:14}
+        scene.invalidate()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert dracula.testing.click(mut scene,mut s,entry.child("configure"),draw,capture_pac)
+        assert s.notice=="open"
+        assert dracula.testing.click(mut scene,mut s,entry.child("toggle").child("action"),draw,capture_pac)
+        assert s.notice=="run 16"
+    }
+}
+
+test "PAC controls are reachable in three languages without applying a live draft" {
+    let scene=ui.Scene.open<Msg>(640,1010.0,960.0)
+    let sh=ui.FakeShell {}
+    let main=ui.key("app").child("main")
+    let root=main.child("pac")
+    let top=main.child("top")
+    let apply=top.child("pac-apply")
+    let copy=root.child("export").child("copy")
+    for lang in [dracula.Locale.En,dracula.Locale.ZhHant,dracula.Locale.ZhHans] {
+        let s=State {lang,page:3,mode:1,live:true,system:true,pac:PacPanel {open:true,mode:1,code:14,active:true}}
+        scene.invalidate()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert scene.rect_of(apply) is .None
+        assert dracula.testing.click(mut scene,mut s,root.child("bypass").child("flags").index(4),draw,capture_pac)
+        assert s.pac.code==10 && s.system_code==12 && s.system
+        let query=root.child("preview").child("query").child("test")
+        let rect=scene.rect_of(query) ?? ui.Rect.zero()
+        assert rect.h==BUTTON_HEIGHT && rect.x+rect.w<=1010.0
+        assert dracula.testing.click(mut scene,mut s,query,draw,capture_pac)
+        assert s.notice=="preview"
+        assert dracula.testing.click(mut scene,mut s,root.child("preview").child("samples").index(2),draw,capture_pac)
+        assert s.notice=="sample 2"
+        assert dracula.testing.click(mut scene,mut s,copy,draw,capture_pac)
+        assert s.notice=="copy"
+        let off=root.child("method").child("release").child("off")
+        if std.os.target() is .Windows {
+            assert dracula.testing.click(mut scene,mut s,off,draw,capture_pac)
+            assert s.notice=="release" && s.pac.code==10
+        } else {assert scene.rect_of(off) is .None}
+        s.system=false
+        s.busy=true
+        scene.invalidate()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert scene.rect_of(apply) is .None && scene.rect_of(copy) is .None
+        assert scene.rect_of(off) is .None
+        s.busy=false
+        scene.invalidate()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        if std.os.target() is .Windows {
+            let choices=root.child("method").child("choices")
+            assert dracula.testing.click(mut scene,mut s,choices.index(1),draw,capture_pac)
+            assert s.pac.code==9 && s.system_code==12 && can_apply_pac(s)
+            assert dracula.testing.click(mut scene,mut s,apply,draw,capture_pac)
+            assert s.notice=="apply"
+        } else {assert scene.rect_of(apply) is .None}
+        assert dracula.testing.click(mut scene,mut s,top.child("pac-back"),draw,capture_pac)
+        assert s.notice=="back"
+    }
+}

@@ -1,0 +1,127 @@
+namespace mimotrip
+
+struct HealthPanel {
+    generation:u64=0
+    done:u64=0
+    total:u64=0
+    phase:u64=0
+    automatic:bool=false
+    failures:u64=0
+    healthy:u64=0
+    ready:bool=false
+    labels:Vec<str>=[]
+    rates:Vec<str>=[]
+    url:str=""
+    downloads:u64=0
+}
+
+fn read_health(mut h:HealthPanel) needs { Proxy } {
+    h.generation=Proxy.number(76000)
+    h.done=Proxy.number(76001)
+    h.total=Proxy.number(76002)
+    h.phase=Proxy.number(76003)
+    h.automatic=Proxy.number(76004)==1
+    h.failures=Proxy.number(76005)
+    h.healthy=Proxy.number(76006)
+    h.ready=Proxy.number(76007)==1
+    h.downloads=Proxy.number(76008)
+}
+
+fn health_panel(mut v:ui.View<Msg>,s:State) {
+    let h=s.health
+    let label=dracula.tr(s.lang,"Test all · HTTPS","全部測試 · HTTPS","全部测试 · HTTPS")
+    let auto=dracula.tr(s.lang,"Failover","自動切換","自动切换")
+    let speed=dracula.tr(s.lang,"Speed","測速","测速")
+    let limit=std.num.min(h.healthy,6)
+    if s.confirm==76004 {
+        v.col("speedConfirm",ui.Box {gap:9.0,pad:ui.Insets.all(15.0),style:panel(mut v)}) {mut v =>
+            v.row("bar",ui.Box {gap:8.0,align:.Center}) {mut v =>
+                caption(mut v,"pulse",dracula.tr(s.lang,"Download speed · ${limit} nodes","下載測速 · ${limit} 個節點","下载测速 · ${limit} 个节点"))
+                v.space()
+                button(mut v,"cancel","",t(s.lang,"取消"),false,.Confirm(0))
+                if !s.busy && !s.tun && h.phase==0 && !h.automatic && limit>0 && !h.url.is_empty() {
+                    button(mut v,"apply","check",dracula.tr(s.lang,"Download ≤ ${limit} MiB","下載最多 ${limit} MiB","下载最多 ${limit} MiB"),true,.NodeHealth(4))
+                }
+            }
+            txt(mut v,"scope",dracula.tr(s.lang,"Lowest HTTPS latency first. Up to 1 MiB per node, plus network overhead. Leaving stops the test.",
+                "按 HTTPS 延遲由低至高逐一測試，每個節點最多 1 MiB，另計網絡開銷。離開此頁即停止。",
+                "按 HTTPS 延迟由低至高逐一测试，每个节点最多 1 MiB，另计网络开销。离开此页即停止。"),13.0,SOFT,false)
+            v.field("url","https://example.org/test.bin",h.url,input_spec(mut v)) {move text => .SpeedURL(move text)}
+            txt(mut v,"hint",dracula.tr(s.lang,"Use a public HTTPS file (64 KiB–1 MiB) or a range server. No credentials or query string.",
+                "請用公開 HTTPS 檔案（64 KiB 至 1 MiB）或支援分段下載的伺服器，勿加入帳密或查詢參數。",
+                "请用公开 HTTPS 文件（64 KiB 至 1 MiB）或支持分段下载的服务器，勿加入账号密码或查询参数。"),12.5,MUTED,false)
+        }
+        return
+    }
+    if s.confirm==76000 || s.confirm==76002 {
+        let enable=s.confirm==76002
+        v.col("healthConfirm",ui.Box {gap:9.0,pad:ui.Insets.all(15.0),style:panel(mut v)}) {mut v =>
+            v.row("bar",ui.Box {gap:8.0,align:.Center}) {mut v =>
+                caption(mut v,"pulse",if enable {auto} else {label})
+                v.space()
+                button(mut v,"cancel","",t(s.lang,"取消"),false,.Confirm(0))
+                if !s.busy && !s.tun && h.phase==0 && !h.automatic && (!enable || h.ready) {
+                    button(mut v,"apply","check",if enable {dracula.tr(s.lang,"Enable this session","本次啟用","本次启用")} else {dracula.tr(s.lang,"Test ${s.count} nodes","測試 ${s.count} 個節點","测试 ${s.count} 个节点")},true,.NodeHealth(if enable {2} else {0}))
+                }
+            }
+            if enable {
+                txt(mut v,"site",dracula.tr(s.lang,"Check the default node via www.gstatic.com every 30 s. Retry backups after three failures.",
+                    "每 30 秒經預設節點測試 www.gstatic.com。連續失敗三次後重測備用節點。","每 30 秒经默认节点测试 www.gstatic.com。连续失败三次后复测备用节点。"),13.0,SOFT,false)
+                txt(mut v,"scope",dracula.tr(s.lang,"Switching restarts the local proxy and disconnects active clients. Cooldown is 3 min.",
+                    "切換會重新啟動本機代理並中斷現有連線，切換後等候 3 分鐘再檢查。","切换会重新启动本地代理并中断现有连接，切换后等候 3 分钟再检查。"),13.0,0xf6c894,false)
+            } else {
+                txt(mut v,"site",dracula.tr(s.lang,"Each node in this source will request https://www.gstatic.com/generate_204.",
+                    "此來源的所有節點都會連到 https://www.gstatic.com/generate_204。","此来源的所有节点都会连接到 https://www.gstatic.com/generate_204。"),13.0,SOFT,false)
+                txt(mut v,"scope",dracula.tr(s.lang,"Up to two temporary cores run at once. This test ignores filters and routing rules.",
+                    "同時最多啟動兩個臨時核心，測試時略過搜尋篩選及分流規則。","同时最多启动两个临时核心，测试时忽略搜索筛选及分流规则。"),13.0,SOFT,false)
+            }
+        }
+        return
+    }
+    v.row("health",ui.Box {gap:9.0,align:.Center,h:.Fixed(BUTTON_HEIGHT)}) {mut v =>
+        if h.phase==4 {
+            dracula.progress_ring(mut v,"downloading",ui.Size {w:23.0,h:23.0},rgb(BORDER),rgb(LILAC),h.downloads.to_f32(),limit.to_f32())
+            txt(mut v,"speedProgress","${speed}   ${h.downloads} / ${limit}",13.0,WHITE,true)
+            button(mut v,"stop","",dracula.tr(s.lang,"Stop test","停止測試","停止测试"),false,.NodeHealth(1))
+        } else if h.phase==1 {
+            dracula.progress_ring(mut v,"progress",ui.Size {w:23.0,h:23.0},rgb(BORDER),rgb(GREEN),h.done.to_f32(),h.total.to_f32())
+            txt(mut v,"count","${h.done} / ${h.total}",13.0,WHITE,true)
+            button(mut v,"stop","",dracula.tr(s.lang,"Stop test","停止測試","停止测试"),false,.NodeHealth(1))
+        } else if h.phase==2 {
+            txt(mut v,"stopping",dracula.tr(s.lang,"Finishing active checks…","正在結束已啟動的測試…","正在结束已启动的测试…"),13.0,SOFT,true)
+        } else if !h.automatic {
+            if s.tun {
+                txt(mut v,"tun",dracula.tr(s.lang,"Turn off TUN for batch tests","請先關閉 TUN 再測試全部節點","请先关闭 TUN 再测试全部节点"),13.0,SOFT,false)
+            } else if !s.busy {
+                button(mut v,"test","pulse",label,false,.Confirm(76000))
+            }
+        }
+        if h.total>0 && h.phase!=2 && h.phase!=4 {
+            if h.phase!=1 {
+                txt(mut v,"healthy",dracula.tr(s.lang,"${h.healthy} / ${h.done} passed","${h.healthy} / ${h.done} 通過","${h.healthy} / ${h.done} 通过"),13.0,if h.healthy>0 {GREEN} else {SOFT},true)
+            }
+            v.space()
+            if h.phase!=1 {
+                if h.phase==0 && !h.automatic && h.healthy>0 && !s.busy && !s.tun {
+                    button(mut v,"speed","",speed,false,.Confirm(76004))
+                }
+                button(mut v,"order","",dracula.tr(s.lang,"Latency","按延遲","按延迟"),s.node_order%4==3,.NodeOrder(3))
+                button(mut v,"hide","",dracula.tr(s.lang,"Hide failures","隱藏失敗","隐藏失败"),s.node_order>=4,.NodeOrder(4))
+                if h.automatic {
+                    let status=if h.failures>0 {"${auto}  ${h.failures}/3"} else {auto.clone()}
+                    button(mut v,"auto","check",status,true,.NodeHealth(3))
+                } else if h.ready {
+                    button(mut v,"arm","",auto,false,.Confirm(76002))
+                } else if !s.busy && s.count>1 && !s.tun {
+                    let hint=if !s.live {dracula.tr(s.lang,"Start proxy for failover","啟動代理後可設定自動切換","启动代理后可设置自动切换")}
+                        else if s.system {dracula.tr(s.lang,"System proxy active","系統代理使用中","系统代理使用中")}
+                        else if s.mode==2 {dracula.tr(s.lang,"Direct mode active","正在使用直連模式","正在使用直连模式")}
+                        else {dracula.tr(s.lang,"No verified backup","尚無可用的備用節點","尚无可用的备用节点")}
+                    txt(mut v,"hint",hint,12.0,MUTED,false)
+                }
+            }
+        } else if h.total==0 && !s.tun && h.phase==0 && !s.busy {
+            txt(mut v,"intro",dracula.tr(s.lang,"Check each route before enabling automatic failover.","逐一測試各節點，再選擇是否啟用自動切換。","逐一测试各节点，再选择是否启用自动切换。"),12.5,SOFT,false)
+        }
+    }
+}

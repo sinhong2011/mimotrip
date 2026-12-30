@@ -1,11 +1,11 @@
 //! An owned proxy process. Settings are provided only through a private stdin pipe.
 
+mod access_log;
 #[path = "engine_runtime.rs"]
 mod engine_runtime;
 pub use engine_runtime::find_engine;
 use mimo_engine::Engine;
 use serde_json::Value;
-#[cfg(unix)]
 use std::process::Command;
 use std::{
     collections::{HashMap, VecDeque},
@@ -19,6 +19,28 @@ use std::{
     time::{Duration, Instant},
 };
 use zeroize::{Zeroize, Zeroizing};
+
+/// The temporary mixed listener needs the same local port for TCP and UDP.
+/// A kernel-selected TCP port can already be in use by an unrelated UDP app.
+/// Only ephemeral probes use this retry. Never move a user's configured port.
+pub(super) fn probe_port() -> std::io::Result<u16> {
+    probe_port_with(|| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)))
+}
+
+fn probe_port_with(
+    mut candidate: impl FnMut() -> std::io::Result<TcpListener>,
+) -> std::io::Result<u16> {
+    let mut retries = 7;
+    loop {
+        let tcp = candidate()?;
+        let port = tcp.local_addr()?.port();
+        match std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, port)) {
+            Ok(_) => return Ok(port),
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && retries > 0 => retries -= 1,
+            Err(e) => return Err(e),
+        }
+    }
+}
 
 fn executable(path: &Path) -> bool {
     if !path.is_absolute() || !path.is_file() {
@@ -107,14 +129,20 @@ const DNS_LIMIT: usize = 64;
 const RECENT_LIMIT: usize = 64;
 
 struct Accepted {
+    received: Instant,
     host: String,
     port: Option<u16>,
     transport: &'static str,
-    outbound: &'static str,
-    source: Option<SocketAddr>,
+    outbound: String,
+    peer: SocketAddr,
+    log_port: u16,
 }
 
 impl Accepted {
+    fn source(&self) -> Option<SocketAddr> {
+        (self.transport != "UDP").then_some(self.peer)
+    }
+
     fn row(&self) -> (String, String, String, String) {
         let endpoint = match self.port {
             Some(port) if self.host.contains(':') => format!("[{}]:{port}", self.host),
@@ -124,8 +152,8 @@ impl Accepted {
         (
             endpoint,
             self.transport.into(),
-            self.outbound.into(),
-            self.source.map(|ip| ip.to_string()).unwrap_or_default(),
+            self.outbound.clone(),
+            self.source().map(|ip| ip.to_string()).unwrap_or_default(),
         )
     }
 }
@@ -143,6 +171,13 @@ type Counts = Mutex<Observations>;
 /// built-in resolver can appear here. Never change DNS or route settings.
 pub fn observe(config: &mut Value) {
     config["log"] = serde_json::json!({"access":"", "error":"none", "dnsLog":true});
+}
+
+/// Xray chooses its log sink at startup. Keep stdout private and drain it
+/// without parsing or retaining anything until the user opts in. This does
+/// not enable DNS logging, destination statistics or the request inspector.
+pub(crate) fn prepare_access_log(config: &mut Value) {
+    config["log"] = serde_json::json!({"access":"", "error":"none", "dnsLog":false});
 }
 
 /// Parse accepted requests from our local inbound once. Never keep the
@@ -174,6 +209,25 @@ fn accepted(line: &str) -> Option<Accepted> {
             "direct]" => "direct",
             "block]" => "block",
             "reject]" => "reject",
+            tag if tag
+                .strip_suffix(']')
+                .and_then(crate::firewall::app_slot)
+                .is_some() =>
+            {
+                &tag[..tag.len() - 1]
+            }
+            value
+                if value
+                    .strip_prefix("mimo-group-")
+                    .and_then(|s| s.strip_suffix(']'))
+                    .is_some_and(|n| {
+                        n.len() <= 2
+                            && n.bytes().all(|b| b.is_ascii_digit())
+                            && matches!(n.parse::<u8>(), Ok(1..=16))
+                    }) =>
+            {
+                &value[..value.len() - 1]
+            }
             _ => "—",
         },
         _ => "—",
@@ -185,12 +239,18 @@ fn accepted(line: &str) -> Option<Accepted> {
     } else {
         "HTTP"
     };
-    let request = |host, port| Accepted {
+    let request = |host, port: Option<u16>| Accepted {
+        received: Instant::now(),
         host,
         port,
         transport,
-        outbound,
-        source: (transport != "UDP").then_some(peer),
+        outbound: outbound.into(),
+        peer,
+        log_port: port.unwrap_or(if target.starts_with("https://") {
+            443
+        } else {
+            80
+        }),
     };
     let endpoint = if let Some(addr) = strip(target).or_else(|| target.strip_prefix("//")) {
         if !addr.contains(':') {
@@ -221,7 +281,7 @@ fn accepted(line: &str) -> Option<Accepted> {
     Some(request(domain_name(host)?, port))
 }
 
-fn domain_name(host: &str) -> Option<String> {
+pub(super) fn domain_name(host: &str) -> Option<String> {
     if host.len() > 253
         || !host.bytes().any(|b| b.is_ascii_alphabetic())
         || host.split('.').any(|s| {
@@ -306,17 +366,35 @@ fn dns_row(line: &str) -> Option<(String, String)> {
     Some((host, label))
 }
 
-fn count_destinations(mut input: impl Read, counts: Weak<Counts>) {
+#[cfg(test)]
+fn count_destinations(input: impl Read, counts: Weak<Counts>) {
+    let log = access_log::Buffer::default();
+    read_access(input, Some(counts), &log);
+}
+
+fn read_access(mut input: impl Read, counts: Option<Weak<Counts>>, log: &access_log::Buffer) {
     // Discard oversized lines in full instead of allowing an unbounded read_line.
     let mut buf = Zeroizing::new([0u8; 4096]);
     let mut line = Zeroizing::new([0u8; 1024]);
     let mut used = 0;
+    let mut epoch = 0;
     while let Ok(n) = input.read(&mut buf[..]) {
         if n == 0 {
             break;
         }
+        let current = log.epoch();
+        if counts.is_none() && current & 1 == 0 {
+            line[..used].zeroize();
+            // A trailing fragment must not become a new event after enabling.
+            used = if buf[n - 1] == b'\n' { 0 } else { line.len() };
+            buf[..n].zeroize();
+            continue;
+        }
         for &byte in &buf[..n] {
             if byte != b'\n' {
+                if used == 0 {
+                    epoch = current;
+                }
                 if used < line.len() {
                     line[used] = byte;
                     used += 1;
@@ -326,23 +404,25 @@ fn count_destinations(mut input: impl Read, counts: Weak<Counts>) {
             if used < line.len()
                 && let Ok(text) = std::str::from_utf8(&line[..used])
             {
-                let Some(totals) = counts.upgrade() else {
-                    return;
-                };
                 if let Some(request) = accepted(text) {
-                    let Ok(mut totals) = totals.lock() else {
-                        return;
-                    };
-                    if let Some(n) = totals.hosts.get_mut(&request.host) {
-                        *n = n.saturating_add(1);
-                    } else if totals.hosts.len() < 128 {
-                        totals.hosts.insert(request.host.clone(), 1);
+                    log.accept(epoch, &request);
+                    if let Some(totals) = counts.as_ref().and_then(Weak::upgrade) {
+                        let Ok(mut totals) = totals.lock() else {
+                            return;
+                        };
+                        if let Some(n) = totals.hosts.get_mut(&request.host) {
+                            *n = n.saturating_add(1);
+                        } else if totals.hosts.len() < 128 {
+                            totals.hosts.insert(request.host.clone(), 1);
+                        }
+                        if totals.recent.len() == RECENT_LIMIT {
+                            totals.recent.pop_back();
+                        }
+                        totals.recent.push_front(request);
                     }
-                    if totals.recent.len() == RECENT_LIMIT {
-                        totals.recent.pop_back();
-                    }
-                    totals.recent.push_front(request);
-                } else if let Some(row) = dns_row(text) {
+                } else if let Some(totals) = counts.as_ref().and_then(Weak::upgrade)
+                    && let Some(row) = dns_row(text)
+                {
                     let Ok(mut totals) = totals.lock() else {
                         return;
                     };
@@ -360,6 +440,8 @@ fn count_destinations(mut input: impl Read, counts: Weak<Counts>) {
 }
 
 pub struct Core {
+    pub(crate) tracker: Option<crate::dns_connections::Tracker>,
+    access: Option<access_log::Capture>,
     child: Child,
     #[cfg(unix)]
     tun: bool,
@@ -375,6 +457,11 @@ pub struct Core {
 }
 
 impl Core {
+    pub(crate) fn poll_tracker(&mut self) {
+        if let Some(tracker) = self.tracker.as_mut() {
+            tracker.poll();
+        }
+    }
     pub fn running(&mut self) -> bool {
         #[cfg(target_os = "macos")]
         if let Some(supervisor) = &mut self.supervisor
@@ -428,6 +515,27 @@ impl Core {
             .and_then(|counts| counts.lock().ok())
             .map(|observations| observations.recent.iter().map(Accepted::row).collect())
             .unwrap_or_default()
+    }
+
+    /// Same opt-in ring as recent_requests, without source addresses, ports or
+    /// display formatting. Never wait on the log reader from the UI thread.
+    pub(super) fn atlas_requests(&self) -> Option<Vec<crate::atlas_feed::Recent>> {
+        let counts = self.counts.as_ref()?;
+        let Ok(observations) = counts.try_lock() else {
+            return Some(Vec::new());
+        };
+        Some(
+            observations
+                .recent
+                .iter()
+                .map(|r| crate::atlas_feed::Recent {
+                    host: r.host.clone(),
+                    exit: r.outbound.clone(),
+                    source: r.source(),
+                    received: r.received,
+                })
+                .collect(),
+        )
     }
 }
 
@@ -517,8 +625,55 @@ pub fn start(exe: &Path, config: &Value, port: u16) -> Result<Core, String> {
     start_engine(Engine::Xray, exe, config, port)
 }
 
+#[cfg(test)]
+pub(super) fn start_tls_test_site(exe: &Path, config: &Value, port: u16) -> Result<Core, String> {
+    start_engine_with(Engine::Xray, exe, config, port, Tracking::Off, |server| {
+        // Xray's Linux splice fast path can bypass the TLS wrapper when
+        // returning data from this fixture's plain HTTP echo socket. Limit
+        // the change to these two servers, never the client under test.
+        if cfg!(target_os = "linux") {
+            server.env("XRAY_BUF_SPLICE", "disable");
+        }
+    })
+}
+
 /// All engines share the same startup deadline, ownership guard and PID checks.
 pub fn start_engine(engine: Engine, exe: &Path, config: &Value, port: u16) -> Result<Core, String> {
+    start_engine_with(engine, exe, config, port, Tracking::Off, |_| {})
+}
+
+/// Connection tracking never selects a different engine. Only the two Clash
+/// controllers use a socket. Rust Lite uses the child's original private pipes.
+pub(crate) fn start_tracked(
+    engine: Engine,
+    exe: &Path,
+    config: &mut Value,
+    port: u16,
+) -> Result<Core, String> {
+    use crate::dns_connections::Endpoint;
+    let tracking = match engine {
+        Engine::Mihomo => Tracking::Http(Endpoint::configure(config, port)?),
+        Engine::SingBox => Tracking::Http(Endpoint::configure_sing(config, port)?),
+        Engine::RustLite => Tracking::Pipe,
+        Engine::Xray => Tracking::Off,
+    };
+    start_engine_with(engine, exe, config, port, tracking, |_| {})
+}
+
+enum Tracking {
+    Off,
+    Pipe,
+    Http(crate::dns_connections::Endpoint),
+}
+
+fn start_engine_with(
+    engine: Engine,
+    exe: &Path,
+    config: &Value,
+    port: u16,
+    tracking: Tracking,
+    configure: impl FnOnce(&mut Command),
+) -> Result<Core, String> {
     if port == 0 {
         return Err("請指定有效的本機連接埠。".into());
     }
@@ -530,15 +685,21 @@ pub fn start_engine(engine: Engine, exe: &Path, config: &Value, port: u16) -> Re
     let check = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
         .map_err(|_| format!("本機連接埠 {port} 已被佔用或無法使用。"))?;
     let bytes = Zeroizing::new(serde_json::to_vec(config).map_err(|_| "無法建立核心設定。")?);
-    let observe = engine == Engine::Xray
+    let access_pipe = engine == Engine::Xray
         && config["log"]["access"] == ""
         && config["log"]["error"] == "none"
         && config["log"]["dnsLog"].is_boolean();
     let (mut command, mut workspace) = engine_runtime::prepare(engine, exe)?;
     crate::policy::stage(engine, config, exe, &mut command, &mut workspace)?;
+    configure(&mut command);
+    let lite_pipe = matches!(tracking, Tracking::Pipe);
+    if lite_pipe {
+        debug_assert_eq!(engine, Engine::RustLite);
+        command.env("MIMO_LITE_CONTROL", "1");
+    }
     command
         .stdin(Stdio::piped())
-        .stdout(if observe {
+        .stdout(if access_pipe || lite_pipe {
             Stdio::piped()
         } else {
             Stdio::null()
@@ -561,6 +722,8 @@ pub fn start_engine(engine: Engine, exe: &Path, config: &Value, port: u16) -> Re
     #[cfg(not(target_os = "linux"))]
     let child = command.spawn().map_err(|_| spawn_error)?;
     let mut core = Core {
+        tracker: None,
+        access: None,
         child,
         #[cfg(unix)]
         tun,
@@ -579,29 +742,59 @@ pub fn start_engine(engine: Engine, exe: &Path, config: &Value, port: u16) -> Re
     }
     #[cfg(windows)]
     windows::attach(&core.job, &core.child)?;
-    if let Some(output) = core.child.stdout.take() {
-        let counts = Arc::new(Counts::default());
-        let weak = Arc::downgrade(&counts);
+    if access_pipe && let Some(output) = core.child.stdout.take() {
+        if config["log"]["dnsLog"] == true {
+            core.counts = Some(Arc::new(Counts::default()));
+        }
+        let weak = core.counts.as_ref().map(Arc::downgrade);
+        let access = access_log::Capture::new(None);
+        let log = access.buffer.clone();
         thread::Builder::new()
             .name("mimo-destinations".into())
-            .spawn(move || count_destinations(output, weak))
+            .spawn(move || read_access(output, weak, &log))
             .map_err(|_| "無法啟動目的地統計。")?;
-        core.counts = Some(counts);
+        core.access = Some(access);
     }
 
     // A broken executable may never read stdin. Keep even a full pipe under the startup deadline.
     let deadline = Instant::now() + Duration::from_secs(6);
     let mut input = core.child.stdin.take().ok_or("無法開啟核心輸入。")?;
     let writer = thread::Builder::new()
-        .spawn(move || input.write_all(&bytes))
+        .spawn(move || -> std::io::Result<_> {
+            input.write_all(&bytes)?;
+            if lite_pipe {
+                input.write_all(b"\n")?;
+                return Ok(Some(input));
+            }
+            Ok(None)
+        })
         .map_err(|_| "無法啟動核心設定傳輸。")?;
     while !writer.is_finished() && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(5));
     }
-    if !writer.is_finished() || !matches!(writer.join(), Ok(Ok(()))) {
+    if !writer.is_finished() {
         return Err("無法傳送核心設定，請檢查核心版本。".into());
     }
+    let input = writer
+        .join()
+        .ok()
+        .and_then(Result::ok)
+        .ok_or("無法傳送核心設定，請檢查核心版本。")?;
+    if let Some(input) = input {
+        let output = core
+            .child
+            .stdout
+            .take()
+            .ok_or("無法建立本機連線管理介面。")?;
+        core.tracker = Some(crate::dns_connections::Tracker::rust_lite(
+            input,
+            output,
+            core.id(),
+            port,
+        )?);
+    }
     let mut mihomo_settled = false;
+    let mut waiting_for_api = false;
     while Instant::now() < deadline {
         if !core.running() {
             return Err(format!(
@@ -622,15 +815,42 @@ pub fn start_engine(engine: Engine, exe: &Path, config: &Value, port: u16) -> Re
                 mihomo_settled = true;
                 continue;
             }
+            // The mixed and management listeners can start in either order.
+            // Wait for both under the original deadline. Never send a token
+            // to a socket until we have checked that the child owns it.
+            if let Tracking::Http(ref api) = tracking
+                && !controller_owned(core.id(), api.port)
+            {
+                waiting_for_api = true;
+                thread::sleep(Duration::from_millis(40));
+                continue;
+            }
+            if let Tracking::Http(api) = tracking {
+                core.tracker = Some(crate::dns_connections::Tracker::new(api, core.id()));
+            }
+            if let Some(tracker) = &core.tracker {
+                core.access = Some(access_log::Capture::new(Some(tracker.access_source())));
+            }
             if tun {
                 crate::desktop_tun::verify_started(&mut core)?;
             }
             return Ok(core);
         }
+        waiting_for_api = false;
         mihomo_settled = false;
         thread::sleep(Duration::from_millis(40));
     }
+    if waiting_for_api {
+        return Err("本機控制埠未就緒，請重試或關閉連線管理。".into());
+    }
+    if lite_pipe {
+        return Err("Rust Lite 連線管理未就緒，請更新核心或關閉連線管理。".into());
+    }
     Err(format!("等待 {} 開啟本機連接埠逾時。", engine.label()))
+}
+
+pub(crate) fn controller_owned(pid: u32, port: u16) -> bool {
+    cfg!(any(windows, target_os = "macos", target_os = "linux")) && listening(pid, port) == Ok(true)
 }
 
 // Probing a TCP listener with connect() would send a spurious connection
@@ -785,6 +1005,42 @@ pub(crate) mod windows {
 mod tests {
     use super::*;
 
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn controller_must_be_listening_and_owned_even_after_mixed_is_ready() {
+        let pid = std::process::id();
+        let mixed = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, probe_port().unwrap()));
+        assert!(controller_owned(pid, mixed.local_addr().unwrap().port()));
+        assert!(!controller_owned(pid, addr.port()));
+        let api = TcpListener::bind(addr).unwrap();
+        assert!(controller_owned(pid, addr.port()));
+        assert!(!controller_owned(pid.wrapping_add(1), addr.port()));
+        drop(api);
+        assert!(!controller_owned(pid, addr.port()));
+    }
+
+    #[test]
+    fn temporary_mixed_probe_skips_tcp_ports_occupied_by_udp() {
+        let udp = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, probe_port().unwrap())).unwrap();
+        let addr = udp.local_addr().unwrap();
+        let mut first = Some(TcpListener::bind(addr).unwrap());
+        let selected = probe_port_with(|| match first.take() {
+            Some(socket) => Ok(socket),
+            None => TcpListener::bind((Ipv4Addr::LOCALHOST, 0)),
+        })
+        .unwrap();
+        assert_ne!(selected, addr.port());
+        let mut attempts = 0;
+        let err = probe_port_with(|| {
+            attempts += 1;
+            TcpListener::bind(addr)
+        })
+        .unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::AddrInUse);
+        assert_eq!(attempts, 8);
+    }
+
     #[test]
     fn retains_only_accepted_local_destinations_and_bounds_counts() {
         let destination = |text: &str| accepted(text).map(|r| r.host);
@@ -810,6 +1066,20 @@ mod tests {
             assert!(destination(&row(target)).is_none());
         }
         let valid = row("udp:example.org:53");
+        assert_eq!(
+            accepted(&valid.replace("proxy]", "mimo-group-16]"))
+                .unwrap()
+                .outbound,
+            "mimo-group-16"
+        );
+        for unknown in ["mimo-group-17", "mimo-group-private", "mimo-group-0"] {
+            assert_eq!(
+                accepted(&valid.replace("proxy]", &format!("{unknown}]")))
+                    .unwrap()
+                    .outbound,
+                "—"
+            );
+        }
         for replaced in [
             valid.replace("accepted", "rejected"),
             valid.replace("[local", "[other"),
@@ -1041,6 +1311,7 @@ mod tests {
         assert!(disabled.counts.is_none());
         assert!(disabled.dns_rows().is_empty());
         assert!(disabled.recent_requests().is_empty());
+        assert!(disabled.atlas_requests().is_none());
         drop(disabled);
         observe(&mut cfg);
         let core = start(&path, &cfg, port).unwrap();
@@ -1080,6 +1351,18 @@ mod tests {
         assert_eq!(core.destinations(), expected);
         let recent = core.recent_requests();
         assert_eq!(recent.len(), 3);
+        let routes = core.atlas_requests().unwrap();
+        assert_eq!(routes.len(), 3);
+        assert!(
+            routes
+                .iter()
+                .any(|r| r.host == "local.test" && r.exit == "—")
+        );
+        assert!(
+            routes
+                .iter()
+                .any(|r| r.host == "127.0.0.1" && r.exit == "—")
+        );
         for (i, peer) in peers.into_iter().enumerate() {
             let (endpoint, protocol) = if i == 2 {
                 ("127.0.0.1:443", "TCP")

@@ -1,0 +1,184 @@
+namespace mimotrip
+
+// The supervisor owns the bounded log. This is a frozen, filtered copy, so
+// copying a paused view can never include later requests or hidden rows.
+struct AccessLine { stamp:str, peer:str, inbound:str, target:str, outbound:str }
+struct AccessPanel {
+    selected: bool = false
+    source: u64 = 0
+    auto: bool = true
+    follow: bool = true
+    jump: bool = false
+    revision:u64 = 0
+    count:u64 = 0
+    query:str = ""
+    invalid:bool = false
+    rows:Vec<AccessLine> = []
+}
+
+fn access_parse(mut a:AccessPanel,data:str) {
+    a.rows.clear()
+    for line in data.split("\n") {
+        let p=line.split("\t")
+        if p.len()==5 && a.rows.len()<512 {
+            a.rows.push(AccessLine {stamp:p[0].clone(),peer:p[1].clone(),inbound:p[2].clone(),target:p[3].clone(),outbound:p[4].clone()})
+        }
+    }
+    a.jump=a.follow && !a.rows.is_empty()
+}
+
+fn access_copy(a:AccessPanel,which:u64) -> str {
+    let lines:Vec<str>=[]
+    for i in 0u64..a.rows.len() {
+        if which==512 || which==i {
+            let r=a.rows[i]
+            lines.push("${r.stamp} UTC  ${r.peer}  →  ${r.target}  [${r.inbound} → ${r.outbound}]")
+        }
+    }
+    std.text.join(lines,"\n")
+}
+
+fn access_refresh(mut a:AccessPanel) needs {Proxy} {
+    let source=Proxy.number(77100)
+    if source<2 {
+        if a.source>=2 {a=AccessPanel {selected:true}}
+        a.source=source
+        return
+    }
+    a.source=source
+    if a.auto {action(77101,0,"")}
+    let revision=Proxy.number(77101)
+    if revision==a.revision {return}
+    a.invalid=Proxy.number(77102)==1
+    a.count=Proxy.number(77103)
+    let batch=dracula.read_utf8(262144,262144) {mut out=>Proxy.display(77100,0,mut out)} ?? ""
+    access_parse(mut a,batch)
+    a.revision=revision
+}
+
+fn access_scroll(mut scene:ui.Scene<Msg>,mut a:AccessPanel) -> bool {
+    if !a.jump || !a.follow {return false}
+    a.jump=false
+    let id=ui.key("app").child("main").child("access").child("entries")
+    dracula.scroll_to(mut scene,id,100000.0)
+}
+
+fn log_tabs(mut v:ui.View<Msg>,s:State) {
+    let a=s.access
+    let l=s.lang
+    v.row("log-tabs",ui.Box {h:.Fixed(38.0),align:.Center,gap:8.0}) {mut v =>
+        let tab=if a.selected {0u64} else {1u64}
+        rule_choice(mut v,dracula.tr(l,"Connections","連線日誌","连接日志"),0,tab,.Access(0))
+        rule_choice(mut v,t(l,"應用程式日誌"),1,tab,.Access(1))
+        v.space()
+        if a.selected && a.source>=2 {
+            dot(mut v,GREEN)
+            txt(mut v,"core",s.core_name,13.0,SOFT,true)
+            button(mut v,"stop","",dracula.tr(l,"Stop & clear","停止並清除","停止并清除"),false,.Access(3))
+        }
+    }
+}
+
+priv fn access_switch(mut v:ui.View<Msg>,key:str,title:str,checked:bool,op:u64) {
+    v.row(key,ui.Box {w:.Hug,gap:7.0,align:.Center}) {mut v =>
+        txt(mut v,"label",title,12.5,if checked {WHITE} else {SOFT},true)
+        dracula.toggle(mut v,"toggle",title,checked,.Access(op),dracula.ToggleSpec {
+            on:rgb(LILAC),off:rgb(0x414151),thumb:rgb(if checked {0x221b44} else {0xb6b5c7}),
+            size:ui.Size {w:34.0,h:20.0},hit_height:34.0
+        })
+    }
+}
+
+priv fn access_empty(mut v:ui.View<Msg>,s:State) {
+    let a=s.access
+    let l=s.lang
+    v.col("start",ui.Box {h:.Fill,gap:14.0,align:.Center,justify:.Center}) {mut v =>
+        let title=if !s.live {dracula.tr(l,"Proxy stopped","代理已停止","代理已停止")}
+            else if a.source==0 {dracula.tr(l,"Connection logs unavailable","此核心未提供連線日誌","此内核未提供连接日志")}
+            else {dracula.tr(l,"See where each connection goes","查看每筆連線的去向","查看每条连接的去向")}
+        txt(mut v,"title",title,19.0,WHITE,true)
+        if !s.live {
+            txt(mut v,"body",dracula.tr(l,"Start the local proxy to record connections.","啟動本機代理後，即可記錄新連線。","启动本地代理后，即可记录新连接。"),14.0,SOFT,false)
+            button(mut v,"home","home",t(l,"回到總覽"),false,.Go(0))
+        } else if a.source==1 {
+            txt(mut v,"body",dracula.tr(l,"Records source, destination and route in memory only.","只在記憶體記錄來源、目的地和分流結果。","只在内存记录来源、目的地和分流结果。"),14.0,SOFT,false)
+            txt(mut v,"retention",dracula.tr(l,"Last 512 connections. Leaving this tab clears them.","保留最近 512 筆，離開此分頁就會清除。","保留最近 512 条，离开此页即清除。"),13.0,SOFT,false)
+            button(mut v,"record","",dracula.tr(l,"Start recording","開始記錄","开始记录"),true,.Access(2))
+        }
+    }
+}
+
+priv fn access_cell(mut v:ui.View<Msg>,id:str,value:str,width:f32,ink:u32,emphasis:bool) {
+    v.row(id,ui.Box {w:.Fixed(width),align:.Center}) {mut v =>
+        home_fit(mut v,"content",value,width-6.0,13.0,ink,emphasis)
+    }
+}
+
+fn access_panel(mut v:ui.View<Msg>,s:State,w:f32) {
+    let a=s.access
+    let l=s.lang
+    let n=a.rows.len()
+    v.col("access",ui.Box {h:.Fill,gap:10.0,pad:ui.Insets.all(16.0),style:panel(mut v)}) {mut v =>
+        if a.source<2 {access_empty(mut v,s);return}
+        v.row("tools",ui.Box {align:.Center,gap:10.0,h:.Fixed(36.0)}) {mut v =>
+            let spec=input_spec(mut v)
+            spec.h=.Fixed(35.0)
+            let hint=dracula.tr(l,"Filter by regex","篩選時間、網域或出口，支援正規表示式","筛选时间、域名或出口，支持正则表达式")
+            v.field("query",hint,a.query,spec) {move text=>.AccessFind(move text)}
+            if !a.query.is_empty() {quick_icon(mut v,"reset","close",t(l,"清除"),.AccessFind(""))}
+            if n>0 {quick_icon(mut v,"copy","copy",t(l,"複製結果"),.AccessCopy(512))}
+            if a.count>0 {quick_icon(mut v,"clear","trash",t(l,"清除全部"),.Access(6))}
+            if !a.auto {quick_icon(mut v,"reload","refresh",dracula.tr(l,"Refresh","更新","刷新"),.Access(7))}
+            access_switch(mut v,"auto",dracula.tr(l,"Auto refresh","自動更新","自动刷新"),a.auto,4)
+            access_switch(mut v,"follow",dracula.tr(l,"Follow latest","跟隨最新","跟随最新"),a.follow,5)
+        }
+        let time=114.0
+        let peer=if w>=900.0 {172.0} else {140.0}
+        let channel=if w>=900.0 {104.0} else {74.0}
+        let exit=if w>=900.0 {140.0} else {90.0}
+        let dest=w-62.0-time-peer-channel-exit
+        v.row("columns",ui.Box {h:.Fixed(34.0),align:.Center,pad:ui.Insets.xy(10.0,0.0),style:fill(mut v,0x272835,7.0)}) {mut v =>
+            access_cell(mut v,"time",dracula.tr(l,"Time · UTC","時間 · UTC","时间 · UTC"),time,SOFT,true)
+            access_cell(mut v,"peer",dracula.tr(l,"Source","來源","来源"),peer,SOFT,true)
+            access_cell(mut v,"in",dracula.tr(l,"Inbound","入口","入口"),channel,SOFT,true)
+            access_cell(mut v,"target",dracula.tr(l,"Destination","目的地","目的地"),dest,SOFT,true)
+            access_cell(mut v,"exit",dracula.tr(l,"Outbound","出口","出口"),exit,SOFT,true)
+        }
+        if n==0 {
+            let hint=if a.invalid {dracula.tr(l,"Invalid regex or pattern too long","正規表示式無效或過長","正则表达式无效或过长")}
+                else if !a.auto {dracula.tr(l,"Auto refresh is paused","已暫停自動更新","已暂停自动刷新")}
+                else if a.count>0 {dracula.tr(l,"No matching connections","沒有符合條件的連線","没有匹配的连接")}
+                else {dracula.tr(l,"Waiting for traffic on 127.0.0.1:${s.port}","正在等候經過 127.0.0.1:${s.port} 的連線","正在等待经过 127.0.0.1:${s.port} 的连接")}
+            v.col("empty",ui.Box {h:.Fill,align:.Center,justify:.Center}) {mut v =>
+                txt(mut v,"hint",hint,14.0,if a.invalid {0xffaaa8} else {SOFT},true)
+            }
+        } else {
+            let style=v.style(ui.Style {hover_bg:.Some(rgb(0x2b2c3c)),radius:5.0})
+            v.scroll("entries",ui.Box {h:.Fill}) {mut v =>
+                for i in 0u64..n {
+                    let r=a.rows[i]
+                    let name=std.text.lower(r.outbound)
+                    let tint=if name=="direct" {GREEN} else if name=="block" || name=="reject" {0xffaaa8u32} else {LILAC}
+                    v.row_ix(i,ui.Box {h:.Fixed(28.0),align:.Center,pad:ui.Insets.xy(10.0,0.0),style}) {mut v =>
+                        access_cell(mut v,"time",r.stamp,time,SOFT,false)
+                        access_cell(mut v,"peer",r.peer,peer,SOFT,false)
+                        access_cell(mut v,"in",r.inbound,channel,SOFT,false)
+                        access_cell(mut v,"target",r.target,dest,WHITE,false)
+                        access_cell(mut v,"exit",r.outbound,exit,tint,true)
+                    }
+                    let label=dracula.tr(l,"Copy","複製","复制")
+                    dracula.activate(mut v,"${label} ${r.target}",.AccessCopy(i))
+                }
+            }
+        }
+        divider(mut v,"border")
+        v.row("footer",ui.Box {align:.Center,gap:10.0}) {mut v =>
+            txt(mut v,"count","${n} / ${a.count}",12.5,WHITE,true)
+            let tip=if a.source==3 {dracula.tr(l,"Sampled every 750 ms. Short connections can be missed.","每 750 毫秒取樣，可能漏掉短連線。","每 750 毫秒采样，可能漏掉短连接。")}
+                else {dracula.tr(l,"Click a row to copy it.","按一下即可複製整行。","点击即可复制整行。")}
+            txt(mut v,"hint",tip,12.5,SOFT,false)
+            v.space()
+            txt(mut v,"privacy",dracula.tr(l,"In memory · last 512","僅存於記憶體 · 最近 512 筆","仅存于内存 · 最近 512 条"),12.5,SOFT,false)
+        }
+    }
+}

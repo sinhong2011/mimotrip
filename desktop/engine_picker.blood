@@ -1,0 +1,67 @@
+namespace mimotrip
+
+// The host reports the executable search separately from protocol validation.
+// Only Xray, sing-box and mihomo have entries in the component catalogue.
+fn engine_status(s:State,i:u64,found:bool)->str {
+    let l=s.lang
+    if !found {
+        if i==4 {return dracula.tr(l,"Missing · Reinstall","未找到，請重裝","未找到，请重装")}
+        return dracula.tr(l,"Missing → Setup","未找到 → 下載元件","未找到 → 下载组件")
+    }
+    if s.tun && (i==1 || i==4) {return dracula.tr(l,"Turn off TUN","請先關閉 TUN","请先关闭 TUN")}
+    if s.observing && i>1 {return dracula.tr(l,"Xray required","觀察需用 Xray","观察需用 Xray")}
+    if s.engine==i {return dracula.tr(l,"Selected","已選用","已选用")}
+    if i==0 {return dracula.tr(l,"Match protocol","依協定選擇","按协议选择")}
+    if i==4 {return dracula.tr(l,"Built in","內建","内置")}
+    dracula.tr(l,"Detected","已偵測到","已检测到")
+}
+
+fn engine_picker(mut v:ui.View<Msg>,s:State) {
+    let l=s.lang
+    v.col("core",ui.Box {pad:ui.Insets.all(20.0),gap:14.0,style:panel(mut v)}) {mut v =>
+        // Put the count next to the title. Let the complete, localized host
+        // warning wrap independently without leaving an orphaned divider.
+        let parts=s.core_hint.split("  ·  ")
+        let hint=if parts.len()>2 {"${parts[1]} ${parts[2]}"}
+            else if parts.len()>1 {parts[1].clone()} else {s.core_hint.clone()}
+        v.row("head",ui.Box {align:.Center,gap:12.0}) {mut v =>
+            mark(mut v,"chip",0x302c4c,LILAC)
+            v.col("copy",ui.Box {w:.Fill,gap:5.0}) {mut v =>
+                v.row("title",ui.Box {align:.Center,gap:10.0}) {mut v =>
+                    txt(mut v,"name","Mimo Engine",16.0,WHITE,true)
+                    v.describe_heading()
+                    if parts.len()>1 {txt(mut v,"count",parts[0],12.5,LILAC,true)}
+                }
+                let st=v.style(ui.Style {color:.Some(rgb(SOFT)),font:ui.Font.sized(13.0,ui.FACE_REGULAR)})
+                v.text_box("hint",hint,.Fill,.Hug,st)
+            }
+            button(mut v,"packages","",t(l,"下載元件"),false,.Confirm(70))
+            button(mut v,"refresh","refresh",t(l,"重新檢查"),false,.Run(11))
+        }
+        let names: [str;5] = [t(l,"自動選擇"),"Xray-core","sing-box","mihomo","Rust Lite"]
+        v.row("picker",ui.Box {gap:7.0}) {mut v =>
+            for i in 0u64..5u64 {
+                let found=i==0 || (s.engines.len()>i && s.engines[i]==1)
+                let active=found && s.engine==i
+                let status=engine_status(s,i,found)
+                let style=v.style(ui.Style {radius:13.0,bg:.Some(rgb(if active {LILAC} else {0x292938})),
+                    hover_bg:.Some(rgb(if active {0xc4bcff} else {0x373849}))})
+                v.col_ix(i,ui.Box {h:.Fixed(60.0),w:.Fill,align:.Center,justify:.Center,gap:4.0,style}) {mut v =>
+                    v.row("title",ui.Box {w:.Hug,align:.Center,gap:6.0}) {mut v =>
+                        if active {icon(mut v,"check",rgb(0x231e3a))}
+                        else if found {dot(mut v,GREEN)}
+                        txt(mut v,"label",names[i],13.0,if active {0x231e3a} else {WHITE},true)
+                    }
+                    txt(mut v,"status",status,12.0,if active {0x322956} else if found {SOFT} else {LILAC},false)
+                }
+                let label="${names[i]}, ${status}"
+                if found {dracula.activate(mut v,label,.RuleOp(29,i),.Radio(active))}
+                else if i==4 {
+                    let again=t(l,"重新檢查")
+                    dracula.activate(mut v,"${label}, ${again}",.Run(11))
+                }
+                else {dracula.activate(mut v,label,.Confirm(70))}
+            }
+        }
+    }
+}

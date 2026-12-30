@@ -1,0 +1,69 @@
+namespace mimotrip
+
+struct DnsEditor {
+    open:bool=false
+    tracked:bool=false
+    custom:bool=false
+    bootstrap:str=""
+    proxy:str=""
+    direct:str=""
+    suffixes:str=""
+}
+
+fn dns_summary(mut v:ui.View<Msg>,s:State) {
+    v.col("network",ui.Box {pad:ui.Insets.all(20.0),gap:14.0,style:panel(mut v)}) {mut v =>
+        v.row("dns",ui.Box {gap:12.0,align:.Center}) {mut v =>
+            heading(mut v,"target",dracula.tr(s.lang,"TUN DNS","TUN 域名解析","TUN 域名解析"),
+                if s.dns.custom {dracula.tr(s.lang,"Custom DoH · sing-box / mihomo","自訂 DoH · sing-box / mihomo","自定义 DoH · sing-box / mihomo")}
+                else {dracula.tr(s.lang,"Cloudflare DoH · sing-box / mihomo","Cloudflare DoH · sing-box / mihomo","Cloudflare DoH · sing-box / mihomo")})
+            v.space()
+            button(mut v,"edit","pencil",t(s.lang,"編輯"),false,.DnsAction(0))
+        }
+        divider(mut v,"line")
+        setting(mut v,"track",dracula.tr(s.lang,"Connection management","連線管理","连接管理"),
+            dracula.tr(s.lang,"Rust Lite uses a private pipe. sing-box and mihomo use an authenticated local API.","Rust Lite 使用私人管道，sing-box 及 mihomo 使用需驗證的本機 API。","Rust Lite 使用私有管道，sing-box 和 mihomo 使用需验证的本地 API。"),
+            s.dns.tracked,s.live || s.busy || s.preview,.DnsAction(4))
+        let note=if s.busy {t(s.lang,"請等待目前工作完成")}
+            else if s.live {dracula.tr(s.lang,"Session only. Stop the proxy to change this setting.","僅本次使用。停止代理後可修改。","仅本次使用。停止代理后可修改。")}
+            else {dracula.tr(s.lang,"Session only. View connections in Map or Inspector.","僅本次使用。在路線地圖或請求檢視查看連線。","仅本次使用。在路线地图或请求查看中查看连接。")}
+        txt(mut v,"note",note,12.5,MUTED,false)
+    }
+}
+
+fn dns_editor(mut v:ui.View<Msg>,s:State) {
+    v.col("dnsEditor",ui.Box {pad:ui.Insets.all(20.0),gap:14.0,style:panel(mut v)}) {mut v =>
+        v.row("head",ui.Box {gap:12.0,align:.Center}) {mut v =>
+            heading(mut v,"target","TUN · DNS over HTTPS",dracula.tr(s.lang,"Public IPv4 with a valid TLS certificate for the IP · /dns-query","公用 IPv4 須有對應 IP 的有效 TLS 憑證 · /dns-query","公网 IPv4 须有对应 IP 的有效 TLS 证书 · /dns-query"))
+            v.space()
+            button(mut v,"back","",t(s.lang,"取消"),false,.DnsAction(1))
+            if !s.busy && !s.live {button(mut v,"save","check",t(s.lang,"套用"),true,.DnsAction(2))}
+        }
+        divider(mut v,"divide")
+        let labels=[dracula.tr(s.lang,"Node bootstrap","節點域名","节点域名"),dracula.tr(s.lang,"Proxy DNS","代理 DNS","代理 DNS"),dracula.tr(s.lang,"Direct DNS","直連 DNS","直连 DNS")]
+        let values=[s.dns.bootstrap.clone(),s.dns.proxy.clone(),s.dns.direct.clone()]
+        let hints=[dracula.tr(s.lang,"Direct · resolves node hostnames only","直連，只解析節點主機名稱","直连，只解析节点主机名"),
+            dracula.tr(s.lang,"Through the main node in Global and Rule modes","全域及規則模式預設經主節點解析","全局及规则模式默认经主节点解析"),
+            dracula.tr(s.lang,"Direct mode and the exceptions below","直連模式及下列例外網域","直连模式及下列例外域名")]
+        for i in 0u64..3u64 {
+            v.row_ix(i,ui.Box {align:.Center,gap:12.0}) {mut v =>
+                v.col("label",ui.Box {w:.Fixed(135.0)}) {mut v=>txt(mut v,"value",labels[i],13.5,WHITE,true)}
+                v.col("server",ui.Box {w:.Fixed(192.0)}) {mut v=>
+                    let spec=input_spec(mut v)
+                    v.field("ip","1.1.1.1",values[i],spec) {move t=>.DnsInput(i,move t)}
+                }
+                txt(mut v,"hint",hints[i],12.5,SOFT,false)
+            }
+        }
+        divider(mut v,"exceptions")
+        txt(mut v,"title",dracula.tr(s.lang,"Direct DNS exceptions · Rule mode only","直連解析例外 · 只限規則模式","直连解析例外 · 仅限规则模式"),14.0,WHITE,true)
+        let spec=input_spec(mut v)
+        v.field("suffixes","example.org, internal.example",s.dns.suffixes,spec) {move t=>.DnsInput(3,move t)}
+        txt(mut v,"help",dracula.tr(s.lang,"Includes subdomains. These lookups bypass the proxy, independently of traffic rules.","包含子網域。這些查詢會繞過代理，與網站流量的分流規則分開處理。","包含子域名。这些查询会绕过代理，与网站流量的分流规则分开处理。"),13.0,0xf6c894,false)
+        txt(mut v,"privacy",dracula.tr(s.lang,"No ISP DNS fallback. Leave blank to send all Rule mode lookups through the main node.","不會改用系統 DNS。留空可讓規則模式的網站查詢全部經主節點。","不会改用系统 DNS。留空可让规则模式的网站解析全部经主节点。"),12.5,SOFT,false)
+        v.row("footer",ui.Box {gap:10.0,align:.Center}) {mut v =>
+            if !s.busy && !s.live {button(mut v,"reset","refresh",dracula.tr(s.lang,"Restore defaults","恢復預設","恢复默认"),false,.DnsAction(3))}
+            txt(mut v,"info",if s.live || s.busy {dracula.tr(s.lang,"Stop the proxy to edit.","請先停止代理再修改。","请先停止代理再修改。")}
+                else {dracula.tr(s.lang,"Applies on the next TUN start. Save to the vault to keep changes.","下次啟動 TUN 時生效。請另存至保險庫以保留變更。","下次启动 TUN 时生效。请另存至保险库以保留更改。")},12.5,MUTED,false)
+        }
+    }
+}

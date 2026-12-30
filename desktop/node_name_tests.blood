@@ -1,0 +1,90 @@
+namespace mimotrip
+
+test "Connection card expands the current name in place while connected" {
+    provide { Proxy, ui.WindowHost } {
+        let root=ui.key("app").child("main").child("stats").child("hero")
+        let body=root.child("content")
+        let name=body.child("name")
+        let example="B2 香港站 - ARM1-abcdefgh"
+        let sh=ui.FakeShell {}
+        for width in [1010.0f32,1272.0f32,1680.0f32] {
+            let scene=ui.Scene.open<Msg>(512,width,762.0)
+            for lang in [dracula.Locale.ZhHant,dracula.Locale.En,dracula.Locale.ZhHans] {
+                let s=State {lang,count:1,title:example.clone(),spec:"VLESS  ·  TCP  ·  REALITY",
+                    live:true,busy:true,mode:1,ready:true}
+                for text in ["HK",example.clone(),"香港🚀".repeat(28),"Z".repeat(254)] {
+                    s.title=text.clone()
+                    scene.invalidate()
+                    let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+                    let card=scene.rect_of(root) ?? ui.Rect.zero()
+                    let preview=scene.rect_of(name) ?? ui.Rect.zero()
+                    let desc=scene.rect_of(body.child("desc")) ?? ui.Rect.zero()
+                    let power=scene.rect_of(body.child("action")) ?? ui.Rect.zero()
+                    assert preview.w>0.0 && preview.x+preview.w<card.x+card.w*0.61
+                    assert preview.y+preview.h<=desc.y && desc.y+desc.h<=power.y
+                    assert power.h>0.0 && power.y+power.h<=card.y+card.h
+                    if text==example {
+                        let show=dracula.tr(lang,"Show full node name","查看完整節點名稱","查看完整节点名称")
+                        // The testing speech helper replaces each non-ASCII byte with '?'.
+                        let expected="${show} · ${example}"
+                        assert scene.a11y.node(name) is .Some(node) && node.label_len.to_u64()==expected.len()
+                        assert scene.a11y.speak(name).contains("ARM1-abcdefgh")
+                    }
+                    assert dracula.testing.click(mut scene,mut s,name,draw,
+                        |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+                    assert s.full_name && s.page==0 && s.live && s.busy && s.transfer.phase==0
+                    scene.invalidate()
+                    let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+                    let area=scene.rect_of(body.child("name-detail")) ?? ui.Rect.zero()
+                    let label=scene.rect_of(body.child("name-detail").child("title")) ?? ui.Rect.zero()
+                    let copy=scene.rect_of(body.child("status").child("copy-name")) ?? ui.Rect.zero()
+                    let action=scene.rect_of(body.child("action")) ?? ui.Rect.zero()
+                    assert area.h>30.0 && label.h>0.0 && area.y+area.h<=action.y
+                    assert copy.w>0.0 && copy.y+copy.h<=area.y
+                    assert (action.y-power.y).abs()<0.01 && (action.x-power.x).abs()<0.01
+                    if text.len()>200 {assert label.h>36.0}
+                    assert dracula.testing.click(mut scene,mut s,body.child("status").child("close-name"),draw,
+                        |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+                    assert !s.full_name && s.live && s.page==0 && s.transfer.phase==0
+                }
+                s.mode=2
+                scene.invalidate()
+                let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+                assert scene.rect_of(name) is .None
+                s.mode=1
+                s.count=0
+                scene.invalidate()
+                let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+                assert scene.rect_of(name) is .None
+            }
+        }
+    }
+}
+
+test "Selected node, list and read-only sharing preview keep a long identical name" {
+    provide { Proxy, ui.WindowHost } {
+        let scene=ui.Scene.open<Msg>(512,1010.0,696.0)
+        let sh=ui.FakeShell {}
+        action(10,0,"")
+        defer action(10,0,"")
+        let scheme="vless"
+        let body="abcdef".repeat(14)
+        let name="Gateway-${body}-East"
+        action(1,0,"${scheme}://sample@one.test:443#${name}")
+        let deadline=Proxy.number(91)+5000
+        while Proxy.number(4)==1 && Proxy.number(91)<deadline {action(0,0,"")}
+        let s=State {}
+        refresh(mut s)
+        assert s.title==name && s.items.len()==1 && s.items[0].name==name
+        send(mut scene,mut s,.ShowName(true))
+        assert s.full_name
+        send(mut scene,mut s,.NodeInfo(0))
+        assert !s.full_name && s.transfer.phase==6 && s.transfer.code.name==name
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let head=ui.key("app").child("main").child("transfer-6").child("node").child("head")
+        let label=scene.rect_of(head.child("summary").child("title")) ?? ui.Rect.zero()
+        let copy=scene.rect_of(head.child("copy-name")) ?? ui.Rect.zero()
+        assert label.h>26.0 && copy.w>0.0 && label.x+label.w<=copy.x
+        send(mut scene,mut s,.Config(.Close))
+    }
+}

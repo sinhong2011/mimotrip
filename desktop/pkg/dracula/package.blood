@@ -1,6 +1,6 @@
 Package {
     name: "dracula"
-    version: "0.1.0"
+    version: "0.5.0"
     caps: []
     deps: [
         Dep { name: "motion", source: .Blood }

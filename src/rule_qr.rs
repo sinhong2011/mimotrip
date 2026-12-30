@@ -85,6 +85,7 @@ fn decode(input: &str) -> Result<(QrPreview, Vec<String>), &'static str> {
     let target = |tag: &str| TARGETS.iter().position(|&s| s == tag).ok_or(INVALID);
     let other = target(&payload.fallback)?;
     let group = List {
+        binding: None,
         before_manual: None,
         name: payload.name,
         enabled: true,

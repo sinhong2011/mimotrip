@@ -1,0 +1,141 @@
+namespace mimotrip
+
+test "WebDAV backup, preview and schedule actions fit the smallest desktop" {
+    let scene=ui.Scene.open<Msg>(256,1010.0,696.0)
+    let sh=ui.FakeShell {}
+    let main=ui.key("app").child("main")
+    let body=main.child("body-4")
+    let root=body.child("webdav")
+    for lang in [dracula.Locale.En,dracula.Locale.ZhHant,dracula.Locale.ZhHans] {
+        let s=State {page:4,lang,count:1,saved:true,unlocked:true}
+        scene.invalidate()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let entry=scene.rect_of(body.child("dav").child("open")) ?? ui.Rect.zero()
+        assert entry.w>0.0 && entry.x+entry.w<=1010.0 && entry.y+entry.h<=696.0
+        s.dav.open=true
+        scene.invalidate()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let upload=scene.rect_of(root.child("actions").child("upload")) ?? ui.Rect.zero()
+        assert upload.w>0.0 && upload.x+upload.w<=1010.0 && upload.y+upload.h<=696.0
+        s.dav=DavPanel {open:true,preview:true,status:3,nodes:true,rules:true,confirm:true,ticket:true,counts:[10,1,0,512,16,30,4,1]}
+        scene.invalidate()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let restore=scene.rect_of(root.child("select").child("apply")) ?? ui.Rect.zero()
+        let overwrite=scene.rect_of(root.child("other").child("overwrite")) ?? ui.Rect.zero()
+        assert restore.w>0.0 && restore.x+restore.w<=1010.0 && restore.y+restore.h<=696.0
+        assert overwrite.w>0.0 && overwrite.x+overwrite.w<=1010.0 && overwrite.y+overwrite.h<=696.0
+        s.page=2
+        s.remote=true
+        s.feeds=FeedSchedule {armed:true,failed:true,hours:3,suggested:3}
+        scene.invalidate()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let due=scene.rect_of(main.child("body-2").child("current").child("timer").child("due")) ?? ui.Rect.zero()
+        assert due.w>0.0 && due.x+due.w<=1010.0 && due.y+due.h<=696.0
+    }
+}
+
+test "WebDAV never requests a plaintext URL or retains credentials on navigation" {
+    provide { Proxy, ui.WindowHost } {
+        let s=State {}
+        let scene=ui.Scene.open<Msg>(256,1010.0,696.0)
+        send(mut scene,mut s,.Go(4))
+        send(mut scene,mut s,.Dav(0))
+        send(mut scene,mut s,.DavField(0,"http://invalid.test/file"))
+        send(mut scene,mut s,.DavField(1,"user"))
+        send(mut scene,mut s,.DavSecret(false,ui.FieldChange {operation:.Paste,text:"secret",selection:.{}}))
+        send(mut scene,mut s,.DavSecret(true,ui.FieldChange {operation:.Paste,text:"backup password",selection:.{}}))
+        assert s.dav.password.mask.value=="•".repeat(6)
+        assert s.dav.phrase.mask.value=="•".repeat(15)
+        send(mut scene,mut s,.Dav(2))
+        assert s.dav.status==10 && !s.dav.preview
+        assert s.dav.password.password.is_empty() && s.dav.phrase.password.is_empty()
+        send(mut scene,mut s,.DavSecret(false,ui.FieldChange {operation:.Paste,text:"secret",selection:.{}}))
+        send(mut scene,mut s,.Go(2))
+        assert !s.dav.open && s.dav.password.password.is_empty() && s.dav.user.is_empty()
+    }
+}
+
+test "WebDAV device sync and desktop backups use different commands and reset permissions" {
+    provide { Proxy, ui.WindowHost } {
+        assert dav_request(true,2)==76211 && dav_request(true,3)==76210
+        assert dav_request(true,4)==76212 && dav_request(true,7)==76213
+        assert dav_request(false,2)==76201 && dav_request(false,3)==76200
+        assert dav_request(false,4)==76202 && dav_request(false,7)==76203
+        let s=State {}
+        let scene=ui.Scene.open<Msg>(256,1010.0,696.0)
+        send(mut scene,mut s,.Go(4))
+        send(mut scene,mut s,.Dav(0))
+        assert s.dav.portable && s.dav.scope==2
+        send(mut scene,mut s,.Dav(14))
+        assert s.dav.scope==3
+        send(mut scene,mut s,.DavField(0,"https://example.org/dav/file.mimosync"))
+        send(mut scene,mut s,.DavField(1,"sample"))
+        send(mut scene,mut s,.DavSecret(true,ui.FieldChange {operation:.Paste,text:"sample passphrase",selection:.{}}))
+        send(mut scene,mut s,.Dav(12))
+        assert !s.dav.portable && s.dav.scope==2 && s.dav.open
+        assert s.dav.phrase.password.is_empty() && s.dav.url.is_empty() && s.dav.user.is_empty()
+        send(mut scene,mut s,.Dav(14))
+        assert s.dav.scope==2
+        send(mut scene,mut s,.Dav(11))
+        assert s.dav.portable && s.dav.open && s.dav.scope==2
+        send(mut scene,mut s,.Dav(1))
+    }
+}
+
+test "WebDAV remote overwrite requires a validated preview, explicit scope and fresh confirmation" {
+    provide { Proxy } {
+        let q=DavPanel {open:true,status:3,preview:true,rules:true}
+        dav_action(mut q,8)
+        assert !q.replacing
+        dav_action(mut q,4)
+        assert !q.confirm
+        dav_action(mut q,7)
+        assert q.confirm
+        dav_action(mut q,5)
+        assert q.nodes && !q.confirm
+        q.ticket=true
+        dav_action(mut q,8)
+        assert q.replacing && !q.confirm
+        dav_action(mut q,4)
+        assert q.confirm
+        dav_action(mut q,14)
+        assert q.scope==3 && !q.confirm
+        dav_action(mut q,4)
+        assert q.confirm
+        dav_action(mut q,9)
+        assert !q.replacing && !q.confirm && q.scope==2
+        dav_action(mut q,12)
+        assert q.portable
+    }
+}
+
+test "WebDAV check, create and replace actions stay visible in three languages" {
+    let scene=ui.Scene.open<Msg>(256,1010.0,696.0)
+    let sh=ui.FakeShell {}
+    let root=ui.key("app").child("main").child("body-4").child("webdav")
+    for lang in [dracula.Locale.En,dracula.Locale.ZhHant,dracula.Locale.ZhHans] {
+        for portable in [false,true] {
+            let s=State {page:4,lang,dav:DavPanel {open:true,portable,status:10,scope:3}}
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let check=scene.rect_of(root.child("actions").child("download")) ?? ui.Rect.zero()
+            let create=scene.rect_of(root.child("actions").child("upload")) ?? ui.Rect.zero()
+            assert check.w>0.0 && create.w>0.0 && check.h==create.h
+            assert check.y+check.h<=660.0 && check.x+check.w<=1010.0
+            assert create.y+create.h<=660.0 && create.x+create.w<=1010.0
+            assert check.x+check.w<=create.x || create.x+create.w<=check.x
+            s.dav=DavPanel {open:true,portable,preview:true,ticket:true,replacing:true,confirm:true,status:4}
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let replace=scene.rect_of(root.child("actions").child("replace")) ?? ui.Rect.zero()
+            assert replace.w>0.0 && replace.y+replace.h<=660.0 && replace.x+replace.w<=1010.0
+            s.dav=DavPanel {open:true,portable,preview:true,ticket:false,rules:true,confirm:true,status:3,counts:[0,0,1,0,0,12,0,1]}
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let nodes=scene.rect_of(root.child("select").child("nodes")) ?? ui.Rect.zero()
+            let apply=scene.rect_of(root.child("select").child("apply")) ?? ui.Rect.zero()
+            let update=scene.rect_of(root.child("other").child("overwrite")) ?? ui.Rect.zero()
+            assert (nodes.w==0.0)==portable && update.w==0.0 && apply.w>0.0
+        }
+    }
+}

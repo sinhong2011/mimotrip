@@ -188,15 +188,14 @@ priv fn transfer_receive(mut v:ui.View<Msg>,s:State,w:f32) {
 priv fn node_transfer(mut v:ui.View<Msg>,s:State,w:f32) {
     let q = s.transfer
     let l = s.lang
-    let name = dracula.fit_font(mut v,q.code.name,ui.Font.sized(19.0,ui.FACE_SEMIBOLD),w-315.0)
     v.row("head",ui.Box {gap:12.0,align:.Center}) {mut v =>
         mark(mut v,"nodes",0x302c4c,LILAC)
-        v.col("summary",ui.Box {gap:4.0}) {mut v =>
-            txt(mut v,"title",name,19.0,WHITE,true)
+        v.col("summary",ui.Box {w:.Fill,gap:4.0}) {mut v =>
+            full_node_label(mut v,q.code.name,19.0)
             v.describe_heading()
             txt(mut v,"type",q.spec,13.0,SOFT,true)
         }
-        v.space()
+        quick_icon(mut v,"copy-name","copy",copy_name_label(l),.CopyName)
         button(mut v,"close","",dracula.tr(l,"Done","完成","完成"),false,.Config(.Close))
     }
     if !q.error.is_empty() {dracula.notice(mut v,dracula.palette(true),"error",q.error,.Error)}

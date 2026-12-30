@@ -11,6 +11,6 @@
 ## 建置來源
 
 - Rust 使用 Cargo.lock，Blood 版本及各平台的檔案雜湊固定在 tools/fetch-blood.py。每次都從目前提交編譯桌面應用程式、命令列和獨立 UI。
-- tools/pack-minimal.py 的 --runtime 模式核對 v0.3.1 三個封包的固定 SHA-256，再取用既有的 Rust Lite、執行環境與隨附授權。需要更新這些相依項目時，請同時審核來源、雜湊與授權。其他核心及 Geo 資料維持按需安裝。
+- tools/pack-minimal.py 的 --runtime 模式核對 v0.3.1 三個封包的固定 SHA-256，取用執行環境與隨附授權。正式桌面建置使用 Rust 1.96.0 執行 `python tools/rust-lite.py cli --output target/rust-lite`，封裝時加入 `--rust-lite-bin target/rust-lite` 替換內建核心、對應原始碼與授權。省略此選項的舊封裝不支援 Rust Lite 連線管理。需要更新這些相依項目時，請同時審核來源、雜湊與授權。其他核心及 Geo 資料維持按需安裝。
 - Windows 使用 Inno Setup（6.3+ 或 7）建立目前使用者的安裝程式。macOS 驗證 App 的簽章並建立含 Applications 捷徑的 DMG。這條工作流程沒有 Windows 發行憑證或 Apple 公證金鑰。Linux 以 dpkg-shlibdeps 推導安裝依賴。
 - 本機可執行 python3 tools/installer/release.py --tag vX.Y.Z --assets 資料夾 產生下載檔的 SHA-256。該資料夾只可有六個指定檔案及校驗碼。

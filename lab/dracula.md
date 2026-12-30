@@ -27,7 +27,7 @@
 
 ## 測試結果
 
-Blood 0.0.26，Windows x64 和 Apple M1 Pro（macOS 27.3、arm64）。兩平台先用原版通過 2 個 MimoTrip 原生測試，再用接入版通過 3 個 app 測試和 18 個 Dracula 測試。獨立 Dracula workspace 在 Windows 通過 24 項，Mac 通過 23 項，略過 1 項 Windows 系統匣測試。詳細值見測試數據。
+Blood 0.0.26，Windows x64 和 Apple M1 Pro（macOS 27.3、arm64）。兩平台先用原版通過 2 個 MimoTrip 原生測試，再用接入版通過 3 個 app 測試和 18 個 Dracula 測試。獨立 Dracula workspace 在 Windows 通過 24 項，Mac 通過 23 項，略過 1 項 Windows 系統匣測試。
 
 ### 固定 Rust 靜態庫的前後對照
 

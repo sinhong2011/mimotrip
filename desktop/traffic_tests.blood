@@ -1,0 +1,149 @@
+namespace mimotrip
+
+test "the live window can fall quiet without losing totals or reporting an idle meter" {
+    let s=State {live:true,measuring:true,meter_status:1,up_total:"1 MB",down_total:"0 B"}
+    assert !traffic_quiet(s)
+    for _ in 0u64..32u64 {s.up_plot.push(0);s.down_plot.push(0)}
+    assert traffic_quiet(s) && traffic_state(s)==.Active
+    s.up_plot[0]=1
+    assert !traffic_quiet(s)
+    s.up_plot[0]=0
+    s.down_plot[31]=1
+    assert !traffic_quiet(s)
+    s.down_plot[31]=0
+    s.meter_status=2
+    assert !traffic_quiet(s)
+    s.meter_status=1
+    s.up_total="0 B"
+    assert !traffic_quiet(s) && traffic_state(s)==.Idle
+}
+
+test "traffic bars reserve the axis gap and stay inside the plot even in a wide window" {
+    for count in [7u64,30u64,32u64] {
+        for width in [733.0f32,867.0f32,3480.0f32] {
+            let size=ui.Size {w:width,h:if count==32 {175.0} else {130.0}}
+            let mid=size.h*0.5
+            for i in 0u64..count {
+                let a=traffic_rect(size,count,i,1.0,true)
+                let b=traffic_rect(size,count,i,1.0,false)
+                assert a.x>0.0 && a.x+a.w<width && a.w<=28.0 && a.x==b.x && a.w==b.w
+                assert a.y==4.0 && b.y+b.h==size.h-4.0
+                assert a.y+a.h==mid-2.0 && b.y==mid+2.0
+                assert traffic_rect(size,count,i,0.0,false).h==0.0
+                assert traffic_rect(size,count,i,0.25,true).h==a.h*0.25
+                let tiny=traffic_rect(size,count,i,0.001,false)
+                assert tiny.h>0.0 && tiny.h<1.0 && tiny.y>=mid+2.0
+            }
+        }
+    }
+}
+
+test "traffic bars suppress zero and incomplete samples and fit the stroke budget" {
+    let c=ui.canvas.Ctx.new(ui.Rect.new(0.0,0.0,1080.0,175.0),0)
+    let full=[10u64;32]
+    let empty=[0u64;32]
+    paint_traffic(mut c,full,full,32,true)
+    assert c.dropped()==0 && c.len()==32*7+1
+    c.begin()
+    paint_traffic(mut c,empty,full,32,true)
+    assert c.len()==32*5+1
+    c.begin()
+    paint_traffic(mut c,empty,empty,32,true)
+    assert c.len()==32*3+1
+    c.begin()
+    paint_traffic(mut c,full,[],32,true)
+    assert c.len()==32*3+1
+    c.begin()
+    paint_traffic(mut c,full,full,32,false)
+    assert c.len()==32*3+1
+}
+
+test "traffic state distinguishes a first sample, an unavailable meter and a valid idle connection" {
+    for name in ["Rust Lite","Xray-core","sing-box","mihomo"] {
+        let s=State {core_name:name.clone(),port:20480,up_total:"0 B",down_total:"0 B"}
+        assert traffic_state(s)==.Stopped
+        s.live=true
+        assert traffic_state(s)==.Missing
+        s.measuring=true
+        assert traffic_state(s)==.Starting
+        s.meter_status=2
+        assert traffic_state(s)==.Failed
+        s.meter_status=1
+        assert traffic_state(s)==.Idle
+        for lang in [dracula.Locale.ZhHant,dracula.Locale.ZhHans,dracula.Locale.En] {
+            s.lang=lang
+            assert traffic_hint(s,.Idle).contains("127.0.0.1:20480")
+            s.system=true
+            assert !traffic_hint(s,.Idle).contains("127.0.0.1")
+            s.system=false
+            s.tun=true
+            assert !traffic_hint(s,.Idle).contains("127.0.0.1")
+            s.tun=false
+        }
+        // When live rates return to zero the session still has real totals.
+        s.down_total="1 B"
+        assert traffic_state(s)==.Active
+        s.down_total="0 B"
+        s.up_total="1 B"
+        assert traffic_state(s)==.Active
+        s.meter_status=2
+        assert traffic_state(s)==.Failed
+        s.metered=false
+        assert traffic_state(s)==.Off
+    }
+}
+
+test "live charts render ahead of opt-in history and idle proxy guidance fits a small window" {
+    provide { Proxy, ui.WindowHost } {
+        let scene=ui.Scene.open<Msg>(384,1010.0,696.0)
+        let sh=ui.FakeShell {}
+        let root=ui.key("app").child("main")
+        let page=root.child("body-7")
+        let chart=page.child("chart")
+        let header=chart.child("status")
+        let history=page.child("usage")
+        for lang in [dracula.Locale.ZhHant,dracula.Locale.ZhHans,dracula.Locale.En] {
+            let s=State {lang,page:7,core_name:"Xray-core",live:true,measuring:true,meter_status:1,
+                up:"0 B",down:"0 B",up_peak:"0 B",down_peak:"0 B",up_total:"0 B",down_total:"0 B"}
+            for _ in 0u64..32u64 {s.up_plot.push(0);s.down_plot.push(0)}
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let copy=scene.rect_of(header.child("address")) ?? ui.Rect.zero()
+            let hint=scene.rect_of(header.child("copy").child("hint")) ?? ui.Rect.zero()
+            let live=scene.rect_of(chart.child("mirror")) ?? ui.Rect.zero()
+            let card=scene.rect_of(history) ?? ui.Rect.zero()
+            assert copy.w>0.0 && copy.x+copy.w<=1010.0 && hint.w>0.0 && hint.x+hint.w<=copy.x
+            assert live.h>0.0 && live.y+live.h<696.0 && live.y+live.h<card.y
+            assert scene.rect_of(history.child("history")) is .None
+            s.tun=true
+            s.history.active=true
+            s.history.up.push(0)
+            s.history.down.push(0)
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert scene.rect_of(header.child("address")) is .None
+            assert scene.rect_of(history.child("empty-range")) is .Some(_)
+            assert !usage_has_traffic(s.history)
+            s.history.down.push(8192)
+            assert usage_has_traffic(s.history)
+            s.page=0
+            s.down_total="125.5 GB"
+            s.down_peak="1023.9 MB"
+            s.down="1023.9 MB"
+            s.down_plot[31]=1073636966
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let tile=root.child("stats").child("down")
+            let data=tile.child("data")
+            let peak=scene.rect_of(data.child("peak")) ?? ui.Rect.zero()
+            let plot=scene.rect_of(tile.child("plot")) ?? ui.Rect.zero()
+            assert peak.h>0.0 && peak.x+peak.w<=plot.x+plot.w && peak.y+peak.h<=plot.y
+            assert scene.rect_of(data.child("rate").child("u")) is .Some(_)
+            s.meter_status=2
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert scene.rect_of(data.child("peak")) is .None
+            assert scene.rect_of(data.child("rate").child("u")) is .None
+        }
+    }
+}

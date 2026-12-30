@@ -1,0 +1,84 @@
+namespace mimotrip
+
+fn can_show_name(s:State) -> bool {
+    s.page==0 && !s.hidden && s.confirm!=78 && s.count>0 && s.mode!=2 && !s.title.is_empty()
+}
+
+fn copy_name_label(l:dracula.Locale) -> str {
+    dracula.tr(l,"Copy node name","複製節點名稱","复制节点名称")
+}
+
+fn full_node_label(mut v:ui.View<Msg>,name:str,size:f32) {
+    let style=v.style(ui.Style {font:ui.Font.sized(size,ui.FACE_SEMIBOLD),color:.Some(rgb(WHITE))})
+    v.text_box("title",name,.Fill,.Hug,style)
+}
+
+// Prefer two intact parts such as a region and a server identifier. When
+// even two lines can't hold the name, keep both ends visible for comparison.
+struct NameLines {
+    first:str = ""
+    second:str = ""
+    size:f32 = 20.0
+}
+
+fn name_lines(mut v:ui.View<Msg>,title:str,width:f32) -> NameLines {
+    let line=ui.field_single_line(title)
+    if v.measure_text(line,ui.Font.sized(20.0,ui.FACE_SEMIBOLD))<=width {
+        return NameLines {first:move line}
+    }
+    let font=ui.Font.sized(18.0,ui.FACE_SEMIBOLD)
+    if v.measure_text(line,font)<=width {return NameLines {first:move line,size:18.0}}
+    let ends:Vec<u64>=[0]
+    let at=0u64
+    while at<line.len() {
+        at=line.next_grapheme(at)
+        ends.push(at)
+    }
+    let (lo,hi)=(0u64,ends.len()-1)
+    while lo+1<hi {
+        let mid=(lo+hi)/2
+        if v.measure_text(line[0..ends[mid]],font)<=width {lo=mid}
+        else {hi=mid}
+    }
+    let cut=ends[lo]
+    let tail=line[cut..line.len()].trim()
+    if v.measure_text(tail,font)<=width {
+        // Select a natural space near the centre if the suffix fits.
+        let best=lo
+        let score=ends.len()
+        for i in 1u64..lo+1 {
+            if line[ends[i-1]..ends[i]]!=" " {continue}
+            let diff=if i*2>ends.len() {i*2-ends.len()} else {ends.len()-i*2}
+            if diff<score && v.measure_text(line[ends[i]..line.len()],font)<=width {
+                best=i
+                score=diff
+            }
+        }
+        let split=ends[best]
+        return NameLines {first:line[0..split].trim(),second:line[split..line.len()].trim(),size:18.0}
+    }
+    lo=0
+    hi=ends.len()-1
+    while lo+1<hi {
+        let mid=(lo+hi)/2
+        if v.measure_text("…${line[ends[mid]..line.len()]}",font)<=width {hi=mid}
+        else {lo=mid}
+    }
+    NameLines {first:line[0..cut].trim(),second:"…${line[ends[hi]..line.len()]}",size:18.0}
+}
+
+fn hero_name(mut v:ui.View<Msg>,s:State,w:f32) {
+    let width=w*0.58-44.0
+    let lines=name_lines(mut v,s.title,width)
+    let st=v.style(ui.Style {radius:7.0,hover_bg:.Some(ui.Color.from_rgb(0xb3aaff,0.14)),
+        pressed_bg:.Some(ui.Color.from_rgb(0xb3aaff,0.24))})
+    v.row("name",ui.Box {w:.Hug,align:.Center,gap:2.0,style:st}) {mut v =>
+        v.col("lines",ui.Box {w:.Hug,gap:0.0}) {mut v =>
+            txt(mut v,"title",lines.first,lines.size,WHITE,true)
+            if !lines.second.is_empty() {txt(mut v,"continuation",lines.second,lines.size,WHITE,true)}
+        }
+        icon(mut v,"arrow",rgb(0xc9c5fc))
+    }
+    let show=dracula.tr(s.lang,"Show full node name","查看完整節點名稱","查看完整节点名称")
+    dracula.activate(mut v,"${show} · ${s.title}",.ShowName(true))
+}

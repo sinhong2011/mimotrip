@@ -1,6 +1,6 @@
 //! Offline, password-authenticated configuration exchange. No OS settings,
 //! executable core configs, vault state, logs or automatic network requests.
-use base64::prelude::{BASE64_URL_SAFE_NO_PAD as B64, Engine as _};
+use base64::prelude::{BASE64_STANDARD, BASE64_URL_SAFE_NO_PAD as B64, Engine as _};
 use flate2::{
     Compression,
     read::{ZlibDecoder, ZlibEncoder},
@@ -15,9 +15,12 @@ use zeroize::{Zeroize, Zeroizing};
 
 const PREFIX: &str = "mimotrip://config/v1/";
 const MAGIC: &[u8; 4] = b"MQC1";
+const SYNC_MAGIC: &[u8; 4] = b"MSS1";
 const PART: usize = 950;
 const MAX_PARTS: usize = 128;
 const MAX_PLAIN: usize = 1024 * 1024;
+/// Four version bytes, 16-byte salt, 12-byte nonce, JSON and a 16-byte tag.
+pub const MAX_SYNC_BYTES: usize = MAX_PLAIN + 48;
 const BAD: &str = "無效的加密設定碼。";
 const MIXED: &str = "請勿混合不同批次的設定碼。";
 const SIZE: &str = "設定太大，請分批分享。";
@@ -242,7 +245,7 @@ fn key(password: &str, header: &[u8]) -> Result<(aead::LessSafeKey, aead::Nonce)
         aead::Nonce::try_assume_unique_for_key(&header[20..32]).map_err(|_| BAD)?,
     ))
 }
-pub fn seal(mut config: Config, password: &str) -> Result<Vec<String>> {
+fn seal_packet(mut config: Config, password: &str, magic: &[u8; 4]) -> Result<Vec<u8>> {
     password_ok(password)?;
     config.validate()?;
     let plain = Zeroizing::new(serde_json::to_vec(&config).map_err(|_| INVALID)?);
@@ -250,19 +253,34 @@ pub fn seal(mut config: Config, password: &str) -> Result<Vec<String>> {
         return Err(SIZE);
     }
     let mut packet = Zeroizing::new(vec![0; 32]);
-    packet[..4].copy_from_slice(MAGIC);
+    packet[..4].copy_from_slice(magic);
     SystemRandom::new()
         .fill(&mut packet[4..])
         .map_err(|_| FAILED)?;
-    ZlibEncoder::new(&plain[..], Compression::default())
-        .read_to_end(&mut packet)
-        .map_err(|_| FAILED)?;
+    if magic == MAGIC {
+        ZlibEncoder::new(&plain[..], Compression::default())
+            .read_to_end(&mut packet)
+            .map_err(|_| FAILED)?;
+    } else {
+        // WebDAV stores a single encrypted file, independent of QR framing.
+        packet.extend_from_slice(&plain);
+    }
     let (header, body) = packet.split_at_mut(32);
     let (key, nonce) = key(password, header)?;
     let tag = key
         .seal_in_place_separate_tag(nonce, aead::Aad::from(&*header), body)
         .map_err(|_| FAILED)?;
     packet.extend_from_slice(tag.as_ref());
+    Ok(std::mem::take(&mut *packet))
+}
+
+/// Encode an interoperable WebDAV sync file without applying QR frame limits.
+pub fn seal_sync(config: Config, password: &str) -> Result<Vec<u8>> {
+    seal_packet(config, password, SYNC_MAGIC)
+}
+
+pub fn seal(config: Config, password: &str) -> Result<Vec<String>> {
+    let packet = seal_packet(config, password, MAGIC)?;
     let encoded = B64.encode(packet.as_slice());
     let count = encoded.len().div_ceil(PART);
     if count > MAX_PARTS {
@@ -349,23 +367,44 @@ pub fn open(frames: &[String], password: &str) -> Result<Config> {
     {
         return Err(BAD);
     }
-    let (header, body) = packet.split_at_mut(32);
-    let (key, nonce) = key(password, header)?;
-    let zipped = key
-        .open_in_place(nonce, aead::Aad::from(&*header), body)
-        .map_err(|_| AUTH)?;
+    let zipped = decrypt(&mut packet, password)?;
     let mut plain = Zeroizing::new(Vec::new());
-    ZlibDecoder::new(&zipped[..])
+    ZlibDecoder::new(zipped)
         .take(MAX_PLAIN as u64 + 1)
         .read_to_end(&mut plain)
         .map_err(|_| INVALID)?;
     if plain.len() > MAX_PLAIN {
         return Err(SIZE);
     }
+    validated(&plain)
+}
+
+/// Authenticate the entire WebDAV file before parsing or using any settings.
+pub fn open_sync(bytes: &[u8], password: &str) -> Result<Config> {
+    if bytes.len() > MAX_SYNC_BYTES {
+        return Err(SIZE);
+    }
+    if bytes.len() <= 48 || !bytes.starts_with(SYNC_MAGIC) {
+        return Err(BAD);
+    }
+    let mut packet = Zeroizing::new(bytes.to_vec());
+    validated(decrypt(&mut packet, password)?)
+}
+
+fn decrypt<'a>(packet: &'a mut [u8], password: &str) -> Result<&'a [u8]> {
+    let (header, body) = packet.split_at_mut(32);
+    let (key, nonce) = key(password, header)?;
+    let plain = key
+        .open_in_place(nonce, aead::Aad::from(&*header), body)
+        .map_err(|_| AUTH)?;
+    Ok(plain)
+}
+
+fn validated(plain: &[u8]) -> Result<Config> {
     if plain.first() != Some(&b'{') {
         return Err(INVALID);
     }
-    let mut cfg: Config = serde_json::from_slice(&plain).map_err(|_| INVALID)?;
+    let mut cfg: Config = serde_json::from_slice(plain).map_err(|_| INVALID)?;
     cfg.validate()?;
     Ok(cfg)
 }
@@ -377,6 +416,19 @@ pub(super) fn command(op: &str, mut input: serde_json::Value) -> Result<serde_js
     });
     let frames = || serde_json::from_value::<Vec<String>>(input["frames"].clone()).map_err(|_| BAD);
     match op {
+        "sync_open" => {
+            let data = input["data"].as_str().ok_or(BAD)?;
+            if data.len() > MAX_SYNC_BYTES.div_ceil(3) * 4 {
+                return Err(SIZE);
+            }
+            let bytes = BASE64_STANDARD.decode(data).map_err(|_| BAD)?;
+            Ok(serde_json::json!({"config":open_sync(&bytes,&password)?}))
+        }
+        "sync_seal" => {
+            let cfg = serde_json::from_value(input["config"].take()).map_err(|_| INVALID)?;
+            let bytes = seal_sync(cfg, &password)?;
+            Ok(serde_json::json!({"data":BASE64_STANDARD.encode(bytes)}))
+        }
         "config_collect" => serde_json::to_value(collect(&frames()?)?).map_err(|_| BAD),
         "config_open" => Ok(serde_json::json!({"config":open(&frames()?,&password)?})),
         "config_seal" => {
@@ -391,6 +443,47 @@ pub(super) fn command(op: &str, mut input: serde_json::Value) -> Result<serde_js
 mod tests {
     use super::*;
     const PASS: &str = "測試用密碼 only for tests";
+    #[test]
+    fn sync_file_exceeds_qr_capacity_and_roundtrips() {
+        let mut cfg = Config::default();
+        // Distinct names large enough to exhaust all 128 compressed QR frames.
+        for i in 0..4096_u32 {
+            let digest = ring::digest::digest(&ring::digest::SHA256, &i.to_le_bytes());
+            let label: String = digest.as_ref()[..30]
+                .iter()
+                .map(|n| format!("{n:02x}"))
+                .collect();
+            cfg.rules.push(format!("DOMAIN,{label}.example.org,DIRECT"));
+        }
+        assert!(matches!(seal(cfg.clone(), PASS), Err(SIZE)));
+        let data = seal_sync(cfg.clone(), PASS).unwrap();
+        assert!(data.len() <= MAX_SYNC_BYTES && data.starts_with(SYNC_MAGIC));
+        assert!(open_sync(&data, PASS).unwrap() == cfg);
+    }
+
+    #[test]
+    fn sync_file_rejects_invalid_data_and_never_exposes_secrets() {
+        let mut cfg = Config::default();
+        cfg.subscriptions
+            .push("https://feed.example.org/hidden".into());
+        assert!(matches!(seal_sync(cfg.clone(), "short"), Err(PASSWORD)));
+        let mut data = seal_sync(cfg.clone(), PASS).unwrap();
+        assert!(!data.windows(6).any(|part| part == b"hidden"));
+        assert_ne!(data, seal_sync(cfg.clone(), PASS).unwrap());
+        assert!(matches!(open_sync(&data, "different password"), Err(AUTH)));
+        assert!(matches!(open_sync(&data[..48], PASS), Err(BAD)));
+        assert!(matches!(
+            open_sync(&vec![0; MAX_SYNC_BYTES + 1], PASS),
+            Err(SIZE)
+        ));
+        data[32] ^= 1;
+        assert!(matches!(open_sync(&data, PASS), Err(AUTH)));
+        data[..4].copy_from_slice(MAGIC);
+        assert!(matches!(open_sync(&data, PASS), Err(BAD)));
+        cfg.rules.push("MATCH,REJECT".into());
+        assert!(matches!(seal_sync(cfg, PASS), Err(INVALID)));
+    }
+
     #[test]
     fn authenticated_multipart_collects_out_of_order_rejects_damage_and_mixups() {
         let mut cfg = Config::default();

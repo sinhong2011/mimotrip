@@ -2,6 +2,7 @@
 
     python tools/tray-memory.py --quick --crash
     python tools/tray-memory.py --lifecycle --with-core
+    python tools/tray-memory.py --sidebar
     python tools/tray-memory.py --quick --crash --engine sing-box
     python tools/tray-memory.py --with-core --cycles 5 --seconds 3.3 --trials 3
     python tools/tray-memory.py --compare target/windows26-old/MimoTrip.exe
@@ -101,7 +102,7 @@ def temporary_profile(scratch):
 
 
 @contextmanager
-def isolated(exe, split, engine, scratch=None):
+def isolated(exe, split, engine, scratch=None, quiet=False):
     scratch = scratch or ROOT / "target"
     scratch.mkdir(exist_ok=True)
     with temporary_profile(scratch) as work, ExitStack() as stack:
@@ -138,8 +139,9 @@ def isolated(exe, split, engine, scratch=None):
         startup.wShowWindow = con.SW_SHOWNOACTIVATE
         binary = str(work / "MimoTrip.exe")
         flags = con.CREATE_NO_WINDOW | con.CREATE_UNICODE_ENVIRONMENT | con.CREATE_SUSPENDED
-        def launch():
-            parent, thread, pid, _ = proc.CreateProcess(binary, f'"{binary}"', None, None, False,
+        def launch(background=False):
+            cmd = f'"{binary}"' + (" --tray" if background else "")
+            parent, thread, pid, _ = proc.CreateProcess(binary, cmd, None, None, False,
                                                         flags, env, str(work), startup)
             stack.callback(parent.Close)
             try:
@@ -152,7 +154,7 @@ def isolated(exe, split, engine, scratch=None):
                 thread.Close()
             return parent, pid
 
-        parent, pid = launch()
+        parent, pid = launch(quiet)
         try:
             trial = Trial(work, desktop, job, parent, pid, split, stack, engine)
             trial.launch = launch
@@ -472,8 +474,80 @@ def run(exe, split, args):
         return result
 
 
+def sidebar(exe):
+    """Drag the real divider, unload and reopen the UI, then reset it."""
+    with isolated(exe, True, None) as (app, _):
+        pref = app.work / "LOCALAPPDATA" / "MimoTrip" / "sidebar-width"
+
+        def point(x, y):
+            scale = dpi(app.hwnd) / 96
+            return round(x * scale), round(y * scale)
+
+        def send(msg, x, y, held=False):
+            px, py = point(x, y)
+            app.post(app.hwnd, "ui", msg, con.MK_LBUTTON if held else 0, px | (py << 16))
+            sleep(.045)
+
+        def at(width):
+            # The divider crosses the custom titlebar. Check hit testing before
+            # posting client events, which would otherwise bypass WM_NCHITTEST.
+            x, y = gui.ClientToScreen(app.hwnd, point(width, 36))
+            pos = x & 0xffff | (y & 0xffff) << 16
+            return gui.SendMessage(app.hwnd, con.WM_NCHITTEST, 0, pos) == con.HTCLIENT
+
+        def verify(width):
+            wait(lambda: pref.is_file() and pref.read_text("ascii") == str(width),
+                 f"expected sidebar preference {width}")
+            wait(lambda: at(width), f"no divider at {width}")
+
+        def drag(start, end, y):
+            app.ready()
+            sleep(.6)
+            app.verify(True)
+            wait(lambda: at(start), f"sidebar did not open at {start}")
+            send(con.WM_MOUSEMOVE, start, y)
+            send(con.WM_LBUTTONDOWN, start, y, True)
+            send(con.WM_MOUSEMOVE, (start + end) / 2, y, True)
+            send(con.WM_MOUSEMOVE, end, y, True)
+            send(con.WM_LBUTTONUP, end, y)
+            verify(end)
+
+        drag(192, 240, 320)
+        app.hide("menu")
+        app.menu(SHOW)
+        drag(240, 160, 36)
+        app.quit()
+        # A cold start exercises the on-disk preference, not just the host cache.
+        parent, pid = app.launch()
+        app = Trial(app.work, app.desktop, app.job, parent, pid, True, app.stack, None)
+        app.ready()
+        sleep(.6)
+        app.verify(True)
+        verify(160)
+        send(con.WM_MOUSEMOVE, 160, 320)
+        for _ in range(2):
+            send(con.WM_LBUTTONDOWN, 160, 320, True)
+            send(con.WM_LBUTTONUP, 160, 320)
+        verify(192)
+        print(f"PASS sidebar at {dpi(app.hwnd)} DPI: drag, restore, caption hit test, cold start, double-click")
+        app.quit()
+
+
 def lifecycle(exe, engine):
     """Exercise shutdown and reactivation independently of the timed trials."""
+    with isolated(exe, True, None, quiet=True) as (app, _):
+        app.tray, _ = wait(lambda: app.window(TRAY), "missing login tray")
+        sleep(.7)
+        app.verify(False)
+        duplicate, _ = app.launch(True)
+        wait(lambda: not alive(duplicate), "duplicate quiet host survived")
+        sleep(.4)
+        app.verify(False)
+        app.menu(SHOW)
+        app.ready()
+        app.verify(True)
+        app.quit()
+        print("PASS login to tray, no UI or core until requested")
     for action in ("close", "hidden-quit", "host-crash"):
         with isolated(exe, True, engine) as (app, _):
             app.ready()
@@ -524,6 +598,7 @@ def main():
     parser.add_argument("--trials", type=int, default=1)
     parser.add_argument("--compare", type=Path, help="add a matched monolith baseline")
     parser.add_argument("--crash", action="store_true", help="also terminate only the test UI and restore")
+    parser.add_argument("--sidebar", action="store_true", help="test sidebar drag and restore without a core")
     parser.add_argument("--lifecycle", action="store_true",
                         help="test relaunch, closing, hidden controls and forced host exit instead of timing")
     parser.add_argument("--with-core", action="store_true", help="run the direct echo test (defaults to Xray)")
@@ -543,6 +618,10 @@ def main():
     if min(args.trials, args.cycles) < 1 or not math.isfinite(args.seconds) or args.seconds < .15:
         parser.error("need positive trials and cycles and at least 0.15 seconds")
     ct.windll.user32.SetThreadDpiAwarenessContext(ct.c_void_p(-4))
+    if args.sidebar:
+        if args.lifecycle or args.engine or args.compare:
+            parser.error("run --sidebar separately")
+        return sidebar(args.exe.resolve(strict=True))
     if args.lifecycle:
         return lifecycle(args.exe.resolve(strict=True), args.engine)
     builds = [(args.exe.resolve(strict=True), True)]

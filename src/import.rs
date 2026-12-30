@@ -24,6 +24,8 @@ pub fn read(raw: &str) -> Result<(Vec<Node>, Option<String>), String> {
 
 #[derive(serde::Deserialize, serde::Serialize, Default, Clone, Debug)]
 pub struct Usage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh: Option<crate::sync_desktop::Schedule>,
     pub remaining: Option<u64>,
     pub total: Option<u64>,
     pub expiry: Option<u64>,
@@ -53,6 +55,7 @@ impl Usage {
             .and_then(|v| v.trim().parse().ok())
             .filter(|&x| (1..=8760).contains(&x));
         Self {
+            refresh: None,
             total,
             remaining,
             expiry,
@@ -78,7 +81,7 @@ impl Usage {
     }
 }
 // Gregorian civil date from whole days since 1970-01-01, shifted to a March epoch.
-fn utc_date(ts: u64) -> String {
+pub(super) fn utc_date(ts: u64) -> String {
     let days = ts / 86400 + 719468;
     let d = days % 146097;
     let y = (d - d / 1460 + d / 36524 - d / 146096) / 365;
@@ -101,7 +104,7 @@ pub fn read_source(raw: &str) -> Result<(Vec<Node>, Option<String>, Usage), Stri
     Ok((decode(&body)?, Some(text.to_owned()), meta))
 }
 
-fn subscription_url(text: &str) -> Result<Option<Url>, String> {
+pub(super) fn subscription_url(text: &str) -> Result<Option<Url>, String> {
     // Never follow a link embedded in a list, JSON document or HTML page.
     if text.contains(['\n', '\r']) {
         return Ok(None);

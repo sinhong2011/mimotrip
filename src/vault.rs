@@ -116,6 +116,18 @@ fn key_and_nonce(password: &str, header: &Header) -> Result<(LessSafeKey, Nonce)
 }
 
 fn save_to(path: &Path, password: &str, data: &[u8]) -> Result<(), String> {
+    let sealed = seal(password, data)?;
+    let parent = path.parent().ok_or(WRITE_ERROR)?;
+    fs::create_dir_all(parent).map_err(|_| WRITE_ERROR)?;
+    let mut file = NamedTempFile::new_in(parent).map_err(|_| WRITE_ERROR)?;
+    file.write_all(&sealed).map_err(|_| WRITE_ERROR)?;
+    file.as_file().sync_all().map_err(|_| WRITE_ERROR)?;
+    file.persist(path).map_err(|_| WRITE_ERROR)?;
+    Ok(())
+}
+
+/// In-memory envelope shared by local snapshots and explicit WebDAV exports.
+pub(super) fn seal(password: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     if data.len() > MAX_DATA {
         return Err("本機資料超過 4 MiB 上限".into());
     }
@@ -126,24 +138,22 @@ fn save_to(path: &Path, password: &str, data: &[u8]) -> Result<(), String> {
         .fill(&mut header[4..])
         .map_err(|_| "無法產生安全亂數")?;
     let (key, nonce) = key_and_nonce(password, &header)?;
-    let mut body = data.to_vec();
+    let mut sealed = Vec::with_capacity(header.len() + data.len() + aead::AES_256_GCM.tag_len());
+    sealed.extend_from_slice(&header);
+    sealed.extend_from_slice(data);
     let tag = key
-        .seal_in_place_separate_tag(nonce, Aad::from(header), &mut body)
+        .seal_in_place_separate_tag(nonce, Aad::from(header), &mut sealed[header.len()..])
         .map_err(|_| "無法加密本機資料")?;
-
-    let parent = path.parent().ok_or(WRITE_ERROR)?;
-    fs::create_dir_all(parent).map_err(|_| WRITE_ERROR)?;
-    let mut file = NamedTempFile::new_in(parent).map_err(|_| WRITE_ERROR)?;
-    for part in [header.as_slice(), &body, tag.as_ref()] {
-        file.write_all(part).map_err(|_| WRITE_ERROR)?;
-    }
-    file.as_file().sync_all().map_err(|_| WRITE_ERROR)?;
-    file.persist(path).map_err(|_| WRITE_ERROR)?;
-    Ok(())
+    sealed.extend_from_slice(tag.as_ref());
+    Ok(sealed)
 }
 
 fn load_from(path: &Path, password: &str) -> Result<Vec<u8>, String> {
-    let mut file = fs::File::open(path).map_err(|_| "無法讀取本機資料")?;
+    let file = fs::File::open(path).map_err(|_| "無法讀取本機資料")?;
+    open(file, password)
+}
+
+pub(super) fn open(mut file: impl Read, password: &str) -> Result<Vec<u8>, String> {
     let mut header = Header::default();
     file.read_exact(&mut header).map_err(|_| INVALID)?;
     if &header[..4] != VERSION {

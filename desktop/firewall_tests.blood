@@ -1,0 +1,88 @@
+namespace mimotrip
+
+test "map app rule, timed override, restore pin, delete and cancel stay local" {
+    provide {Proxy,ui.WindowHost} {
+        action(10,0,"")
+        defer action(10,0,"")
+        let scheme="vless"
+        action(1,0,"${scheme}://sample@one.test:443#One\n${scheme}://sample@two.test:443#Two")
+        let until=Proxy.number(91)+5000
+        while Proxy.number(4)==1 && Proxy.number(91)<until {action(0,0,"")}
+        let s=State {}
+        refresh(mut s)
+        let scene=ui.Scene.open<Msg>(640,1010.0,696.0)
+        let sh=ui.FakeShell {}
+        send(mut scene,mut s,.Go(8))
+        send(mut scene,mut s,.AtlasTab(2))
+        send(mut scene,mut s,.AppEdit("—"))
+        assert s.atlas.tab==2
+        send(mut scene,mut s,.AppEdit("AtlasMail.exe"))
+        assert s.atlas.tab==4 && s.fire.name=="AtlasMail.exe" && s.fire.duration==1
+        let root=ui.key("app").child("main").child("body-8")
+        let edit=root.child("firewall").child("editor")
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert dracula.testing.click(mut scene,mut s,edit.child("routes").index(2),draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        assert s.fire.action==2
+        send(mut scene,mut s,.ExitPage(0))
+        assert s.quick.picking && s.quick.choices.len()==2
+        send(mut scene,mut s,.ExitPick(s.quick.choices[1].spec.clone(),"Two"))
+        send(mut scene,mut s,.AppChoice(2,0))
+        send(mut scene,mut s,.AppApply(100))
+        assert !s.error && !s.live && s.page==8 && s.fire.rows.len()==1
+        assert s.fire.rows[0].outlet=="Two" && s.fire.rows[0].permanent
+        send(mut scene,mut s,.AppChoice(1,3))
+        send(mut scene,mut s,.AppChoice(2,1))
+        send(mut scene,mut s,.AppApply(100))
+        assert s.fire.rows[0].action==3 && s.fire.rows[0].seconds>290
+        send(mut scene,mut s,.Go(0))
+        send(mut scene,mut s,.Go(8))
+        send(mut scene,mut s,.AtlasTab(4))
+        assert s.fire.name=="AtlasMail.exe" && s.fire.action==3
+        send(mut scene,mut s,.AppApply(10))
+        assert s.fire.action==2 && s.quick.outlet=="Two"
+        send(mut scene,mut s,.AppChoice(3,1))
+        send(mut scene,mut s,.AppChoice(3,0))
+        send(mut scene,mut s,.AppApply(0))
+        assert s.fire.rows.len()==1
+        send(mut scene,mut s,.AppChoice(3,1))
+        send(mut scene,mut s,.AppApply(0))
+        assert s.fire.rows.is_empty() && s.fire.draft
+        send(mut scene,mut s,.AppName("Other.exe"))
+        send(mut scene,mut s,.AppChoice(1,1))
+        send(mut scene,mut s,.AppApply(100))
+        assert s.fire.rows[0].action==1 && !s.fire.rows[0].permanent
+        assert s.selected==0 && !s.live && s.list_count==0
+    }
+}
+
+test "app rules actions and duration controls fit in every locale" {
+    let root=ui.key("app").child("main").child("body-8").child("firewall")
+    let edit=root.child("editor")
+    let pane=root.child("policies")
+    for width in [1010.0f32,1160.0f32,1512.0f32] {
+        let scene=ui.Scene.open<Msg>(640,width,696.0)
+        let sh=ui.FakeShell {}
+        for lang in [dracula.Locale.En,dracula.Locale.ZhHant,dracula.Locale.ZhHans] {
+            let s=State {lang,page:8,live:true,core_name:"Rust Lite",engine:4,count:3}
+            s.atlas.tab=4
+            for i in 0u64..7u64 {
+                s.fire.rows.push(AppPolicy {name:"Browser${i}.exe",action:2,seconds:288,permanent:true,key:"key",outlet:"Very long node for this app"})
+            }
+            firewall_select(mut s,"Browser0.exe")
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let form=scene.rect_of(edit) ?? ui.Rect.zero()
+            let list=scene.rect_of(pane) ?? ui.Rect.zero()
+            assert form.w>450.0 && list.w>=240.0 && list.x+list.w<form.x && form.x+form.w<=width
+            let apply=scene.rect_of(edit.child("buttons").child("apply")) ?? ui.Rect.zero()
+            let undo=scene.rect_of(edit.child("buttons").child("undo")) ?? ui.Rect.zero()
+            assert apply.w>0.0 && undo.w>0.0 && undo.x+undo.w<apply.x
+            assert apply.y+apply.h<=form.y+form.h && apply.x+apply.w<=form.x+form.w
+            let last=scene.rect_of(edit.child("duration").index(3)) ?? ui.Rect.zero()
+            assert last.w>0.0 && last.x+last.w<=form.x+form.w
+            let bottom=scene.rect_of(pane.child("pager")) ?? ui.Rect.zero()
+            assert bottom.h>0.0 && bottom.y+bottom.h<=list.y+list.h
+        }
+    }
+}

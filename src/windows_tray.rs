@@ -30,6 +30,11 @@ use windows_sys::Win32::{
 };
 
 const UI: &str = "MimoTrip-ui.exe";
+#[cfg(test)]
+#[path = "chart_render_tests.rs"]
+mod chart_render_tests;
+#[path = "session_pipe.rs"]
+mod session_pipe;
 // Starting the companion by hand should open the unique native host.
 pub(super) fn redirect_ui() -> bool {
     if worker()
@@ -204,6 +209,7 @@ impl View {
         self.restore = self.placement.is_some();
         let ui = Worker::spawn()?;
         s.ui_pid = Some(ui.child.id());
+        s.apply(0, 0, &[]);
         self.worker = Some(ui);
         Ok(())
     }
@@ -259,6 +265,11 @@ impl View {
             s.editor = None;
             s.ui_pid = None;
             s.transfer = Default::default();
+            s.sync.leave(0);
+            s.apply(0, 0, &[]);
+            s.diagnosis.clear();
+            s.close_atlas();
+            s.close_access();
             if !booted {
                 return Err("視窗無法啟動，請確認 MimoTrip.exe 和 MimoTrip-ui.exe 版本相同，並檢查顯示卡驅動程式。".into());
             }
@@ -316,7 +327,7 @@ impl View {
                     }
                     94 => {
                         s.editor = None;
-                        self.page = if idx <= 11 { idx } else { 0 };
+                        self.page = if idx <= 12 { idx } else { 0 };
                         self.placement = Placement::capture(ui.child.id());
                         ui.closing = Some(Instant::now());
                         // A rapid Show/menu command can arrive between the last
@@ -382,8 +393,18 @@ fn error(msg: &str) {
 }
 
 fn supervise(s: &mut Session) -> Result<(), String> {
+    let quiet = env::args_os()
+        .skip(1)
+        .eq([std::ffi::OsString::from("--tray")]);
+    let handoff = env::args_os()
+        .skip(1)
+        .eq([std::ffi::OsString::from("--connect-stdin")]);
     if let Err(e) = s.act(90, 0, "") {
-        return if s.blocked && activate() {
+        if handoff {
+            // Never pass a new session to another instance.
+            return Err(e);
+        }
+        return if s.blocked && (quiet || activate()) {
             Ok(())
         } else {
             Err(e)
@@ -393,6 +414,18 @@ fn supervise(s: &mut Session) -> Result<(), String> {
     let event = (!raw.is_null()).then(|| unsafe { OwnedHandle::from_raw_handle(raw) });
     s.apply(0, 0, &[]);
     let mut view = View::default();
+    if handoff {
+        let profile = session_pipe::receive()?;
+        s.profile = profile;
+        s.changed = true;
+        s.revision += 1;
+        s.filter("");
+        // Use the normal local proxy action. No system proxy, TUN, vault
+        // unlock, subscription refresh or autostart changes on handoff.
+        if let Err(issue) = s.act(4, 0, "") {
+            s.notice(&issue, true);
+        }
+    }
     let mut args = env::args_os().skip(1);
     if let Some(path) = args.next().map(std::path::PathBuf::from)
         && args.next().is_none()
@@ -407,7 +440,9 @@ fn supervise(s: &mut Session) -> Result<(), String> {
     if !native::pump(0) {
         return Ok(());
     }
-    view.show(s, 50)?;
+    if !quiet || s.tray.is_none() {
+        view.show(s, 50)?;
+    }
     let mut last = Instant::now();
     let mut dialog: Option<thread::JoinHandle<()>> = None;
     loop {
@@ -451,7 +486,7 @@ fn supervise(s: &mut Session) -> Result<(), String> {
         }
         if last.elapsed() >= Duration::from_millis(interval) {
             last = Instant::now();
-            if s.core.is_some() || s.pending.is_some() || s.debug.running() {
+            if s.core.is_some() || s.pending.is_some() || s.debug.running() || s.sync_enabled() {
                 s.apply(0, 0, &[]);
             }
         }

@@ -1,0 +1,98 @@
+namespace mimotrip
+
+fn atlas_select_app(mut a:RouteAtlas,move name:str) {
+    a.app=if name==a.app {""} else {move name}
+    a.start=0
+    a.scope=0
+    a.query=""
+    a.code=""
+}
+
+fn atlas_app_label(name:str,l:dracula.Locale)->str {
+    if name.is_empty() || name=="—" {dracula.tr(l,"Unidentified","未識別","未识别")}
+    else {name.clone()}
+}
+
+priv fn atlas_volume(program:AtlasProgram,measured:bool)->f32 {
+    if measured {program.down.to_f32()+program.up.to_f32()} else {program.count.to_f32()}
+}
+
+priv fn atlas_meter(mut v:ui.View<Msg>,program:AtlasProgram,measured:bool,peak:f32,width:f32) {
+    let amount=atlas_volume(program,measured)
+    let full=if peak>0.0 {width*ui.clamp01(amount/peak)} else {0.0f32}
+    let down=if measured && amount>0.0 {full*ui.clamp01(program.down.to_f32()/amount)} else {full}
+    v.row("meter",ui.Box {w:.Fixed(width),h:.Fixed(4.0),style:fill(mut v,0x393a4c,2.0)}) {mut v =>
+        if down>0.0 {v.rect("down",ui.Box {w:.Fixed(down),h:.Fill,style:fill(mut v,if measured {GREEN} else {LILAC},2.0)})}
+        if full>down {v.rect("up",ui.Box {w:.Fixed(full-down),h:.Fill,style:fill(mut v,LILAC,2.0)})}
+    }
+}
+
+fn atlas_apps(mut v:ui.View<Msg>,s:State,w:f32) {
+    let a=s.atlas
+    let l=s.lang
+    let measured=a.status==2
+    let peak=0.0f32
+    for program in a.programs {
+        let size=atlas_volume(program,measured)
+        if size>peak {peak=size}
+    }
+    let all=dracula.tr(l,"All apps","所有程式","全部应用")
+    let filtered=a.scope!=0 || !a.code.is_empty() || !a.query.is_empty()
+    let heading=if a.app.is_empty() && filtered {dracula.tr(l,"Filtered ×","已篩選 ×","已筛选 ×")} else {all.clone()}
+    v.col("programs",ui.Box {w:.Fixed(w),h:.Fixed(328.0),pad:ui.Insets.all(11.0),gap:5.0,style:panel(mut v)}) {mut v =>
+        v.row("heading",ui.Box {h:.Fixed(32.0),gap:6.0,align:.Center}) {mut v =>
+            icon(mut v,"bars",rgb(LILAC))
+            txt(mut v,"label",dracula.tr(l,"Apps","應用程式","应用程序"),13.0,WHITE,true)
+            txt(mut v,"count","${a.app_count}",12.0,SOFT,true)
+            v.space()
+            if a.app_count>4 {
+                if a.app_start>=4 {quick_icon(mut v,"prev","previous",t(l,"上一頁"),.AtlasAppsPage(a.app_start-4))}
+                txt(mut v,"page","${a.app_start/4+1}/${(a.app_count+3)/4}",11.5,SOFT,false)
+                if a.app_start+4<a.app_count {quick_icon(mut v,"next","arrow",t(l,"下一頁"),.AtlasAppsPage(a.app_start+4))}
+            }
+        }
+        let reset=v.style(ui.Style {radius:9.0,bg:.Some(rgb(if a.app.is_empty() {0x312d4d} else {0x242534})),hover_bg:.Some(rgb(0x393856))})
+        v.row("all",ui.Box {h:.Fixed(36.0),align:.Center,pad:ui.Insets.xy(9.0,0.0),style:reset}) {mut v =>
+            txt(mut v,"label",heading,12.5,if a.app.is_empty() {LILAC} else {WHITE},true)
+            v.space()
+            if !a.app.is_empty() {
+                home_fit(mut v,"current",atlas_app_label(a.app,l),w-142.0,12.0,LILAC,true)
+                txt(mut v,"clear","  ×",14.0,LILAC,true)
+            } else if measured {
+                home_fit(mut v,"down","↓ ${a.received}",(w-123.0)*0.5,11.5,GREEN,true)
+                home_fit(mut v,"up","   ↑ ${a.sent}",(w-115.0)*0.5,11.5,LILAC,true)
+            } else {txt(mut v,"value","×${a.visible}",12.0,SOFT,true)}
+        }
+        dracula.activate(mut v,if filtered {dracula.tr(l,"Reset filters","重設篩選","重置筛选")} else {all.clone()},.AtlasApp(""),.Radio(a.app.is_empty() && !filtered))
+        for i in 0u64..a.programs.len() {
+            let p=a.programs[i]
+            let name=atlas_app_label(p.name,l)
+            let selected=a.app==p.name
+            let st=v.style(ui.Style {radius:10.0,bg:.Some(rgb(if selected {0x312d4d} else {0x242531})),hover_bg:.Some(rgb(0x36364a)),pressed_bg:.Some(rgb(0x403e5a))})
+            v.row_ix(i,ui.Box {h:.Fixed(if a.app_count<=3 {60.0} else {52.0}),align:.Center,pad:ui.Insets.xy(10.0,0.0),style:st}) {mut v =>
+                v.col("body",ui.Box {w:.Fixed(w-44.0),gap:4.0}) {mut v =>
+                    v.row("title",ui.Box {align:.Center,gap:4.0}) {mut v =>
+                        home_fit(mut v,"name",name,w-102.0,13.0,if selected {LILAC} else {WHITE},true)
+                        v.space()
+                        txt(mut v,"hits","×${p.count}",11.5,SOFT,true)
+                    }
+                    atlas_meter(mut v,p,measured,peak,w-44.0)
+                    if measured {
+                        v.row("bytes",ui.Box {align:.Center}) {mut v =>
+                            txt(mut v,"received","↓ ${p.received}",11.5,GREEN,true)
+                            v.space()
+                            txt(mut v,"sent","↑ ${p.sent}",11.5,LILAC,true)
+                        }
+                    }
+                }
+            }
+            dracula.activate(mut v,name,.AtlasApp(p.name.clone()),.Radio(selected))
+        }
+        if a.app_count<=3 {
+            v.space()
+            let note=if measured {dracula.tr(l,"Active connections only","只計算目前活躍的連線","仅统计当前活跃连接")}
+                else {dracula.tr(l,"Recent requests · no byte data","近期請求 · 不提供流量","近期请求 · 不提供流量")}
+            home_fit(mut v,"note",note,w-27.0,11.5,SOFT,false)
+        }
+    }
+}

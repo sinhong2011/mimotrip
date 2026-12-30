@@ -1,5 +1,41 @@
 use super::*;
 
+pub(super) fn loopback_nodes(listener: &std::net::TcpListener) -> Vec<subscription::Node> {
+    let address = listener.local_addr().unwrap();
+    assert!(address.ip().is_loopback());
+    mimo_engine::import(&format!(
+        "vless://00000000-0000-4000-a000-000000000001@{address}?encryption=none&type=tcp&security=none"
+    )).unwrap()
+}
+
+pub(super) fn paired_nodes() -> Vec<subscription::Node> {
+    mimo_engine::import("vless://sample@one.test:443#One\nvless://sample@two.test:443#Two").unwrap()
+}
+
+#[test]
+fn node_labels_keep_full_unicode_names_without_exposing_secrets_or_bidi_controls() {
+    let mut s = Session::new();
+    s.language = language::Language::En;
+    s.profile.nodes = paired_nodes();
+    let name = "香港測試 🪁 · Hong Kong - Cluster #3 - Premium 02";
+    s.profile.nodes[0].name = format!("\u{202e}{name}\u{2069}\n");
+    s.profile.nodes[1].name = "🪁".repeat(256);
+    for key in [10, 14] {
+        assert_eq!(s.display(key, 0), name);
+        assert_eq!(s.display(key, 1), "🪁".repeat(256));
+        assert!(s.display(key, 2).is_empty());
+    }
+    // An unnamed node uses its host as its display name.
+    s.profile.nodes[0].name = "one.test".into();
+    assert_eq!(s.display(14, 0), "one.test");
+    for hidden in ["sample", "\u{202a}", "https://one.test/", "id@one.test"] {
+        s.profile.nodes[0].name = hidden.into();
+        for key in [10, 14] {
+            assert_eq!(s.display(key, 0), "Node 1");
+        }
+    }
+}
+
 pub(super) fn editable_session() -> Session {
     let mut s = Session::new();
     s.profile.nodes = mimo_engine::import(
@@ -111,6 +147,7 @@ fn editing_subscription_creates_an_independent_local_source_and_honors_source_li
     assert_eq!(s.profile.selected, 1);
     while s.profile.history.len() < 15 {
         s.profile.history.push(Group {
+            source_alias: String::new(),
             usage: import::Usage::default(),
             nodes: s.profile.nodes.clone(),
             selected: 0,

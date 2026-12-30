@@ -94,6 +94,8 @@ pub struct Request<'a> {
     pub inbound: Inbound,
     pub selection: Selection,
     pub available: u8,
+    /// Xray-specific destination observation. Aggregate desktop counters
+    /// follow the selected engine and do not participate in engine choice.
     pub xray_stats: bool,
 }
 #[derive(Serialize)]
@@ -102,7 +104,7 @@ pub struct Plan {
     pub config: Value,
 }
 impl Request<'_> {
-    fn order(&self) -> [Engine; 4] {
+    pub fn order(&self) -> [Engine; 4] {
         use Engine::*;
         match self.node.map(|n| n.protocol.as_str()) {
             Some("hysteria") => [SingBox, Xray, Mihomo, RustLite],
@@ -155,9 +157,8 @@ impl Request<'_> {
                 continue;
             }
             if self.xray_stats && e != Engine::Xray {
-                last = Some(
-                    "流量統計和目的地觀察需要 Xray-core，請先關閉這兩項或選擇 Xray-core".to_owned(),
-                );
+                last =
+                    Some("目的地觀察需要 Xray-core，請關閉目的地觀察或選擇 Xray-core".to_owned());
                 continue;
             }
             match adapters::compile(e, self, &source) {

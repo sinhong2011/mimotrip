@@ -89,7 +89,7 @@ fn summit(mut c: ui.canvas.Ctx, x: f32, y: f32, r: f32, ice: u32, side: u32, dar
     facet(mut c,k,b,pt(x-r*0.38,y+r*0.66),side)
 }
 
-fn landscape(mut v: ui.View<Msg>, w: f32) {
+fn landscape(mut v: ui.View<Msg>, w: f32, named:bool) {
     let size = ui.Size { w, h:232.0 }
     v.canvas_static("sky",size) { mut c => sky(mut c,w) }
     v.canvas_static("range",size) { mut c =>
@@ -118,18 +118,24 @@ fn landscape(mut v: ui.View<Msg>, w: f32) {
             facet(mut c,pt(x-h*0.22,y),pt(x,y-h),pt(x+h*0.22,y),0x222149)
         }
     }
-    v.canvas_static("flight",size) { mut c =>
+    // A single opaque rect prevents a subpixel seam through the title at high DPI.
+    let x = w * (if named {0.47} else {0.27})
+    v.rect("shade",ui.Box {w:.Fixed(x+0.5),h:.Fill,style:fill(mut v,0x212044,0.0)})
+    v.canvas_static(if named {"node-flight"} else {"flight"},size) { mut c =>
         let mask = rgb(0x212044)
         let clear = ui.Color.from_rgb(0x212044,0.0)
-        let x = w * 0.27
-        let end = w * 0.57
-        c.tri(pt(0.0,0.0),pt(x,0.0),pt(x,232.0),mask,mask,mask,0u32)
-        c.tri(pt(0.0,0.0),pt(0.0,232.0),pt(x,232.0),mask,mask,mask,0u32)
+        let end = w * (if named {0.72} else {0.57})
         c.tri(pt(x,0.0),pt(end,0.0),pt(x,232.0),mask,clear,mask,0u32)
         c.tri(pt(end,0.0),pt(end,232.0),pt(x,232.0),clear,clear,mask,0u32)
         let st = ui.canvas.StrokeStyle { ink: ui.Color.from_rgb(0xeee9ff,0.75), width:1.45, dash_period:8.0,dash_duty:0.38,caps:ui.CAP_ROUND }
-        c.quad_bezier(pt(w*0.345,100.0),pt(w*0.40,31.0),pt(w*0.49,54.0),st)
-        c.quad_bezier(pt(w*0.49,54.0),pt(w*0.568,73.0),pt(w*0.638,45.0),st)
-        plane(mut c,w*0.64,27.0,1.0)
+        if named {
+            c.quad_bezier(pt(w*0.585,76.0),pt(w*0.615,30.0),pt(w*0.69,44.0),st)
+            c.quad_bezier(pt(w*0.69,44.0),pt(w*0.755,59.0),pt(w*0.81,35.0),st)
+            plane(mut c,w*0.81,17.0,0.90)
+        } else {
+            c.quad_bezier(pt(w*0.345,100.0),pt(w*0.40,31.0),pt(w*0.49,54.0),st)
+            c.quad_bezier(pt(w*0.49,54.0),pt(w*0.568,73.0),pt(w*0.638,45.0),st)
+            plane(mut c,w*0.64,27.0,1.0)
+        }
     }
 }

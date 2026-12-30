@@ -94,6 +94,9 @@ FIXTURES = {
                       "f2ce6e2ac4afa3b5", "078c636e8944afb9", "10ed1cbd60532076"},
     "src/inspect.rs": {"328bb488108f74db"},
     "src/runtime.rs": {"5a9beb598a766536", "a15557078879c73b"},
+    # Exact .test redaction fixtures and the example.org handoff test only.
+    "src/runtime/access_log.rs": {"c8ab526b54312f98", "6eb94ae7967b8edb"},
+    "src/session_pipe.rs": {"347435be57ceab37", "5c54c95cf57678d3"},
     "src/vault.rs": {"816c04abf98cda18"},
 }
 

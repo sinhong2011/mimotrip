@@ -1,0 +1,70 @@
+namespace mimotrip
+
+// Render the production cards together without the scroll viewport. Capture
+// intents only, so a test cannot change the system proxy or start monitoring.
+priv fn preference_cards(s:State,mut v:ui.View<Msg>) {
+    v.col("prefs",ui.Box {w:.Fill,gap:14.0}) {mut v =>
+        pac_summary(mut v,s)
+        dns_summary(mut v,s)
+        statistics_preferences(mut v,s)
+    }
+}
+
+priv fn capture_preference(mut s:State,move msg:Msg,move cmds:ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Run(i) => s.notice="run ${i}"
+        .DnsAction(i) => s.notice="dns ${i}"
+        _ => s.notice="other"
+    }
+    move cmds
+}
+
+test "preferences align switches and preserve checked state when locked" {
+    let scene=ui.Scene.open<Msg>(384,642.0,820.0)
+    let sh=ui.FakeShell {}
+    let root=ui.key("prefs")
+    let rows=[root.child("system"),root.child("network").child("track"),
+        root.child("permissions").child("traffic"),root.child("permissions").child("targets")]
+    let intents=["run 16","dns 4","run 22","run 27"]
+    for lang in [dracula.Locale.En,dracula.Locale.ZhHant,dracula.Locale.ZhHans] {
+        for live in [false,true] {
+            for checked in [false,true] {
+                let s=State {page:3,lang,live,system:live && checked,metered:checked,observing:checked}
+                s.dns.tracked=checked
+                scene.invalidate()
+                let _=scene.step_with(s,mut sh,ui.OutlineText {},preference_cards)
+                for i in 0u64..4u64 {
+                    let key=rows[i].child("toggle").child("action")
+                    let hit=scene.rect_of(key) ?? ui.Rect.zero()
+                    assert hit.w==41.0 && hit.h>=40.0 && (hit.x+hit.w-622.0).abs()<1.0
+                    let spoken=scene.a11y.speak(key)
+                    assert spoken.contains("switch") && spoken.contains("checked")== (checked && (i!=0 || live))
+                    s.notice=""
+                    assert dracula.testing.click(mut scene,mut s,key,preference_cards,capture_preference)
+                    if (i==0)==live {assert s.notice==intents[i]}
+                    else {assert s.notice.is_empty()}
+                }
+            }
+        }
+    }
+}
+
+test "preference switches respect TUN, core restrictions, preview and pending work" {
+    let scene=ui.Scene.open<Msg>(384,742.0,820.0)
+    let sh=ui.FakeShell {}
+    let root=ui.key("prefs")
+    let rows=[root.child("system"),root.child("network").child("track"),
+        root.child("permissions").child("traffic"),root.child("permissions").child("targets")]
+    for phase in 0u64..4u64 {
+        let s=State {page:3,preview:phase==0,busy:phase==1,tun:phase==2,engine:if phase==3 {4u64} else {0u64}}
+        scene.invalidate()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},preference_cards)
+        for i in 0u64..4u64 {
+            s.notice=""
+            let key=rows[i].child("toggle").child("action")
+            assert dracula.testing.click(mut scene,mut s,key,preference_cards,capture_preference)
+            if phase<2 || i==0 || i==3 {assert s.notice.is_empty()}
+            else {assert !s.notice.is_empty()}
+        }
+    }
+}

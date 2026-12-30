@@ -72,13 +72,13 @@ fn process(value: &str, path: bool) -> bool {
         && (!cfg!(windows) || !value[2..].contains(':'))
 }
 
-struct Rule {
-    kind: String,
-    value: String,
-    tag: &'static str,
+pub(super) struct Rule {
+    pub(super) kind: String,
+    pub(super) value: String,
+    pub(super) tag: &'static str,
 }
 
-fn parse(text: &str) -> Result<Vec<Rule>> {
+pub(super) fn parse(text: &str) -> Result<Vec<Rule>> {
     if text.len() > 256 * 1024 {
         return Err("規則文字超過 256 KiB".into());
     }
@@ -202,11 +202,30 @@ impl Rule {
         }
         r
     }
+    fn sing_box(&self) -> Result<Value> {
+        let field = match self.kind.as_str() {
+            "PROCESS-NAME" => "process_name",
+            "PROCESS-PATH" => "process_path",
+            "IP-CIDR" | "IP-CIDR6" => "ip_cidr",
+            "DOMAIN" => "domain",
+            "DOMAIN-SUFFIX" => "domain_suffix",
+            "DOMAIN-KEYWORD" => "domain_keyword",
+            _ => return Err("目前核心不支援進階分流".into()),
+        };
+        let mut r = json!({(field): [&self.value]});
+        if self.tag == "reject" {
+            r["action"] = "reject".into();
+        } else {
+            r["action"] = "route".into();
+            r["outbound"] = self.tag.into();
+        }
+        Ok(r)
+    }
 }
 
-// On Darwin 27, mihomo 1.19.36 reports "process not found" for a live local
-// socket. Both positive and negative rules silently fall through to MATCH.
-fn mihomo_process_supported() -> bool {
+// On Darwin 27, both mihomo 1.19.36 and sing-box 1.14.12 silently fall
+// through to MATCH for process names and paths on live local sockets.
+pub(super) fn full_process_support() -> bool {
     #[cfg(target_os = "macos")]
     {
         let mut info = std::mem::MaybeUninit::<libc::utsname>::uninit();
@@ -224,33 +243,66 @@ fn mihomo_process_supported() -> bool {
             .is_some_and(|v| v < 27)
     }
     #[cfg(not(target_os = "macos"))]
-    true
+    !cfg!(target_os = "linux")
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum ProcessLookup {
+    Full,
+    XrayOnly,
+    SingOnly,
+}
+
+fn process_lookup() -> ProcessLookup {
+    if cfg!(target_os = "linux") {
+        // Linux can reuse a source port for different destinations. Both
+        // Xray 26.12.22 and mihomo 1.19.36 matched the wrong local app in
+        // that case on WSL2, while sing-box 1.14.12 kept the flows separate.
+        ProcessLookup::SingOnly
+    } else if full_process_support() {
+        ProcessLookup::Full
+    } else {
+        ProcessLookup::XrayOnly
+    }
 }
 
 pub fn plan(req: &Request<'_>, tun: bool) -> Result<Plan> {
-    compile(req, tun, mihomo_process_supported())
+    compile(req, tun, process_lookup())
 }
 
-fn compile(req: &Request<'_>, tun: bool, mihomo_process: bool) -> Result<Plan> {
+fn compile(req: &Request<'_>, tun: bool, lookup: ProcessLookup) -> Result<Plan> {
     if req.mode != 1 || !advanced(req.rules) {
         return req.plan();
     }
     let rules = parse(req.rules)?;
+    let geo = needs_geo(req.rules);
+    let process = needs_process(req.rules);
     let mut allowed = Engine::Mihomo.mask() | if tun { 0 } else { Engine::Xray.mask() };
-    if !mihomo_process && needs_process(req.rules) {
-        if tun
-            || req.selection.0 == Some(Engine::Mihomo)
-            || req.available & Engine::Xray.mask() == 0
-        {
-            return Err("此版 macOS 的 mihomo 無法可靠辨識程式。請關閉 TUN 並使用 Xray-core，或移除程式規則。".into());
+    // sing-box accepts native application matchers, not the V2Ray .dat format.
+    if !geo {
+        allowed |= Engine::SingBox.mask();
+    }
+    if lookup == ProcessLookup::SingOnly && process {
+        if geo {
+            return Err("Linux 無法同時使用程式與 GeoIP／GeoSite 規則。".into());
         }
-        allowed = Engine::Xray.mask();
+        allowed &= Engine::SingBox.mask();
+        if req.selection.0.is_some_and(|e| e != Engine::SingBox) || req.available & allowed == 0 {
+            return Err("Linux 程式規則只支援 sing-box，請安裝後選擇自動或 sing-box。".into());
+        }
+    }
+    if lookup == ProcessLookup::XrayOnly && process {
+        allowed &= Engine::Xray.mask();
+        if req.selection.0.is_some_and(|e| e != Engine::Xray) || req.available & allowed == 0 {
+            return Err("此版 macOS 僅支援用 Xray-core 套用程式規則。請關閉 TUN 並選擇 Xray-core，或移除程式規則。".into());
+        }
     }
     if req.available & allowed == 0 || req.selection.0.is_some_and(|e| e.mask() & allowed == 0) {
-        return Err(if tun {
-            "TUN 進階規則需要 mihomo"
-        } else {
-            "進階規則需要 mihomo 或 Xray-core"
+        return Err(match (geo, tun) {
+            (true, true) => "TUN 的 GeoIP／GeoSite 規則需要 mihomo",
+            (true, false) => "GeoIP／GeoSite 規則需要 mihomo 或 Xray-core",
+            (false, true) => "TUN 程式規則需要 mihomo 或 sing-box",
+            (false, false) => "程式規則需要 mihomo、Xray-core 或 sing-box",
         }
         .into());
     }
@@ -276,16 +328,36 @@ fn compile(req: &Request<'_>, tun: bool, mihomo_process: bool) -> Result<Plan> {
                 ordered.append(cfg["rules"].as_array_mut().ok_or("mihomo 規則缺失")?);
             }
             cfg["rules"] = Value::Array(ordered);
-            if needs_process(req.rules) {
+            if process {
                 cfg["find-process-mode"] = "strict".into();
             }
-            if needs_geo(req.rules) {
+            if geo {
                 cfg["geodata-mode"] = true.into();
                 cfg["geodata-loader"] = "memconservative".into();
                 cfg["geo-auto-update"] = false.into();
                 // Mihomo otherwise retries a download even on invalid local files.
                 cfg["geox-url"] = json!({"geoip":"","geosite":"","mmdb":"","asn":""});
             }
+        }
+        Engine::SingBox => {
+            // Keep exactly one row per condition until group_outbound::retag
+            // has assigned all pinned nodes. desktop_tun adds its own DNS and
+            // sniffing rules afterwards.
+            let route = &mut cfg["route"];
+            let mut ordered = Vec::with_capacity(rules.len());
+            for rule in &rules {
+                if rule.kind != "MATCH" {
+                    ordered.push(rule.sing_box()?);
+                } else if rule.tag == "reject" {
+                    ordered.push(json!({"network":["tcp","udp"],"action":"reject"}));
+                } else {
+                    route["final"] = rule.tag.into();
+                }
+            }
+            if !catch_all {
+                ordered.append(route["rules"].as_array_mut().ok_or("sing-box 規則缺失")?);
+            }
+            route["rules"] = Value::Array(ordered);
         }
         Engine::Xray => {
             let mut ordered = rules.iter().map(Rule::xray).collect::<Vec<_>>();
@@ -549,14 +621,14 @@ mod tests {
     };
 
     fn desktop(engine: Option<Engine>, rules: &str, tun: bool) -> Result<Plan> {
-        fixture_plan(engine, rules, tun, true)
+        fixture_plan(engine, rules, tun, ProcessLookup::Full)
     }
 
     fn fixture_plan(
         engine: Option<Engine>,
         rules: &str,
         tun: bool,
-        mihomo_process: bool,
+        lookup: ProcessLookup,
     ) -> Result<Plan> {
         let nodes =
             import("vless://00000000-0000-4000-a000-000000000001@127.0.0.1:34567?encryption=none")
@@ -572,25 +644,60 @@ mod tests {
                 xray_stats: false,
             },
             tun,
-            mihomo_process,
+            lookup,
         )
     }
 
     #[test]
     fn unsupported_process_lookup_fails_closed() {
+        let mac = ProcessLookup::XrayOnly;
         let text = "PROCESS-NAME,Browser,REJECT\nMATCH,PROXY";
         assert_eq!(
-            fixture_plan(None, text, false, false).unwrap().engine,
+            fixture_plan(None, text, false, mac).unwrap().engine,
             Engine::Xray
         );
-        assert!(fixture_plan(None, text, true, false).is_err());
-        assert!(fixture_plan(Some(Engine::Mihomo), text, false, false).is_err());
+        assert!(fixture_plan(None, text, true, mac).is_err());
+        assert!(fixture_plan(None, &sample(), true, mac).is_err());
+        for engine in [Engine::Mihomo, Engine::SingBox] {
+            assert!(
+                fixture_plan(Some(engine), text, false, mac).is_err_and(|e| e.contains("macOS"))
+            );
+            assert!(fixture_plan(Some(engine), "DOMAIN,one.test,PROXY", true, mac).is_ok());
+        }
         assert_eq!(
-            fixture_plan(None, "GEOIP,TW,PROXY", true, false)
+            fixture_plan(None, "GEOIP,TW,PROXY", true, mac)
                 .unwrap()
                 .engine,
             Engine::Mihomo
         );
+    }
+
+    #[test]
+    fn shared_source_port_platforms_require_sing_box_for_app_rules() {
+        let linux = ProcessLookup::SingOnly;
+        let text = "PROCESS-NAME,Browser,REJECT\nMATCH,DIRECT";
+        for tun in [false, true] {
+            for selection in [None, Some(Engine::SingBox)] {
+                let p = fixture_plan(selection, text, tun, linux).unwrap();
+                assert_eq!(p.engine, Engine::SingBox);
+                assert_eq!(p.config["route"]["rules"][0]["action"], "reject");
+                assert!(
+                    fixture_plan(selection, &sample(), tun, linux)
+                        .is_err_and(|e| e.contains("GeoIP"))
+                );
+            }
+            for e in [Engine::Mihomo, Engine::Xray, Engine::RustLite] {
+                assert!(
+                    fixture_plan(Some(e), text, tun, linux).is_err_and(|e| e.contains("Linux"))
+                );
+            }
+            assert_eq!(
+                fixture_plan(None, "GEOIP,TW,DIRECT", tun, linux)
+                    .unwrap()
+                    .engine,
+                Engine::Mihomo
+            );
+        }
     }
 
     fn sample() -> String {
@@ -637,12 +744,84 @@ mod tests {
         assert!(rules.len() > 2);
         assert_eq!(rules.last().unwrap(), "MATCH,relay");
         assert!(!needs_geo(text));
-        for engine in [Engine::RustLite, Engine::SingBox] {
-            assert!(desktop(Some(engine), text, false).is_err());
-        }
+        assert!(desktop(Some(Engine::RustLite), text, false).is_err());
+        assert!(desktop(Some(Engine::SingBox), &sample(), false).is_err());
         assert!(desktop(Some(Engine::Xray), text, true).is_err());
         assert!(desktop(Some(Engine::SingBox), "DOMAIN,test.example,PROXY", false).is_ok());
         assert!(!needs_process("# PROCESS-NAME,example.exe"));
+    }
+
+    #[test]
+    fn sing_box_process_rules_keep_order_defaults_and_explicit_fallbacks() {
+        let program = if cfg!(windows) {
+            r"C:\Mimo Test\sample.exe"
+        } else {
+            "/opt/Mimo Test/sample"
+        };
+        let text = format!(
+            "PROCESS-PATH,{program},DIRECT\nPROCESS-NAME,Browser,REJECT\nDOMAIN,BÜCHER.test,PROXY\nDOMAIN-SUFFIX,local.test,DIRECT\nDOMAIN-KEYWORD,private,REJECT\nIP-CIDR,192.0.2.0/24,DIRECT\nIP-CIDR6,2001:db8::/32,PROXY"
+        );
+        let get = |suffix: &str| {
+            desktop(Some(Engine::SingBox), &format!("{text}{suffix}"), false)
+                .unwrap()
+                .config["route"]
+                .clone()
+        };
+        let route = get("");
+        let rows = route["rules"].as_array().unwrap();
+        assert_eq!(
+            rows[0],
+            json!({"process_path":[program],"action":"route","outbound":"direct"})
+        );
+        assert_eq!(
+            rows[1],
+            json!({"process_name":["Browser"],"action":"reject"})
+        );
+        assert_eq!(rows[2]["domain"][0], "xn--bcher-kva.test");
+        assert_eq!(rows[3]["domain_suffix"][0], "local.test");
+        assert_eq!(rows[4]["domain_keyword"][0], "private");
+        assert_eq!(rows[5]["ip_cidr"][0], "192.0.2.0/24");
+        assert_eq!(rows[6]["ip_cidr"][0], "2001:db8::/32");
+        assert_eq!(rows[7]["domain_suffix"][0], "localhost");
+        assert_eq!(route["final"], "proxy");
+        let direct = get("\nMATCH,DIRECT");
+        assert_eq!(direct["rules"].as_array().unwrap(), &rows[..7]);
+        assert_eq!(direct["final"], "direct");
+        let reject = get("\nMATCH,REJECT");
+        assert_eq!(reject["rules"].as_array().unwrap().len(), 8);
+        assert_eq!(
+            reject["rules"][7],
+            json!({"network":["tcp","udp"],"action":"reject"})
+        );
+    }
+
+    #[test]
+    fn sing_box_pinned_application_slot_survives_tun_and_auto_selection() {
+        let mut s = crate::Session::new();
+        s.profile.nodes = crate::session_tests::paired_nodes();
+        s.profile.rules = "DOMAIN,before.test,PROXY\nMATCH,DIRECT".into();
+        let choices = s.group_text(76300, 0);
+        let id = choices.lines().nth(1).unwrap().split('\t').next().unwrap();
+        s.act(46, 0, &format!("2,1;{id}\n2\nMail\nMail.exe"))
+            .unwrap();
+        for tun in [false, true] {
+            let result = s
+                .profile
+                .plan(Selection(None), Engine::SingBox.mask(), false, tun, None);
+            if process_lookup() == ProcessLookup::XrayOnly {
+                assert!(result.is_err_and(|e| e.contains("macOS")));
+                continue;
+            }
+            let plan = result.unwrap();
+            assert_eq!(plan.engine, Engine::SingBox);
+            let cfg = plan.config;
+            let rows = cfg["route"]["rules"].as_array().unwrap();
+            let offset = if tun { 2 } else { 0 };
+            assert_eq!(rows[offset]["outbound"], "proxy");
+            assert_eq!(rows[offset + 1]["process_name"][0], "Mail.exe");
+            assert_eq!(rows[offset + 1]["outbound"], "mimo-group-1");
+            assert_eq!(cfg["route"]["final"], "direct");
+        }
     }
 
     #[test]
@@ -755,18 +934,26 @@ mod tests {
     fn loopback_process_and_geo_decisions() {
         let xray = PathBuf::from(env::var_os("MIMOTRIP_XRAY").unwrap());
         assert!(xray.is_absolute());
+        let mihomo = xray.with_file_name(format!("mihomo{}", env::consts::EXE_SUFFIX));
+        loopback_decisions([(Engine::Mihomo, mihomo), (Engine::Xray, xray)]);
+    }
+
+    #[test]
+    #[ignore = "requires MIMOTRIP_SING_BOX; uses only localhost TCP"]
+    fn loopback_sing_box_process_decisions() {
+        let sing = PathBuf::from(env::var_os("MIMOTRIP_SING_BOX").unwrap());
+        assert!(sing.is_absolute());
+        loopback_decisions([(Engine::SingBox, sing)]);
+    }
+
+    fn loopback_decisions(engines: impl IntoIterator<Item = (Engine, PathBuf)>) {
         let test = env::current_exe().unwrap();
         #[cfg(target_os = "macos")]
         let test = test.canonicalize().unwrap();
         let filename = test.file_name().unwrap().to_str().unwrap();
         let path = test.to_str().unwrap();
         let mut failures = Vec::new();
-        for engine in [Engine::Mihomo, Engine::Xray] {
-            let exe = if engine == Engine::Mihomo {
-                xray.with_file_name(format!("mihomo{}", env::consts::EXE_SUFFIX))
-            } else {
-                xray.clone()
-            };
+        for (engine, exe) in engines {
             for (rule, allowed) in [
                 (format!("PROCESS-NAME,{filename},PROXY\nMATCH,REJECT"), true),
                 (
@@ -780,6 +967,9 @@ mod tests {
                 ("GEOIP,private,PROXY\nMATCH,REJECT".to_owned(), true),
                 ("GEOIP,private,REJECT\nMATCH,PROXY".to_owned(), false),
             ] {
+                if engine == Engine::SingBox && needs_geo(&rule) {
+                    continue;
+                }
                 // Only choices: drop, or send the VLESS header to our local sink.
                 // The sink never decodes or forwards a request and there is no DNS server.
                 let sink = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -804,10 +994,19 @@ mod tests {
                     },
                     false,
                 );
-                if engine == Engine::Mihomo && needs_process(&rule) && !mihomo_process_supported() {
-                    assert!(result.is_err_and(|e| e.contains("macOS")));
-                    eprintln!("macOS: rejected unsupported mihomo process policy before startup");
-                    continue;
+                if needs_process(&rule) {
+                    let unsupported = match process_lookup() {
+                        ProcessLookup::XrayOnly if engine != Engine::Xray => Some("macOS"),
+                        ProcessLookup::SingOnly if engine != Engine::SingBox => Some("Linux"),
+                        _ => None,
+                    };
+                    if let Some(platform) = unsupported {
+                        assert!(result.is_err_and(|e| e.contains(platform)));
+                        eprintln!(
+                            "{platform}: rejected unsupported {engine:?} process policy before startup"
+                        );
+                        continue;
+                    }
                 }
                 let cfg = result.unwrap().config;
                 drop((listener, udp));

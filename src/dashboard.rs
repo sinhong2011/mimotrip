@@ -17,6 +17,9 @@ pub(super) struct Dashboard {
     share: Option<lan_share::Share>,
 }
 impl Dashboard {
+    pub(super) fn reset_services(&mut self) {
+        self.services.reset();
+    }
     pub(super) fn reset(&mut self) {
         self.share = None;
         self.dns.clear();
@@ -87,7 +90,8 @@ impl Session {
                     return Err("請先啟動本機代理".into());
                 }
                 if !home.services.busy() {
-                    home.services.start(self.profile.port);
+                    home.services
+                        .start(self.profile.port, self.usage.service_checks());
                 }
             }
             75002 => {
@@ -152,6 +156,7 @@ impl Session {
             75006 => home.clients.status(),
             75007 => home.clients.len() as u64,
             75010 => self.card_percent(),
+            75011..=75013 => self.usage.service_slot((key - 75011) as usize),
             75034 => home.recent.len() as u64,
             _ => 0,
         }
@@ -175,16 +180,19 @@ impl Session {
                 .unwrap_or_default(),
             75010 => self.card_quota(),
             75011 => self.card_expiry(),
-            75040 => self.dashboard_rows(idx),
+            75040 | 75041 => self.dashboard_rows(idx, key == 75041),
             _ => String::new(),
         }
     }
     // Transfer the selected table in one IPC reply. Don't combine data from
     // different core polls or send a credential, request path or raw capture.
-    fn dashboard_rows(&self, source: usize) -> String {
+    fn dashboard_rows(&self, source: usize, expanded: bool) -> String {
         let home = &self.dashboard;
         let mut text = String::new();
-        let mut append = |name: &str, detail: &str, value: &str| {
+        // Attach a rule draft to the exact snapshot shown. Looking up a row by
+        // index after a network event could target a different host entirely.
+        let mut append = |name: &str, detail: &str, value: &str, draft_host: Option<&str>| {
+            let start = text.len();
             for (sep, field) in [("", name), ("\t", detail), ("\t", value)] {
                 text.push_str(sep);
                 text.extend(
@@ -193,35 +201,61 @@ impl Session {
                         .filter(|c| !c.is_control()),
                 );
             }
+            if expanded {
+                text.push('\t');
+                if let Some(host) = draft_host.filter(|host| {
+                    !host.is_empty()
+                        && host.len() <= 253
+                        && host
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b".-_:".contains(&b))
+                }) {
+                    text.push_str(host);
+                } else {
+                    text.push('-');
+                }
+            }
             text.push('\n');
+            if expanded && text.len() > 64 * 1024 {
+                text.truncate(start);
+            }
         };
         match source {
             0 => {
-                for i in 0..home.clients.len().min(24) {
-                    append(&home.clients.app(i), &home.clients.endpoint(i), "TCP");
+                for i in 0..home.clients.len().min(if expanded { 100 } else { 24 }) {
+                    append(&home.clients.app(i), &home.clients.endpoint(i), "TCP", None);
                 }
             }
             1 => {
-                for (target, protocol, tag, source) in home.recent.iter().take(24) {
+                for (target, protocol, tag, source) in
+                    home.recent.iter().take(if expanded { 64 } else { 24 })
+                {
                     let detail = if let Some((_, port)) = source.rsplit_once(':') {
                         format!("{protocol} · {port}")
                     } else {
                         protocol.clone()
                     };
-                    append(target, &detail, tag);
+                    let host = match target.rsplit_once(':') {
+                        Some((host, _)) if target.starts_with('[') || !host.contains(':') => {
+                            host.trim_matches(['[', ']'])
+                        }
+                        _ => target.as_str(),
+                    };
+                    append(target, &detail, tag, Some(host));
                 }
             }
-            2 => {
+            2 if !expanded => {
                 for i in 0..self.debug.number(41).min(24) {
                     let field = |n| self.debug.display(n, i as usize);
                     append(
                         &field(50),
                         &format!("{}  {}", field(43), self.debug.number(6000 + i)),
                         &format!("{}  ·  {}", field(45), field(46)),
+                        None,
                     );
                 }
             }
-            3 => {
+            3 if !expanded => {
                 for r in self.requests.iter().rev().take(24) {
                     let code = if r.status == 0 {
                         "—".to_string()
@@ -232,22 +266,28 @@ impl Session {
                         &r.host,
                         &format!("{}  {code}", r.method),
                         &format!("{}  ·  {} ms", size(r.bytes), r.ms),
+                        None,
                     );
                 }
             }
             4 => {
-                let count = home.dns.len().min(16);
+                let count = home.dns.len().min(if expanded { 64 } else { 16 });
                 for (host, note) in home.dns.iter().take(count) {
-                    append(host, "Xray", note);
+                    append(host, "Xray", note, Some(host));
                 }
                 for (host, ms) in self
                     .requests
                     .iter()
                     .rev()
                     .filter_map(|r| Some((&r.host, r.dns_ms?)))
-                    .take(24 - count)
+                    .take(if expanded { 32 } else { 24 - count })
                 {
-                    append(host, "HAR", &format!("{ms} ms"));
+                    append(
+                        host,
+                        "HAR",
+                        &format!("{ms} ms"),
+                        Some(host.trim_matches(['[', ']'])),
+                    );
                 }
             }
             _ => {}
@@ -288,6 +328,41 @@ mod tests {
         assert!(text.contains("example.org\tPOST  201\t") && !text.contains("secret"));
         s.requests.clear();
         assert!(s.display(75040, 4).is_empty());
+    }
+
+    #[test]
+    fn expanded_tables_keep_drafts_bound_to_the_observed_host() {
+        let mut s = Session::new();
+        s.dashboard.recent = vec![
+            (
+                "api.example.org:443".into(),
+                "TCP".into(),
+                "proxy".into(),
+                "127.0.0.1:111".into()
+            );
+            64
+        ];
+        s.dashboard.recent[0].0 = "[2001:db8::1]:80".into();
+        s.dashboard.recent[1].0 = "192.0.2.15:8443".into();
+        s.dashboard.recent[2].0 = "injected,PROXY\nBAD".into();
+        let snapshot = s.display(75041, 1);
+        s.dashboard.recent.clear();
+        assert_eq!(snapshot.lines().count(), 64);
+        assert!(snapshot.lines().all(|r| r.matches('\t').count() == 3));
+        assert!(snapshot.lines().next().unwrap().ends_with("\t2001:db8::1"));
+        assert!(snapshot.lines().nth(1).unwrap().ends_with("\t192.0.2.15"));
+        assert!(snapshot.lines().nth(2).unwrap().ends_with("\t-"));
+        assert!(snapshot.ends_with("\tapi.example.org\n"));
+        assert!(s.display(75041, 1).is_empty());
+        s.dashboard.dns = vec![("a".repeat(253), "A · Cache".into()); 64];
+        let url = concat!("https://", "user:password@foo.example.org/sensitive");
+        let entry = serde_json::json!({"request":{"url":url},"timings":{"dns":7}});
+        let har = serde_json::json!({"log":{"entries":[entry]}});
+        s.requests = crate::har::parse(&har.to_string()).unwrap();
+        let dns = s.display(75041, 4);
+        assert_eq!(dns.lines().count(), 65);
+        assert!(dns.len() < 65536 && !dns.contains("password") && !dns.contains("sensitive"));
+        assert!(dns.ends_with("foo.example.org\tHAR\t7 ms\tfoo.example.org\n"));
     }
 
     #[test]

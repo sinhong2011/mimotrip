@@ -5,57 +5,46 @@ use ksni::{
     blocking::{Handle, TrayMethods},
     menu::{CheckmarkItem, StandardItem, Submenu},
 };
-use std::{
-    hash::{DefaultHasher, Hash, Hasher},
-    sync::mpsc::{self, Receiver, SyncSender},
-};
+use std::sync::mpsc::{self, Receiver, SyncSender};
 
+#[path = "tray_state.rs"]
+mod state;
+pub(super) use state::State;
 type Event = (u64, u64);
 use crate::language::Language;
 
 pub struct Tray {
     handle: Handle<Indicator>,
-    events: Receiver<Event>,
-    revision: Option<u64>,
+    events: Receiver<(Event, State)>,
+    latest: Option<State>,
     restored: bool,
-    engine_state: Option<(mimo_engine::Selection, u8, bool)>,
 }
 
 struct Indicator {
-    lang: Language,
-    send: SyncSender<Event>,
-    live: bool,
-    system: bool,
-    mode: u64,
-    engines: (mimo_engine::Selection, u8, bool),
-    selected: usize,
+    send: SyncSender<(Event, State)>,
+    state: State,
     names: Vec<(usize, String)>,
-    tcp: bool,
-    port: u16,
+    groups: Vec<String>,
 }
 
 pub fn create() -> Option<Tray> {
     let (send, events) = mpsc::sync_channel(16);
     let item = Indicator {
-        lang: Language::load(),
         send,
-        live: false,
-        system: false,
-        mode: 0,
-        engines: Default::default(),
-        selected: 0,
+        state: State {
+            lang: Language::load(),
+            ..State::default()
+        },
         names: vec![],
-        tcp: false,
-        port: 0,
+        groups: vec![],
     };
     // spawn() fails if either the session bus, watcher or actual host is absent.
     let handle = item.spawn().ok()?;
     Some(Tray {
         handle,
         events,
-        revision: None,
+        latest: None,
         restored: false,
-        engine_state: None,
     })
 }
 
@@ -77,56 +66,24 @@ fn label(lang: Language, i: usize, node: &Node) -> String {
 }
 
 impl Tray {
-    pub fn engines(&mut self, selected: mimo_engine::Selection, available: u8, locked: bool) {
-        let state = (selected, available, locked);
-        if self.engine_state != Some(state) && self.available() {
-            self.engine_state = Some(state);
-            self.handle.update(|item| item.engines = state);
-        }
-    }
     pub fn available(&self) -> bool {
         !self.handle.is_stopped()
     }
 
-    pub(super) fn sync(
-        &mut self,
-        lang: Language,
-        live: bool,
-        system: bool,
-        profile: &crate::Profile,
-    ) {
-        let (mode, selected, nodes, port) = (
-            profile.mode,
-            profile.selected,
-            profile.nodes.as_slice(),
-            profile.port,
-        );
-        let tcp = nodes
-            .get(selected)
-            .is_some_and(|n| !matches!(n.protocol.as_str(), "hysteria" | "hysteria2"));
-        let mut hash = DefaultHasher::new();
-        (lang, live, system, mode, selected, port, tcp).hash(&mut hash);
-        for (i, n) in visible_nodes(nodes, selected) {
-            (i, &n.name, n.name == n.host).hash(&mut hash);
-        }
-        let revision = hash.finish();
-        if self.revision == Some(revision) || !self.available() {
+    pub(super) fn sync(&mut self, state: State, profile: &crate::Profile) {
+        if self.latest == Some(state) || !self.available() {
             return;
         }
-        let names = visible_nodes(nodes, selected)
-            .map(|(i, n)| (i, label(lang, i, n)))
+        let names = visible_nodes(&profile.nodes, state.selected)
+            .map(|(i, n)| (i, label(state.lang, i, n)))
             .collect();
+        let groups = state.group_labels(profile);
         self.handle.update(|item| {
-            item.lang = lang;
-            item.live = live;
-            item.system = system;
-            item.mode = mode;
-            item.selected = selected;
+            item.state = state;
             item.names = names;
-            item.tcp = tcp;
-            item.port = port;
+            item.groups = groups;
         });
-        self.revision = Some(revision);
+        self.latest = Some(state);
     }
 
     pub fn next(&mut self) -> Option<Event> {
@@ -134,7 +91,8 @@ impl Tray {
             // A shell restart must not strand an invisible window.
             return (!std::mem::replace(&mut self.restored, true)).then_some((50, 0));
         }
-        self.events.try_recv().ok()
+        let (event, shown) = self.events.try_recv().ok()?;
+        self.latest?.accepts(shown, event.0).then_some(event)
     }
 }
 
@@ -149,14 +107,10 @@ impl ksni::Tray for Indicator {
         "mimotrip".into()
     }
     fn title(&self) -> String {
-        let t = self.lang.menu();
-        format!(
-            "MimoTrip · {}",
-            if self.live { t.running } else { t.stopped }
-        )
+        format!("MimoTrip · {}", self.state.status())
     }
     fn activate(&mut self, _: i32, _: i32, _: Option<String>) {
-        let _ = self.send.try_send((50, 0));
+        let _ = self.send.try_send(((50, 0), self.state));
     }
     fn tray_unavailable(&self, _: ksni::Error) -> bool {
         false
@@ -173,7 +127,11 @@ impl ksni::Tray for Indicator {
                 (15, 18),
                 (32, 0),
                 (24, 28),
-                if self.live { 0xff60dbc2 } else { 0xffada8ff },
+                if self.state.live {
+                    0xff60dbc2
+                } else {
+                    0xffada8ff
+                },
             ),
         ] {
             for y in 0..28 {
@@ -196,13 +154,16 @@ impl ksni::Tray for Indicator {
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
-        let t = self.lang.menu();
+        let state = self.state;
+        let t = state.lang.menu();
         let action = |label: &str, enabled, op| {
             StandardItem {
                 label: label.into(),
                 enabled,
                 activate: Box::new(move |s: &mut Self, _| {
-                    let _ = s.send.try_send((op, 0));
+                    if enabled {
+                        let _ = s.send.try_send(((op, 0), state));
+                    }
                 }),
                 ..Default::default()
             }
@@ -214,7 +175,9 @@ impl ksni::Tray for Indicator {
                 checked,
                 enabled,
                 activate: Box::new(move |s: &mut Self, _| {
-                    let _ = s.send.try_send(event);
+                    if enabled {
+                        let _ = s.send.try_send((event, state));
+                    }
                 }),
                 ..Default::default()
             }
@@ -226,8 +189,8 @@ impl ksni::Tray for Indicator {
             .map(|(i, name)| {
                 check(
                     name,
-                    *i == self.selected,
-                    !self.live && *i != self.selected,
+                    *i == state.selected,
+                    state.idle() && *i != state.selected,
                     (3, *i as u64),
                 )
             })
@@ -239,44 +202,62 @@ impl ksni::Tray for Indicator {
         let current = self
             .names
             .iter()
-            .find(|(i, _)| *i == self.selected)
+            .find(|(i, _)| *i == state.selected)
             .map(|(_, name)| name.as_str());
-        let mode = t.modes.get(self.mode as usize).copied().unwrap_or(t.none);
-        let modes = t
+        let mode = t.modes.get(state.mode as usize).copied().unwrap_or(t.none);
+        let mut modes: Vec<MenuItem<Self>> = t
             .modes
             .iter()
             .zip(0..)
-            .map(|(name, i)| check(name, i == self.mode, !self.live && i != self.mode, (13, i)))
+            .map(|(name, i)| {
+                check(
+                    name,
+                    i == state.mode,
+                    state.modes_enabled() && i != state.mode,
+                    (13, i),
+                )
+            })
             .collect();
+        if !self.groups.is_empty() {
+            modes.push(MenuItem::Separator);
+            modes.push(action(state.group_heading(), false, 0));
+            for (i, group) in self.groups.iter().enumerate() {
+                modes.push(check(
+                    group,
+                    state.groups.checked(i),
+                    state.modes_enabled(),
+                    (state::TOGGLE_GROUP, i as u64),
+                ));
+            }
+        }
+        let (run, enabled, op) = state.run();
         vec![
             action(t.open, true, 50),
             MenuItem::Separator,
-            action(
-                if self.live { t.stop } else { t.start },
-                self.live || self.mode == 2 || current.is_some(),
-                4,
-            ),
-            check(t.system, self.system, self.live, (16, 0)),
+            action(run, enabled, op),
+            check(t.system, state.system, state.system_enabled(), (16, 0)),
             Submenu {
-                label: format!("{}　{}", t.core, self.lang.core(self.engines.0)),
+                label: format!("{}　{}", t.core, state.lang.core(state.engine)),
                 submenu: (0..=4)
                     .map(|i| {
                         check(
-                            self.lang.core(mimo_engine::Selection::at(i).unwrap()),
-                            i as u64 == self.engines.0.index(),
-                            i == 0 || self.engines.1 & (1 << (i - 1)) != 0,
+                            state.lang.core(mimo_engine::Selection::at(i).unwrap()),
+                            i as u64 == state.engine.index(),
+                            state.idle()
+                                && !state.system
+                                && (i == 0 || state.available & (1 << (i - 1)) != 0),
                             (29, i as u64),
                         )
                     })
                     .collect(),
-                enabled: !self.engines.2,
+                enabled: state.idle() && !state.system,
                 ..Default::default()
             }
             .into(),
             Submenu {
                 label: format!("{}　{mode}", t.mode),
                 submenu: modes,
-                enabled: !self.live,
+                enabled: state.modes_enabled(),
                 ..Default::default()
             }
             .into(),
@@ -287,10 +268,10 @@ impl ksni::Tray for Indicator {
             }
             .into(),
             MenuItem::Separator,
-            action(t.latency, self.tcp, 5),
+            action(t.latency, state.can_probe, 5),
             action(
-                &format!("{}　127.0.0.1:{}", t.copy, self.port),
-                self.port != 0,
+                &format!("{}　127.0.0.1:{}", t.copy, state.port),
+                state.port != 0,
                 53,
             ),
             action(t.subs, true, 55),

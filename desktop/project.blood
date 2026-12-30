@@ -1,0 +1,56 @@
+namespace mimotrip
+
+fn about_title(l:dracula.Locale) -> str {
+    dracula.tr(l,"About MimoTrip","關於 MimoTrip","关于 MimoTrip")
+}
+
+// Transparent controls share a baseline with the native window controls.
+// Only the hovered action takes on a surface.
+fn toolbar_item(mut v:ui.View<Msg>,key:str,symbol:str,label:str,disclose:bool,move msg:Msg) {
+    let style=v.style(ui.Style {radius:8.0,hover_bg:.Some(rgb(0x282936)),pressed_bg:.Some(rgb(0x323341))})
+    v.row(key,ui.Box {w:.Hug,h:.Fixed(34.0),align:.Center,pad:ui.Insets.xy(8.0,0.0),gap:6.0,style}) {mut v =>
+        if !symbol.is_empty() {icon(mut v,symbol,rgb(SOFT))}
+        txt(mut v,"title",label,13.0,0xd7d8e6,true)
+        if disclose {icon(mut v,"expand",rgb(SOFT))}
+    }
+    dracula.activate(mut v,label,move msg)
+}
+
+fn project_page(mut v:ui.View<Msg>,s:State) {
+    let l=s.lang
+    v.row("identity",ui.Box {pad:ui.Insets.xy(16.0,17.0),align:.Center,gap:20.0}) {mut v =>
+        v.canvas_static("logo",ui.Size {w:72.0,h:66.0}) {mut c => plane(mut c,0.0,1.0,2.2)}
+        v.col("brand",ui.Box {gap:5.0}) {mut v =>
+            txt(mut v,"app","MimoTrip",26.0,WHITE,true)
+            txt(mut v,"build","v${s.updater.installed}    ·    ${s.platform}",14.0,SOFT,true)
+            txt(mut v,"desc",dracula.tr(l,"Proxy client for desktop, iPhone and iPad","桌面、iPhone 及 iPad 代理用戶端","桌面、iPhone 和 iPad 代理客户端"),13.0,SOFT,false)
+        }
+    }
+    update_panel(mut v,s)
+    v.col("project",ui.Box {gap:14.0,pad:ui.Insets.all(20.0),style:panel(mut v)}) {mut v =>
+        v.row("repo",ui.Box {gap:10.0,align:.Center}) {mut v =>
+            v.col("text",ui.Box {gap:5.0}) {mut v =>
+                txt(mut v,"label",dracula.tr(l,"GitHub repository","GitHub 專案","GitHub 项目"),15.0,WHITE,true)
+                txt(mut v,"url","github.com/sinhong2011/mimotrip",13.0,LILAC,false)
+            }
+            dracula.activate(mut v,"sinhong2011/mimotrip",.Project(0))
+            quick_icon(mut v,"copy","copy",dracula.tr(l,"Copy project URL","複製專案網址","复制项目网址"),.Project(3))
+            v.space()
+            button(mut v,"star","star",dracula.tr(l,"Star on GitHub","前往 GitHub 給星","前往 GitHub 加星"),false,.Project(0))
+        }
+        divider(mut v,"line")
+        for i in 1u64..3u64 {
+            let title=if i==1 {dracula.tr(l,"Release notes","版本紀錄","版本记录")} else {dracula.tr(l,"Report an issue","回報問題","反馈问题")}
+            let tint=v.style(ui.Style {radius:8.0,hover_bg:.Some(rgb(0x292a39))})
+            v.row_ix(i,ui.Box {align:.Center,h:.Fixed(37.0),gap:11.0,style:tint}) {mut v =>
+                icon(mut v,if i==1 {"log"} else {"link"},rgb(SOFT))
+                txt(mut v,"title",title,14.0,WHITE,true)
+                v.space()
+                txt(mut v,"source",if i==1 {"GitHub Releases"} else {"GitHub Issues"},13.0,SOFT,false)
+                icon(mut v,"external",rgb(SOFT))
+            }
+            dracula.activate(mut v,title,.Project(i))
+        }
+    }
+    txt(mut v,"note",dracula.tr(l,"GitHub opens in your browser. Click Star there to support the project.","連結會在瀏覽器開啟。喜歡 MimoTrip 的話，可在 GitHub 專案頁按 Star。","链接会在浏览器打开。喜欢 MimoTrip 的话，可在 GitHub 项目页点击 Star。"),13.0,SOFT,false)
+}

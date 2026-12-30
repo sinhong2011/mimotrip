@@ -1,0 +1,64 @@
+namespace mimotrip
+
+test "node checks require consent and failover controls fit in each language" {
+    provide { Proxy, ui.WindowHost } {
+        let scene = ui.Scene.open<Msg>(256,1010.0,696.0)
+        let sh = ui.FakeShell {}
+        action(10,0,"")
+        defer action(10,0,"")
+        let scheme="vless"
+        action(1,0,"${scheme}://sample@one.test:443#One\n${scheme}://sample@two.test:443#Two")
+        let deadline=Proxy.number(91)+5000
+        while Proxy.number(4)==1 && Proxy.number(91)<deadline {action(0,0,"")}
+        let body=ui.key("app").child("main").child("body-1")
+        let row=body.child("health")
+        let prompt=body.child("healthConfirm").child("bar")
+        for lang in [dracula.Locale.En,dracula.Locale.ZhHant,dracula.Locale.ZhHans] {
+            let s=State {lang}
+            refresh(mut s)
+            send(mut scene,mut s,.Go(1))
+            assert s.count==2 && s.health.phase==0
+            send(mut scene,mut s,.NodeHealth(0))
+            assert s.health.phase==0 && s.health.total==0
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert dracula.testing.click(mut scene,mut s,row.child("test"),draw,
+                |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+            assert s.confirm==76000 && s.health.phase==0
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert scene.rect_of(prompt.child("apply")) is .Some(_)
+            assert dracula.testing.click(mut scene,mut s,prompt.child("cancel"),draw,
+                |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+            assert s.confirm==0 && s.health.phase==0
+            s.health=HealthPanel {total:512,done:512,healthy:512,ready:true,labels:["1023 ms","HTTP 503"]}
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let arm=scene.rect_of(row.child("arm")) ?? ui.Rect.zero()
+            let first=body.child("list").index(0).child("select")
+            let ms=scene.rect_of(first.child("health")) ?? ui.Rect.zero()
+            let spec=scene.rect_of(first.child("type")) ?? ui.Rect.zero()
+            assert arm.w>0.0 && arm.x+arm.w<=1010.0
+            assert ms.w>0.0 && ms.x+ms.w<=spec.x
+            assert scene.rect_of(row.child("speed")) is .Some(_)
+            s.confirm=76004
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let apply=body.child("speedConfirm").child("bar").child("apply")
+            assert scene.rect_of(apply) is .None
+            s.health.url="https://files.example.org/test.bin"
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert scene.rect_of(apply) is .Some(_)
+            s.confirm=0
+            s.health.rates=["123.45 Mbps",""]
+            s.health.phase=4
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert scene.rect_of(first.child("measurements").child("speed")) is .Some(_)
+            assert scene.rect_of(row.child("stop")) is .Some(_)
+            s.health.phase=1
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert scene.rect_of(row.child("stop")) is .Some(_)
+        }
+    }
+}

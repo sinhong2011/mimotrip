@@ -21,7 +21,9 @@ fn execute(input: &[u8]) -> Result<Value, String> {
         Ok(nodes.remove(0))
     };
     match op {
-        Some(name @ ("config_collect" | "config_seal" | "config_open")) => {
+        Some(
+            name @ ("config_collect" | "config_seal" | "config_open" | "sync_seal" | "sync_open"),
+        ) => {
             let name = name.to_owned();
             transfer::command(&name, obj).map_err(String::from)
         }
@@ -192,6 +194,27 @@ mod tests {
             mimo_release_v1(raw);
             answer
         }
+    }
+    #[test]
+    fn swift_webdav_interoperates_with_desktop() {
+        use base64::prelude::{BASE64_STANDARD, Engine as _};
+        let phrase = "本機測試用密碼 only";
+        let mut config = transfer::Config::default();
+        config
+            .subscriptions
+            .push("https://feed.example.org/source".into());
+        config.rules.push("DOMAIN,example.org,PROXY".into());
+        let sealed = call(json!({"op":"sync_seal","password":phrase,"config":config}));
+        let data = BASE64_STANDARD
+            .decode(sealed["data"].as_str().unwrap())
+            .unwrap();
+        assert!(transfer::open_sync(&data, phrase).unwrap() == config);
+        let local = transfer::seal_sync(config.clone(), phrase).unwrap();
+        let opened =
+            call(json!({"op":"sync_open","password":phrase,"data":BASE64_STANDARD.encode(local)}));
+        assert_eq!(opened["config"], json!(config));
+        let invalid = call(json!({"op":"sync_open","password":phrase,"data":"invalid!"}));
+        assert!(invalid["error"].is_string() && invalid.get("config").is_none());
     }
     #[test]
     fn swift_command_roundtrip() {

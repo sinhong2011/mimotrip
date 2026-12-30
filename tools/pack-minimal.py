@@ -21,7 +21,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 WINDOWS, LINUX, MAC = "windows-x64", "linux-x64", "mac-arm64"
 PLATFORMS = WINDOWS, LINUX, MAC
-# Immutable sources for the bundled Rust Lite, its notices and native runtimes.
+# Immutable sources for the native runtimes, licenses and fallback Rust Lite.
 # The app, UI, CLI, plist, and current dependency supplement always come from this build.
 RUNTIME_SHA256 = {
     WINDOWS: "29fdd40970d00860ca173ef94647b4bc1b850e8f1835a1006443e47657b19b68",
@@ -31,6 +31,8 @@ RUNTIME_SHA256 = {
 ENGINES = ("xray", "sing-box", "mihomo")
 ASSETS = ("mimo-inspect",)
 APP = "MimoTrip-mac-arm64/MimoTrip.app"
+LITE_EXTRA_SOURCES = ("xray-rust-core-lib.rs", "xray-rust-connection.rs",
+                      "xray-rust-socks.rs", "xray-rust-http_forward.rs")
 
 
 def layout(platform):
@@ -52,6 +54,43 @@ def lite_path(platform):
     if platform == MAC:
         return APP + "/Contents/MacOS/xray-rust"
     return "cores/xray-rust" + (".exe" if platform == WINDOWS else "")
+
+
+def check_lite_target(path, platform):
+    """Reject an old build directory for a different host before signing."""
+    with path.open("rb") as binary:
+        header = binary.read(64)
+        if platform == WINDOWS:
+            binary.seek(int.from_bytes(header[60:64], "little"))
+            valid = header[:2] == b"MZ" and binary.read(6) == b"PE\0\0\x64\x86"
+        elif platform == MAC:
+            valid = header[:8] == b"\xcf\xfa\xed\xfe\x0c\0\0\x01"
+        else:
+            valid = header[:6] == b"\x7fELF\x02\x01" and header[18:20] == b"\x3e\0"
+    if not valid:
+        raise ValueError(f"Expected a {platform} Rust Lite executable")
+
+
+def lite_replacements(platform, directory):
+    """Replace only the known CLI build outputs and their matching notices."""
+    if not directory:
+        return {}
+    if directory.is_symlink() or not directory.is_dir():
+        raise ValueError("Invalid Rust Lite build directory")
+    executable = lite_path(platform)
+    resources = APP + "/Contents/Resources/" if platform == MAC else "cores/"
+    names = ["xray-rust-cli-lib.rs", "RustLite-NOTICE.txt", "RustLite-LICENSE", *LITE_EXTRA_SOURCES]
+    if platform == WINDOWS:
+        names.append("gotatun-buffer.rs")
+    result = {resources + name: directory / name for name in names}
+    result[executable] = directory / Path(executable).name
+    if platform == LINUX:
+        result["licenses/rust-lite.py"] = ROOT / "tools/rust-lite.py"
+    for path in result.values():
+        if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+            raise ValueError(f"Missing or invalid Rust Lite output {path}")
+    check_lite_target(result[executable], platform)
+    return result
 
 
 def digest(stream, dest=None):
@@ -161,7 +200,7 @@ def write_package(tree, modes, path):
                     raise ValueError("Unexpected staged file type")
 
 
-def package(platform, dist, out, binaries=None, runtime=False):
+def package(platform, dist, out, binaries=None, runtime=False, rust_lite_bin=None):
     suffix = ".zip" if platform == WINDOWS else ".tar.gz"
     source = dist / f"MimoTrip-{'minimal-' if runtime else ''}{platform}{suffix}"
     original = metadata(source)
@@ -172,8 +211,9 @@ def package(platform, dist, out, binaries=None, runtime=False):
         raise ValueError(f"Missing or incorrect source checksum for {source.name}")
     components, apps = layout(platform)
     can_pack = platform != MAC or sys.platform == "darwin"
-    if not can_pack and binaries:
-        raise ValueError("--mac-bin requires macOS for ad-hoc signing")
+    if not can_pack and (binaries or rust_lite_bin):
+        raise ValueError("Replacing macOS executables requires macOS for ad-hoc signing")
+    replacements = lite_replacements(platform, rust_lite_bin)
     record = {"source": original, "components": {}, "archive": None}
     modes, seen = {}, set()
     notice_name = (APP + "/Contents/Resources/" if platform == MAC else "") + "component-dependencies.txt"
@@ -199,12 +239,14 @@ def package(platform, dist, out, binaries=None, runtime=False):
             path = tree / name
             modes[name] = mode & 0o777
             if stream is None:
-                if name in apps:
-                    raise ValueError("Expected a desktop executable, found directory")
+                if name in apps or name in replacements:
+                    raise ValueError("Expected a regular file, found directory")
                 path.mkdir(parents=True, exist_ok=True)
                 continue
             path.parent.mkdir(parents=True, exist_ok=True)
-            if binaries and not runtime and name == lite_path(platform) and (binaries / name).exists():
+            if name in replacements:
+                shutil.copyfile(replacements[name], path)
+            elif binaries and not runtime and name == lite_path(platform) and (binaries / name).exists():
                 replacement = binaries / name
                 if not replacement.is_file() or replacement.is_symlink():
                     raise ValueError("Invalid Rust Lite executable")
@@ -228,6 +270,14 @@ def package(platform, dist, out, binaries=None, runtime=False):
             return record
         if not apps.keys() <= modes.keys():
             raise ValueError("Missing desktop executables")
+        # The pinned runtime predates the connection observer. Ship the two
+        # additional modified MPL files next to the CLI source on every host.
+        for name in replacements.keys() - modes.keys():
+            if Path(name).name not in LITE_EXTRA_SOURCES:
+                raise ValueError(f"Source archive is missing Rust Lite file {name}")
+            safe_name(name, seen)
+            shutil.copyfile(replacements[name], tree / name)
+            modes[name] = 0o644
         lite = tree / lite_path(platform)
         if not lite.is_file() or not lite.stat().st_size or (platform != WINDOWS and not (modes[lite_path(platform)] & 0o111)):
             raise ValueError("Missing bundled Rust Lite")
@@ -254,10 +304,14 @@ def main():
                         help="Use the pinned v0.3.1 minimal archive only for runtime dependencies")
     parser.add_argument("--out", type=Path, default=ROOT / "target/on-demand")
     parser.add_argument("--platform", action="append", choices=PLATFORMS)
+    parser.add_argument("--rust-lite-bin", type=Path,
+                        help="Fresh tools/rust-lite.py cli output for a single --platform")
     for os_name in ("windows", "linux", "mac"):
         parser.add_argument(f"--{os_name}-bin", type=Path,
                             help="Directory with newly built MimoTrip, mimo-lite and (except Linux) MimoTrip-ui")
     args = parser.parse_args()
+    if args.rust_lite_bin and len(args.platform or []) != 1:
+        parser.error("--rust-lite-bin requires exactly one --platform")
     dist, out = args.dist.resolve(), args.out.resolve()
     if out.is_relative_to(dist) or out.is_relative_to((ROOT / "dist").resolve()):
         parser.error("Output must be outside dist")
@@ -268,7 +322,7 @@ def main():
         staging = Path(temporary)
         for platform in dict.fromkeys(args.platform or PLATFORMS):
             replacement = getattr(args, platform.split("-")[0] + "_bin")
-            records[platform] = package(platform, dist, staging, replacement, args.runtime)
+            records[platform] = package(platform, dist, staging, replacement, args.runtime, args.rust_lite_bin)
             print(platform, records[platform]["archive"] or "payloads only (sign on macOS)")
         for file in staging.iterdir():
             file.replace(out / file.name)

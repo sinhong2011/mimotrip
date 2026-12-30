@@ -4,7 +4,7 @@
 use std::net::Ipv4Addr;
 use std::{
     io,
-    net::SocketAddrV4,
+    net::{SocketAddr, SocketAddrV4},
     sync::mpsc::{self, Receiver, TryRecvError},
     thread,
     time::{Duration, Instant},
@@ -19,24 +19,34 @@ struct Client {
     local: SocketAddrV4,
 }
 
-fn app_name(name: &str) -> String {
-    // Process names are untrusted, including when sent to the UI over IPC.
-    let clean: String = name
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or_default()
+pub(super) fn app_name(name: &str) -> String {
+    // Only a complete executable basename may become a process rule. A
+    // shortened or cleaned-up label must not look like a different program.
+    const LIMIT: usize = 60;
+    let base = name.rsplit(['/', '\\']).next().unwrap_or_default();
+    if base.contains('@') || name.contains("://") {
+        return "—".into();
+    }
+    let mut clean: String = base
         .trim()
         .chars()
         .filter(|c| {
-            !c.is_control() && !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            !c.is_control()
+                && !matches!(c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+                    | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fffd}')
         })
-        .take(60)
+        .take(LIMIT)
         .collect();
     if clean.is_empty() {
-        "—".into()
-    } else {
-        clean
+        return "—".into();
     }
+    if clean != base {
+        if clean.chars().count() == LIMIT {
+            clean.pop();
+        }
+        clean.push('…');
+    }
+    clean
 }
 
 #[derive(Default)]
@@ -49,6 +59,40 @@ pub(super) struct Feed {
 }
 
 impl Feed {
+    // Called by an existing connection worker, never by a UI refresh.
+    // Each snapshot covers only client halves connected to this mixed port.
+    pub(super) fn capture(port: u16) -> Self {
+        Self {
+            port,
+            rows: snapshot(port).unwrap_or_default(),
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn app_for(&self, source: SocketAddr) -> Option<String> {
+        let std::net::IpAddr::V4(ip) = source.ip().to_canonical() else {
+            return None;
+        };
+        let source = SocketAddrV4::new(ip, source.port());
+        if self.port == 0 || !source.ip().is_loopback() || source.port() == 0 {
+            return None;
+        }
+        let mut matches = self.rows.iter().filter(|client| client.local == source);
+        let app = &matches.next()?.app;
+        // Do not turn an unavailable process label or ambiguous socket into
+        // an app group. A PID placeholder can refer to a different process later.
+        if matches.next().is_some()
+            || app.is_empty()
+            || app == "—"
+            || app
+                .strip_prefix("PID ")
+                .is_some_and(|s| s.parse::<u32>().is_ok())
+        {
+            return None;
+        }
+        Some(app.clone())
+    }
+
     pub(super) fn request(&mut self, port: u16) {
         if self.port != port {
             self.reset();
@@ -209,18 +253,51 @@ fn windows_app(pid: u32) -> String {
     format!("PID {pid}")
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
+fn unix_executable(path: &std::path::Path) -> Option<String> {
+    // Unlike /proc/comm and lsof command fields, this name has no kernel
+    // task-name width limit. Never substitute a lossy or ambiguous alias.
+    let name = path.file_name()?.to_str()?;
+    if !path.is_absolute() || name.contains('\\') || name.ends_with(" (deleted)") {
+        return None;
+    }
+    Some(app_name(name))
+}
+
+#[cfg(target_os = "macos")]
+fn mac_executable(pid: i32) -> Option<String> {
+    let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: proc_pidpath writes at most path.len() bytes to this buffer.
+    let n = unsafe { libc::proc_pidpath(pid, path.as_mut_ptr().cast(), path.len() as u32) };
+    if n <= 0 || n as usize >= path.len() {
+        return None;
+    }
+    let text = std::ffi::CStr::from_bytes_until_nul(&path)
+        .ok()?
+        .to_str()
+        .ok()?;
+    unix_executable(std::path::Path::new(text))
+}
+
 #[cfg(any(target_os = "macos", test))]
-fn parse_lsof(data: &[u8], port: u16) -> Vec<Client> {
-    // NUL-separated fields keep newlines in a command name from creating fake rows.
+fn parse_lsof(
+    data: &[u8],
+    port: u16,
+    mut lookup: impl FnMut(i32) -> Option<String>,
+) -> Vec<Client> {
+    // Resolve names lazily, only for PIDs with a matching loopback socket.
     let remote = format!("127.0.0.1:{port}");
-    let mut app = String::new();
+    let mut owner = None;
+    let mut app = None;
     let mut clients = Vec::new();
     for field in data.split(|b| *b == 0) {
         let field = field.strip_prefix(b"\n").unwrap_or(field);
         if let Some(pid) = field.strip_prefix(b"p") {
-            app = format!("PID {}", String::from_utf8_lossy(pid).trim());
-        } else if let Some(name) = field.strip_prefix(b"c") {
-            app = app_name(&String::from_utf8_lossy(name));
+            owner = std::str::from_utf8(pid)
+                .ok()
+                .and_then(|s| s.parse::<i32>().ok())
+                .filter(|&p| p > 0);
+            app = None;
         } else if let Some(addr) = field.strip_prefix(b"n") {
             let Some((local, peer)) = std::str::from_utf8(addr)
                 .ok()
@@ -233,7 +310,11 @@ fn parse_lsof(data: &[u8], port: u16) -> Vec<Client> {
             };
             if peer == remote && local.ip().is_loopback() {
                 clients.push(Client {
-                    app: app.clone(),
+                    app: app
+                        .get_or_insert_with(|| {
+                            owner.and_then(&mut lookup).unwrap_or_else(|| "—".into())
+                        })
+                        .clone(),
                     local,
                 });
                 if clients.len() == LIMIT {
@@ -256,11 +337,9 @@ fn snapshot(port: u16) -> io::Result<Vec<Client>> {
         .args([
             "-nP",
             "-a",
-            "+c",
-            "0",
             &format!("-iTCP@127.0.0.1:{port}"),
             "-sTCP:ESTABLISHED,LISTEN",
-            "-F0pcn",
+            "-F0pn",
         ])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -283,7 +362,7 @@ fn snapshot(port: u16) -> io::Result<Vec<Client>> {
                         if !status.success() {
                             return Err(io::ErrorKind::Other.into());
                         }
-                        return Ok(parse_lsof(&bytes, port));
+                        return Ok(parse_lsof(&bytes, port, mac_executable));
                     }
                 }
                 Ok(n) => {
@@ -400,8 +479,10 @@ fn snapshot(port: u16) -> io::Result<Vec<Client>> {
                 continue;
             };
             if let Some(index) = sockets.remove(socket.as_os_str()) {
-                if let Ok(name) = fs::read_to_string(proc.path().join("comm")) {
-                    clients[index].app = app_name(&name);
+                if let Ok(path) = fs::read_link(proc.path().join("exe"))
+                    && let Some(app) = unix_executable(&path)
+                {
+                    clients[index].app = app;
                 }
                 if sockets.is_empty() {
                     break 'scan;
@@ -422,16 +503,90 @@ mod tests {
     use super::*;
 
     #[test]
+    fn attribution_requires_a_unique_exact_socket_and_known_owner() {
+        let source: SocketAddrV4 = "127.0.0.1:40123".parse().unwrap();
+        let mut feed = Feed {
+            port: 8080,
+            ..Default::default()
+        };
+        for label in ["", "PID 456", "—", "Browser"] {
+            feed.rows = vec![Client {
+                local: source,
+                app: label.into(),
+            }];
+            assert_eq!(
+                feed.app_for(source.into()).as_deref(),
+                (label == "Browser").then_some(label)
+            );
+        }
+        assert_eq!(
+            feed.app_for("[::ffff:127.0.0.1]:40123".parse().unwrap())
+                .as_deref(),
+            Some("Browser")
+        );
+        for invalid in [
+            "127.0.0.2:40123",
+            "127.0.0.1:40124",
+            "192.0.2.1:40123",
+            "[::1]:40123",
+        ] {
+            assert!(feed.app_for(invalid.parse().unwrap()).is_none());
+        }
+        feed.rows.push(Client {
+            local: source,
+            app: "Mail".into(),
+        });
+        assert!(feed.app_for(source.into()).is_none());
+        feed.reset();
+        assert!(feed.app_for(source.into()).is_none());
+    }
+
+    #[test]
     fn mac_keeps_only_the_client_half_and_never_displays_paths() {
         let rows = parse_lsof(
             b"p21\0c/Applications/Test\t Client\0\nn127.0.0.1:1111->127.0.0.1:8080\0\n\
               n127.0.0.1:8080->127.0.0.1:1111\0\nn127.0.0.1:8080\0\n\
               n127.0.0.1:1112->127.0.0.1:9999\0\nn192.0.2.8:1113->127.0.0.1:8080\0\n",
             8080,
+            |pid| {
+                assert_eq!(pid, 21);
+                let path = if cfg!(windows) {
+                    r"C:\Applications\Test Client"
+                } else {
+                    "/Applications/Test Client"
+                };
+                unix_executable(std::path::Path::new(path))
+            },
         );
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].app, "Test Client");
         assert_eq!(rows[0].local.port(), 1111);
+    }
+
+    #[test]
+    fn unverified_command_is_never_used_as_a_rule_name() {
+        let data = b"p71\0cTruncated\0\nn127.0.0.1:1111->127.0.0.1:8080\0\n";
+        assert_eq!(parse_lsof(data, 8080, |_| None)[0].app, "—");
+        assert!(unix_executable(std::path::Path::new("relative")).is_none());
+    }
+
+    #[test]
+    fn altered_process_names_are_display_only() {
+        for raw in [
+            " App",
+            "App ",
+            "A\npp",
+            "A\u{200b}pp",
+            "A\u{202e}pp",
+            "App\u{fffd}",
+        ] {
+            assert_eq!(app_name(raw), "App…");
+        }
+        for raw in ["", "https://example.test/path/app", "test@example.test"] {
+            assert_eq!(app_name(raw), "—");
+        }
+        assert_eq!(app_name(&"字".repeat(60)), "字".repeat(60));
+        assert_eq!(app_name(&"字".repeat(61)), format!("{}…", "字".repeat(59)));
     }
 
     #[test]

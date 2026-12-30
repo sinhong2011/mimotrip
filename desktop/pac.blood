@@ -1,0 +1,245 @@
+namespace mimotrip
+
+enum PacAction {
+    Open, Back, Apply, TurnOff, CopyScript, Inspect, Preview, Example(u64),
+    Method(u64), Flag(u64), Custom(str), Host(str)
+}
+
+// The draft is local to the editor. Only Apply changes the stored method.
+// Never cache the script in the UI or include a domain in the activity log.
+struct PacPanel {
+    open:bool=false
+    code:u64=12
+    custom:str=""
+    original:str=""
+    mode:u64=0
+    active:bool=false
+    host:str=""
+    decision:u64=0
+    reason:str=""
+    inspected:bool=false
+    existing:str=""
+}
+
+fn pac_title(l:dracula.Locale) -> str {
+    if std.os.target() is .Windows {dracula.tr(l,"System proxy","系統代理","系统代理")}
+    else {dracula.tr(l,"PAC script","PAC 指令碼","PAC 脚本")}
+}
+
+fn system_caption(s:State) -> str {
+    if (std.os.target() is .Windows) && s.system_code%4==2 {
+        dracula.tr(s.lang,"PAC proxy","PAC 代理","PAC 代理")
+    } else {t(s.lang,"系統代理")}
+}
+
+fn pac_method(l:dracula.Locale,n:u64) -> str {
+    if n==0 {dracula.tr(l,"Windows defaults","沿用 Windows","沿用 Windows")}
+    else if n==1 {dracula.tr(l,"Custom bypass","自訂例外","自定义例外")}
+    else {dracula.tr(l,"Automatic · PAC","自動分流 · PAC","自动分流 · PAC")}
+}
+
+fn pac_changed(s:State)->bool {
+    let p=s.pac
+    // Windows ignores the custom fields in this mode. Switching back must
+    // work even if an unfinished exception in the hidden draft is invalid.
+    if p.code%4==0 {return s.system_code%4!=0}
+    p.code!=s.system_code || p.custom!=p.original
+}
+
+fn pac_ready(s:State)->bool {
+    (std.os.target() is .Windows) && s.page==3 && s.pac.open && !s.busy && !s.preview && pac_changed(s)
+}
+
+fn can_apply_pac(s:State)->bool {
+    !s.system && pac_ready(s)
+}
+
+fn clear_pac_preview(mut p:PacPanel) {
+    p.reason=""
+    p.decision=0
+}
+
+fn pac_examples() -> [str;4] {
+    ["localhost","192.168.1.5","api.chatgpt.com","example.org"]
+}
+
+// Draft edits are intentionally independent of the core's busy state.
+fn edit_pac(mut p:PacPanel,event:PacAction)->bool {
+    if !p.open {return false}
+    match event {
+        .Method(i) => {
+            if i>2 || !(std.os.target() is .Windows) {return true}
+            p.code=p.code-p.code%4+i
+        }
+        .Flag(i) => {
+            if (i!=4 && i!=8) || p.code%4==0 {return true}
+            if (p.code/i)%2==1 {p.code-=i} else {p.code+=i}
+        }
+        .Host(value) => p.host=value.clone()
+        .Custom(value) => {if p.code%4!=0 {p.custom=value.clone()}}
+        _ => return false
+    }
+    clear_pac_preview(mut p)
+    true
+}
+
+fn handle_pac(mut s:State,move event:PacAction)->u64 needs { Proxy,ui.WindowHost } {
+    if event is .Open {
+        if s.pac.open || s.confirm==70 {return 0}
+        let win=std.os.target() is .Windows
+        let code=if win {Proxy.number(77000)} else {14u64}
+        let custom=if win {dracula.read_utf8(8192,8192) {mut out=>Proxy.display(77000,0,mut out)} ?? ""} else {""}
+        s.pac=PacPanel {open:true,code,custom:custom.clone(),original:move custom,mode:s.mode,active:s.system}
+        s.confirm=0
+        return 0
+    }
+    if !s.pac.open {return 0}
+    if event is .Back {
+        s.pac=PacPanel {}
+        action(77004,0,"")
+        return 0
+    }
+    if s.busy {return 0}
+    let code=s.pac.code
+    match move event {
+        .TurnOff => {
+            // idx 1 only allows releasing the existing system proxy. A tray
+            // action can turn it off between the last refresh and this click.
+            if s.system && pac_ready(s) && Proxy.number(14)==1 && Proxy.number(4)==0 && Proxy.number(10)==s.rev {
+                action(16,1,"")
+            }
+        }
+        .Apply => {
+            if can_apply_pac(s) && Proxy.number(14)==0 && Proxy.number(4)==0 && Proxy.number(10)==s.rev {
+                if code%4==0 {action(77000,s.system_code-s.system_code%4,s.pac.original)}
+                else {action(77000,code,s.pac.custom)}
+                if Proxy.number(5)==0 {
+                    s.pac=PacPanel {}
+                    action(77004,0,"")
+                }
+            }
+        }
+        .Inspect => {
+            if !(std.os.target() is .Windows) {return 0}
+            s.pac.existing=""
+            if s.pac.inspected {s.pac.inspected=false; action(77004,0,"")}
+            else {
+                action(77003,0,"")
+                if Proxy.number(5)==0 {
+                    s.pac.existing=read_list(77003,0)
+                    s.pac.inspected=true
+                }
+            }
+        }
+        .CopyScript => {
+            if code%4!=2 {return 0}
+            action(77002,code,s.pac.custom)
+            if Proxy.number(5)!=0 {return 0}
+            let js=dracula.read_utf8(524288,524288) {mut out=>Proxy.display(77002,0,mut out)} ?? ""
+            action(77004,0,"")
+            if !js.is_empty() && ui.engine.host_clipboard_write(s.host,js) {return 14}
+            return 2
+        }
+        .Example(i) => {
+            if i>=4 {return 0}
+            let samples=pac_examples()
+            s.pac.host=samples[i].clone()
+            preview_pac(mut s.pac)
+        }
+        .Preview => preview_pac(mut s.pac)
+        _ => {}
+    }
+    0
+}
+
+fn preview_pac(mut p:PacPanel) needs {Proxy} {
+    clear_pac_preview(mut p)
+    let host=p.host.trim()
+    if host.contains("\n") || host.contains("\r") {
+        p.decision=7
+        return
+    }
+    if p.code%4==0 {action(77001,p.code,"${host}\n")}
+    else {action(77001,p.code,"${host}\n${p.custom}")}
+    if Proxy.number(5)==0 {
+        p.decision=Proxy.number(77001)
+        p.reason=dracula.read_utf8(1024,1024) {mut out=>Proxy.display(77001,0,mut out)} ?? ""
+    }
+}
+
+fn pac_text(mut v:ui.View<Msg>,key:str,text:str,color:u32) {
+    let st=v.style(ui.Style {color:.Some(rgb(color)),font:ui.Font.sized(13.0,ui.FACE_REGULAR)})
+    v.text_box(key,text,.Fill,.Hug,st)
+}
+
+fn pac_summary(mut v:ui.View<Msg>,s:State) {
+    let l=s.lang
+    let windows=std.os.target() is .Windows
+    v.row("system",ui.Box {align:.Center,gap:14.0,pad:ui.Insets.xy(20.0,14.0),style:panel(mut v)}) {mut v =>
+        mark(mut v,"nodes",if s.system {0x233a3c} else {0x302c4c},if s.system {GREEN} else {LILAC})
+        v.col("summary",ui.Box {w:.Fill,gap:4.0}) {mut v =>
+            txt(mut v,"title",t(l,"系統代理"),15.0,WHITE,true)
+            let desc=if s.tun {dracula.tr(l,"Turn off TUN first.","請先關閉 TUN。","请先关闭 TUN。")}
+                else if s.busy {t(l,"請等待目前工作完成")}
+                else if !s.live && !s.system {dracula.tr(l,"Start the local proxy first.","請先啟動本機代理。","请先启动本机代理。")}
+                else if windows {pac_method(l,s.system_code%4)}
+                else if s.system {t(l,"停止代理或正常退出時還原。")}
+                else {t(l,"啟動後可套用到遵循系統代理設定的程式。")}
+            txt(mut v,"scope",desc,13.0,SOFT,false)
+        }
+        let name=if windows {dracula.tr(l,"PAC & bypass","PAC 與例外","PAC 与例外")} else {pac_title(l)}
+        button(mut v,"configure","settings",name,false,.Pac(.Open))
+        preference_switch(mut v,t(l,"系統代理"),s.system,s.preview || s.busy || s.tun || (!s.live && !s.system),.Run(16))
+    }
+}
+
+fn pac_option(mut v:ui.View<Msg>,l:dracula.Locale,i:u64,selected:bool) {
+    let title=pac_method(l,i)
+    let st=v.style(ui.Style {radius:11.0,bg:.Some(rgb(if selected {LILAC} else {0x2a2b39})),
+        hover_bg:.Some(rgb(if selected {0xcac4ff} else {0x383a50}))})
+    v.row_ix(i,ui.Box {w:.Fill,h:.Fixed(40.0),gap:7.0,align:.Center,justify:.Center,style:st}) { mut v =>
+        let fg=if selected {0x201c37u32} else {0xd5d4e4u32}
+        if selected {icon(mut v,"check",rgb(fg))}
+        txt(mut v,"title",title,13.5,fg,true)
+    }
+    dracula.activate(mut v,title,.Pac(.Method(i)),.Radio(selected))
+}
+
+fn pac_flag(mut v:ui.View<Msg>,p:PacPanel,flag:u64,title:str,note:str) {
+    let checked=(p.code/flag)%2==1
+    let st=v.style(ui.Style {radius:12.0,bg:.Some(rgb(if checked {0x2c2a43} else {0x252633})),
+        hover_bg:.Some(rgb(if checked {0x363254} else {0x303142}))})
+    v.row_ix(flag,ui.Box {w:.Fill,gap:10.0,align:.Center,pad:ui.Insets.xy(13.0,10.0),style:st}) { mut v =>
+        v.col("scope",ui.Box {gap:4.0}) {mut v =>
+            txt(mut v,"name",title,13.5,WHITE,true)
+            txt(mut v,"examples",note,12.0,SOFT,false)
+        }
+        v.space()
+        v.row("track",ui.Box {w:.Fixed(36.0),h:.Fixed(22.0),align:.Center,pad:ui.Insets.xy(3.0,0.0),style:fill(mut v,if checked {LILAC} else {0x494a5c},12.0)}) {mut v =>
+            if checked {v.space()}
+            v.rect("thumb",ui.Box {w:.Fixed(16.0),h:.Fixed(16.0),style:fill(mut v,if checked {0x221b44} else {0xd7d7e0},8.0)})
+        }
+    }
+    dracula.activate(mut v,title,.Pac(.Flag(flag)),.Switch(checked))
+}
+
+fn pac_mode_hint(s:State) -> str {
+    let l=s.lang
+    if s.mode==1 {
+        dracula.tr(l,"Rules · PAC follows your manual rules, enabled groups and fallback.","規則模式 · PAC 依照手動規則、啟用的群組和其餘連線設定。","规则模式 · PAC 按手动规则、启用的分组和其余连接设置分流。")
+    } else if s.mode==2 {
+        dracula.tr(l,"Direct · Switch to Rules to use your groups.","直連模式 · 切換至規則模式才能使用分流群組。","直连模式 · 切换到规则模式即可使用分流分组。")
+    } else {
+        dracula.tr(l,"Global · Switch to Rules to use your groups.","全域模式 · 切換至規則模式才能使用分流群組。","全局模式 · 切换到规则模式即可使用分流分组。")
+    }
+}
+
+fn pac_result(l:dracula.Locale,decision:u64)->str {
+    if decision==1 {dracula.tr(l,"Bypass · direct","符合例外 · 直連","匹配例外 · 直连")}
+    else if decision==2 {dracula.tr(l,"Direct","直連","直连")}
+    else if decision==3 {dracula.tr(l,"Proxy","代理","代理")}
+    else if decision==4 {dracula.tr(l,"Blocked by core","交由核心封鎖","交由内核拦截")}
+    else if decision==5 {dracula.tr(l,"Core decides","交由核心判斷","交由内核判断")}
+    else if decision==6 {dracula.tr(l,"Unrecognised Windows exception","未能辨識 Windows 例外格式","无法识别 Windows 例外格式")}
+    else {dracula.tr(l,"Enter one host at a time","請一次輸入一個主機","请一次输入一个主机")}
+}

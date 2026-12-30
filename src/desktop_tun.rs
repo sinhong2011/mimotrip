@@ -1,4 +1,5 @@
 //! Desktop-only overlay on a generated mixed-port plan. Never applied to iOS.
+use crate::dns_policy::{Settings, doh, sing_doh};
 use crate::runtime::Core;
 use mimo_engine::{Engine, Plan};
 use serde_json::{Value, json};
@@ -13,6 +14,7 @@ use std::{
 
 const ADDRESS: Ipv4Addr = Ipv4Addr::new(198, 18, 203, 1);
 const V6: &str = "fd7a:6d69:6d6f:203::1/126";
+#[cfg(test)]
 const DOH: &str = "https://1.1.1.1/dns-query";
 const INVALID: &str = "TUN 需要由本機產生的回環代理設定。";
 
@@ -23,7 +25,17 @@ pub fn requested(cfg: &Value) -> bool {
             .is_some_and(|items| items.iter().any(|item| item["type"] == "tun"))
 }
 
+#[cfg(test)]
 pub fn configure(plan: &mut Plan) -> Result<(), String> {
+    configure_with_dns(plan, &Settings::default(), true)
+}
+
+pub fn configure_with_dns(
+    plan: &mut Plan,
+    settings: &Settings,
+    rule_mode: bool,
+) -> Result<(), String> {
+    settings.validate()?;
     let cfg = &mut plan.config;
     if requested(cfg) {
         return Err("TUN 已加入此設定。".into());
@@ -40,32 +52,51 @@ pub fn configure(plan: &mut Plan) -> Result<(), String> {
             {
                 return Err(INVALID.into());
             }
-            let proxy = cfg["route"]["final"] == "proxy";
-            let mut dns = json!({"type":"https","tag":"inside","server":"1.1.1.1",
-                "tls":{"enabled":true,"server_name":"one.one.one.one"}});
+            // MATCH,DIRECT does not imply a direct-only session. Keep queries
+            // on the primary proxy unless the user explicitly opts a suffix out.
+            let proxy = cfg["outbounds"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|n| n["tag"] == "proxy");
+            if !proxy && cfg["route"]["final"] != "direct" {
+                return Err(INVALID.into());
+            }
+            let mut dns = sing_doh(
+                if proxy {
+                    settings.proxy
+                } else {
+                    settings.direct
+                },
+                "inside",
+            );
             let mut servers = Vec::new();
+            let mut dns_rules = Vec::new();
             if proxy {
-                let node = cfg["outbounds"]
-                    .as_array_mut()
-                    .unwrap()
-                    .iter_mut()
-                    .find(|x| x["tag"] == "proxy")
-                    .ok_or(INVALID)?;
-                if node["server"]
-                    .as_str()
-                    .ok_or(INVALID)?
-                    .parse::<std::net::IpAddr>()
-                    .is_err()
-                {
-                    let mut bootstrap = dns.clone();
-                    bootstrap["tag"] = "bootstrap".into();
-                    servers.push(bootstrap);
-                    node["domain_resolver"] = "bootstrap".into();
+                for node in cfg["outbounds"].as_array_mut().unwrap() {
+                    if node["type"] == "direct" {
+                        continue;
+                    }
+                    if node["server"]
+                        .as_str()
+                        .ok_or(INVALID)?
+                        .parse::<std::net::IpAddr>()
+                        .is_err()
+                    {
+                        if servers.is_empty() {
+                            servers.push(sing_doh(settings.bootstrap, "bootstrap"));
+                        }
+                        node["domain_resolver"] = "bootstrap".into();
+                    }
+                }
+                if rule_mode && !settings.suffixes.is_empty() {
+                    servers.push(sing_doh(settings.direct, "bypass"));
+                    dns_rules.push(json!({"domain_suffix":settings.suffixes,"action":"route","server":"bypass"}));
                 }
                 dns["detour"] = "proxy".into();
             }
             servers.push(dns);
-            cfg["dns"] = json!({"servers":servers,"final":"inside","reverse_mapping":true});
+            cfg["dns"] = json!({"servers":servers,"rules":dns_rules,"final":"inside","reverse_mapping":true});
             cfg["route"]["auto_detect_interface"] = true.into();
             cfg["route"]["default_domain_resolver"] = "inside".into();
             cfg["route"]["rules"].as_array_mut().unwrap().splice(
@@ -93,15 +124,23 @@ pub fn configure(plan: &mut Plan) -> Result<(), String> {
             // A custom MATCH,DIRECT or MATCH,REJECT does not imply direct
             // mode. Keep the resolver on the selected proxy in rule mode.
             let proxies = cfg["proxies"].as_array().ok_or(INVALID)?;
-            let nameserver = if proxies.iter().any(|p| p["name"] == "relay") {
-                format!("{DOH}#relay")
+            let proxy = proxies.iter().any(|p| p["name"] == "relay");
+            let nameserver = if proxy {
+                format!("{}#relay", doh(settings.proxy))
             } else if proxies.is_empty() && cfg["rules"] == json!(["MATCH,DIRECT"]) {
-                DOH.to_owned()
+                doh(settings.direct)
             } else {
                 return Err(INVALID.into());
             };
+            let mut policy = serde_json::Map::new();
+            if proxy && rule_mode {
+                for name in &settings.suffixes {
+                    policy.insert(format!("+.{name}"), json!([doh(settings.direct)]));
+                }
+            }
             cfg["dns"] = json!({"enable":true,"ipv6":true,"enhanced-mode":"redir-host",
-                "fake-ip-range":v4,"default-nameserver":[DOH],"proxy-server-nameserver":[DOH],
+                "fake-ip-range":v4,"default-nameserver":[doh(settings.bootstrap)],"proxy-server-nameserver":[doh(settings.bootstrap)],
+                "nameserver-policy":policy,
                 "nameserver":[nameserver],"use-system-hosts":false});
             cfg["sniffer"] = json!({"enable":true,"override-destination":false,"parse-pure-ip":true,
                 "sniff":{"HTTP":{"ports":["1-65535"]},"TLS":{"ports":["1-65535"]},"QUIC":{"ports":["1-65535"]}}});
@@ -148,6 +187,15 @@ fn assigned() -> Result<bool, String> {
         Ok(_) => Ok(true),
         Err(e) if e.kind() == io::ErrorKind::AddrNotAvailable => Ok(false),
         Err(_) => Err("無法確認 TUN 位址是否可用。".into()),
+    }
+}
+
+// Some operating systems remove the interface after the core has exited.
+// Keep the authoritative check in preflight, including on rollback.
+pub fn wait_released() {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline && matches!(assigned(), Ok(true)) {
+        thread::sleep(Duration::from_millis(40));
     }
 }
 
@@ -298,10 +346,10 @@ mod tests {
         .unwrap()
     }
 
-    // Darwin 27 rejects process matching for mihomo before the overlay.
-    #[cfg(target_os = "macos")]
+    // Darwin 27 and Linux reject process matching for mihomo before the overlay.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     const ADVANCED: &str = "GEOIP,CN,DIRECT\nGEOSITE,CN,PROXY\nMATCH,REJECT";
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     const ADVANCED: &str =
         "PROCESS-NAME,browser.exe,PROXY\nGEOIP,CN,DIRECT\nGEOSITE,CN,PROXY\nMATCH,REJECT";
 
@@ -311,7 +359,7 @@ mod tests {
         let rules = plan.config["rules"].clone();
         configure(&mut plan).unwrap();
         assert_eq!(plan.config["rules"], rules);
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         assert_eq!(plan.config["find-process-mode"], "strict");
         assert_eq!(plan.config["geo-auto-update"], false);
         assert_eq!(plan.config["dns"]["nameserver"][0], format!("{DOH}#relay"));
@@ -360,6 +408,64 @@ mod tests {
     }
 
     #[test]
+    fn split_dns_is_explicit_and_never_follows_match_direct_for_default_dns() {
+        let settings = Settings {
+            bootstrap: "9.9.9.9".parse().unwrap(),
+            proxy: "8.8.8.8".parse().unwrap(),
+            direct: "1.0.0.1".parse().unwrap(),
+            suffixes: vec!["sample.test".into()],
+        };
+        for engine in [Engine::Mihomo, Engine::SingBox] {
+            for mode in [0, 1, 2] {
+                let mut plan = with_rules(engine, mode, "DOMAIN,proxy.test,PROXY\nMATCH,DIRECT");
+                if mode == 1 && engine == Engine::SingBox {
+                    let mut group = plan.config["outbounds"][0].clone();
+                    group["tag"] = "mimo-group-1".into();
+                    group["server"] = "extra.test".into();
+                    plan.config["outbounds"].as_array_mut().unwrap().push(group);
+                }
+                configure_with_dns(&mut plan, &settings, mode == 1).unwrap();
+                let dns = &plan.config["dns"];
+                assert_eq!(dns.to_string().contains("sample.test"), mode == 1);
+                if engine == Engine::Mihomo {
+                    assert_eq!(
+                        dns["proxy-server-nameserver"][0],
+                        "https://9.9.9.9/dns-query"
+                    );
+                    assert_eq!(
+                        dns["nameserver"][0],
+                        if mode == 2 {
+                            "https://1.0.0.1/dns-query"
+                        } else {
+                            "https://8.8.8.8/dns-query#relay"
+                        }
+                    );
+                    if mode == 1 {
+                        assert_eq!(
+                            dns["nameserver-policy"]["+.sample.test"][0],
+                            "https://1.0.0.1/dns-query"
+                        );
+                    }
+                } else {
+                    let inside = dns["servers"].as_array().unwrap().last().unwrap();
+                    assert_eq!(inside["detour"] == "proxy", mode != 2);
+                    assert_eq!(
+                        inside["server"],
+                        if mode == 2 { "1.0.0.1" } else { "8.8.8.8" }
+                    );
+                    if mode == 1 {
+                        assert_eq!(
+                            plan.config["outbounds"].as_array().unwrap().last().unwrap()["domain_resolver"],
+                            "bootstrap"
+                        );
+                        assert_eq!(dns["rules"][0]["server"], "bypass");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn unsupported_engines_and_untrusted_binaries_fail_closed() {
         for engine in [Engine::Xray, Engine::RustLite] {
             let mut plan = mixed(engine, 2);
@@ -392,7 +498,17 @@ mod tests {
                 } else {
                     mixed(engine, mode)
                 };
-                configure(&mut plan).unwrap();
+                if mode == 1 {
+                    let settings = Settings {
+                        proxy: "8.8.8.8".parse().unwrap(),
+                        direct: "9.9.9.9".parse().unwrap(),
+                        suffixes: vec!["safe.test".into()],
+                        ..Default::default()
+                    };
+                    configure_with_dns(&mut plan, &settings, true).unwrap();
+                } else {
+                    configure(&mut plan).unwrap();
+                }
                 let mut workspace = Some(tempfile::tempdir().unwrap());
                 let dir = workspace.as_ref().unwrap();
                 let mut cmd = Command::new(&exe);

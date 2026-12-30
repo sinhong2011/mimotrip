@@ -38,20 +38,24 @@ priv fn side_tool(mut v:ui.View<Msg>,key:str,ico:str,title:str,label:str,enabled
     if enabled {dracula.activate(mut v,label,move msg)}
 }
 
-fn side_controls(mut v:ui.View<Msg>,s:State) {
+fn side_controls(mut v:ui.View<Msg>,s:State,width:f32) {
+    let narrow=width<160.0
+    let inset=if narrow {6.0f32} else {10.0f32}
+    let info=width-2.0*inset-57.0
     let panel_style = v.style(ui.Style {bg:.Some(rgb(0x1e1f2b)),radius:15.0,
         border_w:1.0,border:.Some(rgb(0x333447))})
-    v.col("foot",ui.Box {pad:ui.Insets.all(10.0),gap:7.0,style:panel_style}) {mut v =>
+    v.col("foot",ui.Box {pad:ui.Insets {left:inset,right:inset,top:10.0,bottom:10.0},gap:7.0,style:panel_style}) {mut v =>
         v.row("core",ui.Box {h:.Fixed(38.0),align:.Center,gap:6.0}) {mut v =>
             v.col("info",ui.Box {w:.Fill,gap:2.0}) {mut v =>
                 v.row("name",ui.Box {align:.Center,gap:6.0}) {mut v =>
                     dot(mut v,if s.live {GREEN} else {MUTED})
-                    txt(mut v,"label",s.core_name,13.5,WHITE,true)
+                    home_fit(mut v,"label",s.core_name,info,if narrow {12.5} else {13.5},WHITE,true)
                 }
-                let status = if s.live {if s.uptime.is_empty() {t(s.lang,"運作中")} else {s.uptime.clone()}}
+                let status = if s.switching {switching_status(s)}
+                    else if s.live {if s.uptime.is_empty() {t(s.lang,"運作中")} else {s.uptime.clone()}}
                     else if s.busy {t(s.lang,"處理中…")} else {t(s.lang,"代理已停止")}
                 v.row("status",ui.Box {pad:ui.Insets {left:13.0}}) {mut v =>
-                    txt(mut v,"label",status,12.0,if s.live {GREEN} else {SOFT},true)
+                    home_fit(mut v,"label",status,info,12.0,if s.live {GREEN} else {SOFT},true)
                 }
             }
             side_power(mut v,s)

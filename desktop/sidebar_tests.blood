@@ -1,0 +1,97 @@
+namespace mimotrip
+
+// Redraw between events so a drag has to survive a moving layout, just as
+// it does in the window. Only the native supervisor owns preferences on disk.
+priv fn rail_input(mut scene:ui.Scene<Msg>,mut s:State,ev:ui.Input) needs {Proxy, ui.WindowHost} {
+    scene.input_with(mut s,ev,draw,
+        |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+    let sh=ui.FakeShell {}
+    let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+}
+
+test "sidebar drag stays captured across redraws and clamps at both ends" {
+    provide {Proxy,ui.WindowHost} {
+        let prior=Proxy.number(SIDEBAR_WIDTH)
+        defer action(SIDEBAR_WIDTH,prior,"")
+        let s=State {page:2,field:"draft"}
+        let scene=ui.Scene.open<Msg>(512,1160.0,748.0)
+        let handle=ui.key("app").child("rail")
+        rail_input(mut scene,mut s,.Tick {now_ns:1000000})
+        let box=scene.rect_of(handle) ?? ui.Rect.zero()
+        assert box.w>=6.0 && box.x<=192.0 && box.x+box.w>192.0
+        assert s.rail.width==192.0
+        rail_input(mut scene,mut s,.Move {x:192.0,y:240.0})
+        assert scene.hovered()==handle
+        rail_input(mut scene,mut s,.Down {x:192.0,y:240.0})
+        rail_input(mut scene,mut s,.Move {x:220.0,y:240.0})
+        assert s.rail.width==220.0 && s.rail.live && Proxy.number(SIDEBAR_WIDTH)==prior
+        rail_input(mut scene,mut s,.Move {x:250.0,y:372.0})
+        assert s.rail.width==250.0
+        rail_input(mut scene,mut s,.Up {x:250.0,y:372.0})
+        rail_input(mut scene,mut s,.Move {x:400.0,y:372.0})
+        assert s.rail.width==250.0 && !s.rail.live && Proxy.number(SIDEBAR_WIDTH)==250
+        rail_input(mut scene,mut s,.Down {x:250.0,y:340.0})
+        rail_input(mut scene,mut s,.Move {x:180.0,y:340.0})
+        assert s.rail.width==180.0
+        rail_input(mut scene,mut s,.Cancel)
+        assert s.rail.width==250.0 && !s.rail.live && Proxy.number(SIDEBAR_WIDTH)==250
+        rail_input(mut scene,mut s,.Down {x:250.0,y:240.0})
+        rail_input(mut scene,mut s,.Move {x:780.0,y:240.0})
+        rail_input(mut scene,mut s,.Up {x:780.0,y:240.0})
+        assert s.rail.width==320.0
+        rail_input(mut scene,mut s,.Down {x:320.0,y:240.0})
+        rail_input(mut scene,mut s,.Move {x:20.0,y:240.0})
+        rail_input(mut scene,mut s,.Up {x:20.0,y:240.0})
+        assert s.rail.width==160.0 && s.page==2 && s.field=="draft"
+    }
+}
+
+test "sidebar double click resets and focused arrow keys adjust the divider" {
+    provide {Proxy,ui.WindowHost} {
+        let prior=Proxy.number(SIDEBAR_WIDTH)
+        defer action(SIDEBAR_WIDTH,prior,"")
+        let s=State {}
+        s.rail.width=250.0
+        let scene=ui.Scene.open<Msg>(512,1160.0,748.0)
+        let handle=ui.key("app").child("rail")
+        rail_input(mut scene,mut s,.Tick {now_ns:1000000})
+        rail_input(mut scene,mut s,.Focus {id:handle})
+        rail_input(mut scene,mut s,.Key {key:.Right})
+        assert s.rail.width==258.0
+        rail_input(mut scene,mut s,.Key {key:.Left})
+        assert s.rail.width==250.0
+        for time in [100000000u64,700000000u64,800000000u64] {
+            rail_input(mut scene,mut s,.Tick {now_ns:time})
+            rail_input(mut scene,mut s,.Down {x:250.0,y:240.0})
+            rail_input(mut scene,mut s,.Up {x:250.0,y:240.0})
+            if time<800000000 {assert s.rail.width==250.0}
+        }
+        assert s.rail.width==192.0 && Proxy.number(SIDEBAR_WIDTH)==192
+        rail_input(mut scene,mut s,.Focus {id:handle})
+        rail_input(mut scene,mut s,.Key {key:.Home})
+        assert s.rail.width==160.0
+        rail_input(mut scene,mut s,.Key {key:.End})
+        assert s.rail.width==320.0
+    }
+}
+
+test "sidebar shrinks for narrow windows and restores the chosen width on expansion" {
+    provide {Proxy,ui.WindowHost} {
+        let s=State {}
+        s.rail.width=320.0
+        let scene=ui.Scene.open<Msg>(512,1160.0,748.0)
+        let main=ui.key("app").child("main")
+        rail_input(mut scene,mut s,.Tick {now_ns:1000000})
+        let previous=0.0f32
+        for width in [1010.0f32,1064.0f32,1079.0f32,1080.0f32,1160.0f32] {
+            rail_input(mut scene,mut s,.Resize {width,height:748.0})
+            let pad=page_padding(width)
+            let active=rail_width(s,width)
+            let header=scene.rect_of(main.child("top")) ?? ui.Rect.zero()
+            assert s.rail.width==320.0 && active>=previous
+            previous=active
+            assert active==std.f32.min(320.0,width-786.0-2.0*pad)
+            assert header.w>=785.0 && header.x+header.w<=width
+        }
+    }
+}

@@ -95,7 +95,121 @@ fn node_editor(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-fn nodes(mut v: ui.View<Msg>, s: State) {
+fn node_tools(mut v: ui.View<Msg>, s: State) {
+    let labels = [dracula.tr(s.lang,"Original","原有次序","原始顺序"),
+        dracula.tr(s.lang,"Name","名稱","名称"),dracula.tr(s.lang,"Protocol","協定","协议")]
+    v.row("filters",ui.Box {align:.Center,gap:8.0}) {mut v =>
+        let spec = input_spec(mut v)
+        spec.h = .Fixed(BUTTON_HEIGHT)
+        v.field("query",dracula.tr(s.lang,"Search name, host, protocol or TLS","搜尋名稱、主機、協定或 TLS","搜索名称、主机、协议或 TLS"),s.field,spec) {move text => .Edit(move text)}
+        if !s.field.is_empty() {button(mut v,"clear","",t(s.lang,"清除"),false,.Edit(""))}
+        v.spacer("gap",.Fixed(5.0),.Fixed(1.0))
+        txt(mut v,"order",dracula.tr(s.lang,"Sort by","排序","排序"),13.0,SOFT,true)
+        for i in 0u64..3u64 {
+            let active = i==s.node_order%4
+            let style = v.style(ui.Style {radius:10.0,bg:.Some(rgb(if active {LILAC} else {0x282936})),
+                hover_bg:.Some(rgb(if active {0xccc6ff} else {0x373849}))})
+            v.row_ix(i,ui.Box {w:.Hug,h:.Fixed(BUTTON_HEIGHT),pad:ui.Insets.xy(12.0,0.0),align:.Center,style}) {mut v =>
+                txt(mut v,"label",labels[i],13.0,if active {INK} else {WHITE},true)
+            }
+            dracula.activate(mut v,labels[i],.NodeOrder(i),.Radio(active))
+        }
+    }
+}
+
+const NODE_DENSITY:u64 = 99003
+
+fn node_rows(compact:bool)->u64 {
+    if compact {10} else {6}
+}
+
+priv fn node_density(mut v:ui.View<Msg>,s:State) {
+    let labels=[dracula.tr(s.lang,"Standard","標準","标准"),dracula.tr(s.lang,"Compact","緊湊","紧凑")]
+    v.row("density",ui.Box {w:.Hug,align:.Center,gap:2.0,pad:ui.Insets.all(3.0),style:fill(mut v,INK,11.0)}) {mut v =>
+        for i in 0u64..2u64 {
+            let compact=i==1
+            let active=s.compact_nodes==compact
+            let ink=if active {LILAC} else {SOFT}
+            let style=v.style(ui.Style {radius:8.0,bg:.Some(rgb(if active {0x353050} else {INK})),
+                hover_bg:.Some(rgb(if active {0x413861} else {0x242633}))})
+            v.row_ix(i,ui.Box {w:.Hug,h:.Fixed(30.0),gap:7.0,align:.Center,pad:ui.Insets.xy(10.0,0.0),style}) {mut v =>
+                v.col("lines",ui.Box {w:.Fixed(14.0),gap:if compact {2.0} else {5.0}}) {mut v =>
+                    let bar=fill(mut v,ink,1.0)
+                    v.rect("a",ui.Box {h:.Fixed(2.0),style:bar})
+                    v.rect("b",ui.Box {h:.Fixed(2.0),style:bar})
+                    if compact {v.rect("c",ui.Box {h:.Fixed(2.0),style:bar})}
+                }
+                txt(mut v,"title",labels[i],13.0,ink,true)
+            }
+            dracula.activate(mut v,labels[i],.NodeDensity(compact),.Radio(active))
+        }
+    }
+}
+
+// While connected the row always opens details. Only its separate action
+// can change the preferred node, even when a filtered list is reordered.
+fn node_switch(mut v:ui.View<Msg>,s:State,item:Item,height:f32) {
+    let active=item.id==s.selected
+    let label=if active {dracula.tr(s.lang,"Selected","已選取","已选择")}
+        else if s.mode==2 && !s.app_overrides {dracula.tr(s.lang,"Select","選擇","选择")}
+        else {t(s.lang,"切換")}
+    let st=if active {fill(mut v,0x252636,9.0)}
+        else {v.style(ui.Style {radius:9.0,bg:.Some(rgb(0x302d49)),hover_bg:.Some(rgb(0x413a60)),pressed_bg:.Some(rgb(0x373354))})}
+    v.row("switch",ui.Box {w:.Fixed(68.0),h:.Fixed(height),align:.Center,justify:.Center,style:st}) {mut v =>
+        txt(mut v,"label",label,12.5,if active {SOFT} else {LILAC},true)
+    }
+    if !active {dracula.activate(mut v,"${label} ${item.name}",.Select(item.id))}
+}
+
+priv fn compact_node(mut v:ui.View<Msg>,s:State,pos:u64,w:f32) {
+    let item=s.items[pos]
+    let chosen=item.id==s.selected
+    let inspect=s.live || s.busy
+    let health=!s.health.labels.is_empty()
+    let speed=s.health.downloads>0
+    let switchable=s.live && !s.busy && !s.preview
+    let actions=(if switchable {72.0} else if inspect {0.0} else {36.0})+(if s.preview {0.0} else {36.0})
+    // Reserve shared columns across every row, including unfinished probes.
+    let available=w-actions-108.0-154.0-(if health {83.0} else {0.0})-(if speed {96.0} else {0.0})
+    let name=std.f32.floor(available*0.51)
+    let st=v.style(ui.Style {radius:8.0,bg:.Some(rgb(if chosen {0x302d49} else {SURFACE})),hover_bg:.Some(rgb(0x322f47))})
+    v.row_ix(item.id,ui.Box {h:.Fixed(34.0),align:.Center,gap:4.0}) {mut v =>
+        v.row("select",ui.Box {w:.Fill,h:.Fill,align:.Center,gap:8.0,pad:ui.Insets.xy(10.0,0.0),style:st}) {mut v =>
+            v.row("indicator",ui.Box {w:.Fixed(20.0),align:.Center,justify:.Center}) {mut v =>
+                if chosen {icon(mut v,"check",rgb(LILAC))} else {dot(mut v,0x545568)}
+            }
+            v.row("name",ui.Box {w:.Fixed(name)}) {mut v =>
+                home_fit(mut v,"label",item.name,name,14.0,WHITE,true)
+            }
+            v.row("address",ui.Box {w:.Fill}) {mut v =>
+                home_fit(mut v,"host",item.host,available-name,12.0,SOFT,false)
+            }
+            v.row("protocol",ui.Box {w:.Fixed(154.0)}) {mut v =>
+                home_fit(mut v,"type",item.spec,154.0,12.0,if chosen {LILAC} else {SOFT},true)
+            }
+            if health {
+                let result=if pos<s.health.labels.len() {s.health.labels[pos].clone()} else {""}
+                let tint=if result.contains(" ms") {GREEN} else if result=="…" {SOFT} else {0xffaaa8u32}
+                v.row("latency",ui.Box {w:.Fixed(75.0),justify:.End}) {mut v =>
+                    home_fit(mut v,"health",result,75.0,12.5,tint,true)
+                }
+            }
+            if speed {
+                let rate=if pos<s.health.rates.len() {s.health.rates[pos].clone()} else {""}
+                v.row("throughput",ui.Box {w:.Fixed(88.0),justify:.End}) {mut v =>
+                    home_fit(mut v,"speed",rate,88.0,12.0,LILAC,true)
+                }
+            }
+        }
+        if inspect {dracula.activate(mut v,item.name,.NodeInfo(item.id))}
+        else {dracula.activate(mut v,item.name,.Select(item.id),.Radio(chosen))}
+        if !s.preview {quick_icon(mut v,"share","qr",dracula.tr(s.lang,"Share","分享","分享"),.NodeInfo(item.id))}
+        if switchable {node_switch(mut v,s,item,32.0)}
+        if !inspect {quick_icon(mut v,"edit","pencil",t(s.lang,"編輯"),.NodeOpen(item.id))}
+    }
+}
+
+fn nodes(mut v: ui.View<Msg>, s: State, w:f32) {
     if s.editor.manual {manual_node(mut v,s); return}
     if s.editor.active { node_editor(mut v,s); return }
     if s.count == 0 {
@@ -108,38 +222,93 @@ fn nodes(mut v: ui.View<Msg>, s: State) {
         }
         return
     }
-    edit(mut v,s,t(s.lang,"搜尋名稱、主機或協定"))
-    v.col("list",ui.Box { gap:5.0,pad:ui.Insets.all(12.0),style:panel(mut v) }) { mut v =>
-        v.row("caption",ui.Box { align:.Center,h:.Fixed(35.0),pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
+    node_tools(mut v,s)
+    if !s.preview {health_panel(mut v,s)}
+    let visible = false
+    for item in s.items {if item.id==s.selected {visible = true}}
+    let compact=s.compact_nodes
+    v.col("list",ui.Box {gap:if compact {2.0} else {5.0},pad:ui.Insets.all(if compact {9.0} else {12.0}),style:panel(mut v)}) { mut v =>
+        v.row("caption",ui.Box { align:.Center,gap:12.0,h:.Fixed(40.0),pad:ui.Insets.xy(10.0,0.0) }) { mut v =>
             txt(mut v,"count",dracula.format_text(t(s.lang,"{0} / {1} 個節點"), ["${s.total}", "${s.count}"]),14.0,WHITE,true)
+            node_density(mut v,s)
             v.space()
-            txt(mut v,"help",if s.live || s.busy {dracula.tr(s.lang,"View or share without switching nodes","檢視或分享不會切換節點","查看或分享不会切换节点")} else {t(s.lang,"選擇節點後回到總覽")},13.0,MUTED,false)
+            if w>=945.0 {
+                home_fit(mut v,"help",if s.live || s.busy {dracula.tr(s.lang,"View or share without switching nodes","檢視或分享不會切換節點","查看或分享不会切换节点")} else {t(s.lang,"選擇節點後回到總覽")},w-680.0,13.0,MUTED,false)
+            }
+            if !visible && !s.preview {
+                button(mut v,"locate","target",dracula.tr(s.lang,"Show selected","回到所選節點","回到所选节点"),false,.Go(1))
+            } else if visible && !s.preview && !s.spec.starts_with("HYSTERIA") {
+                txt(mut v,"latency",s.latency,13.0,LILAC,true)
+                if !s.busy {button(mut v,"tcp","pulse",dracula.tr(s.lang,"Test selected TCP","測試所選節點 TCP","测试所选节点 TCP"),false,.Run(5))}
+            }
         }
-        for item in s.items {
+        if s.total==0 {
+            v.col("empty",ui.Box {h:.Fixed(128.0),gap:10.0,align:.Center,justify:.Center}) {mut v =>
+                txt(mut v,"none",dracula.tr(s.lang,"No matching nodes","找不到相符的節點","找不到匹配的节点"),15.0,WHITE,true)
+                if s.node_order>=4 {
+                    button(mut v,"showFailed","",dracula.tr(s.lang,"Show failed nodes","顯示測試失敗的節點","显示测试失败的节点"),false,.NodeOrder(4))
+                } else {
+                    txt(mut v,"hint",dracula.tr(s.lang,"Try a location, VLESS, WS or REALITY.","試試地區名稱、VLESS、WS 或 REALITY。","试试地区名称、VLESS、WS 或 REALITY。"),13.0,SOFT,false)
+                }
+            }
+        }
+        for pos in 0u64..s.items.len() {
+            if compact {compact_node(mut v,s,pos,w); continue}
+            let item=s.items[pos]
             let chosen = item.id == s.selected
             let st = v.style(ui.Style {radius:11.0,bg:.Some(rgb(if chosen {0x302d49} else {SURFACE})),hover_bg:.Some(rgb(0x322f47))})
             v.row_ix(item.id,ui.Box {h:.Fixed(60.0),align:.Center,gap:9.0}) { mut v =>
                 v.row("select",ui.Box {w:.Fill,h:.Fixed(60.0),align:.Center,gap:14.0,pad:ui.Insets.xy(15.0,0.0),style:st}) {mut v =>
                     icon(mut v,"nodes",rgb(if chosen {LILAC} else {SOFT}))
-                    v.col("name",ui.Box {w:.Hug,gap:3.0}) { mut v =>
-                        txt(mut v,"label",item.name,14.0,WHITE,true)
-                        txt(mut v,"host",item.host,12.0,SOFT,false)
+                    let result=if pos<s.health.labels.len() {s.health.labels[pos].clone()} else {""}
+                    let name_width=std.f32.max(164.0,w-if result.is_empty() {518.0} else {597.0})
+                    v.col("name",ui.Box {w:.Fill,gap:3.0}) { mut v =>
+                        home_fit(mut v,"label",item.name,name_width,14.0,WHITE,true)
+                        home_fit(mut v,"host",item.host,name_width,12.0,SOFT,false)
                     }
-                    v.space()
-                    txt(mut v,"type",item.spec,12.0,if chosen {LILAC} else {SOFT},true)
+                    if !result.is_empty() {
+                        let tint=if result.contains(" ms") {GREEN} else if result=="…" {SOFT} else {0xffaaa8u32}
+                        if pos<s.health.rates.len() && !s.health.rates[pos].is_empty() {
+                            v.col("measurements",ui.Box {w:.Fixed(88.0),gap:3.0}) {mut v =>
+                                home_fit(mut v,"health",result,88.0,12.5,tint,true)
+                                home_fit(mut v,"speed",s.health.rates[pos],88.0,12.0,LILAC,true)
+                            }
+                        } else {home_fit(mut v,"health",result,78.0,12.5,tint,true)}
+                    }
+                    home_fit(mut v,"type",item.spec,162.0,12.0,if chosen {LILAC} else {SOFT},true)
                     v.row("choose",ui.Box {w:.Hug}) { mut v => icon(mut v,if chosen {"check"} else {"arrow"},rgb(if chosen {LILAC} else {MUTED})) }
                 }
                 if s.live || s.busy {dracula.activate(mut v,item.name,.NodeInfo(item.id))}
                 else {dracula.activate(mut v,item.name,.Select(item.id),.Radio(chosen))}
                 if !s.preview {button(mut v,"share","qr",dracula.tr(s.lang,"Share","分享","分享"),false,.NodeInfo(item.id))}
+                if s.live && !s.busy && !s.preview {node_switch(mut v,s,item,BUTTON_HEIGHT)}
                 if !s.live && !s.busy { button(mut v,"edit","",t(s.lang,"編輯"),false,.NodeOpen(item.id)) }
             }
         }
     }
-    paginate(mut v,s,s.total,6)
+    paginate(mut v,s,s.total,node_rows(compact))
 }
 
-fn subscriptions(mut v: ui.View<Msg>, s: State) {
+fn subscriptions(mut v: ui.View<Msg>, s: State, w:f32) {
+    let current = if s.source.is_empty() { t(s.lang,"手動匯入") } else { s.source.clone() }
+    let rename = dracula.tr(s.lang,"Rename","重新命名","重命名")
+    if s.confirm==76 {
+        v.col("rename",block(mut v)) {mut v =>
+            let title = if s.source_slot>0 && s.source_slot<=s.sources.len() {s.sources[s.source_slot-1].clone()} else {current.clone()}
+            let subtitle = dracula.fit_font(mut v,title,ui.Font.sized(13.0,ui.FACE_REGULAR),w-116.0)
+            heading(mut v,"pencil",dracula.tr(s.lang,"Rename source","重新命名來源","重命名来源"),subtitle)
+            let spec = input_spec(mut v)
+            v.field("alias",dracula.tr(s.lang,"Leave blank to restore the default name","留空可恢復預設名稱","留空可恢复默认名称"),s.source_draft,spec) {move value => .SourceDraft(move value)}
+            txt(mut v,"hint",dracula.tr(s.lang,"Up to 32 characters. Save to the vault to keep this name after quitting.","最多 32 個字元。如要在下次啟動時保留名稱，請儲存到本機保險庫。","最多 32 个字符。要在下次启动时保留名称，请保存到本地保险库。"),12.5,SOFT,false)
+            v.row("actions",ui.Box {gap:10.0,align:.Center}) {mut v =>
+                if !s.source_draft.is_empty() {button(mut v,"reset","",dracula.tr(s.lang,"Use default","恢復預設","恢复默认"),false,.SourceDraft(""))}
+                v.space()
+                button(mut v,"cancel","",t(s.lang,"取消"),false,.SourceCommit(false))
+                if !s.busy {button(mut v,"apply","check",dracula.tr(s.lang,"Apply","套用","应用"),true,.SourceCommit(true))}
+            }
+        }
+        return
+    }
     v.col("new",block(mut v)) { mut v =>
         heading(mut v,"sub",t(s.lang,"加入訂閱或節點"),t(s.lang,"支援 HTTPS、分享連結、Base64、SIP008、Xray / sing-box JSON 與 Clash YAML 節點。"))
         edit(mut v,s,t(s.lang,"訂閱網址或分享連結"))
@@ -154,8 +323,14 @@ fn subscriptions(mut v: ui.View<Msg>, s: State) {
     // A transferred subscription can contain only its URL until the first refresh.
     if s.count>0 || s.remote {
         v.col("current",block(mut v)) { mut v =>
-            heading(mut v,"link",t(s.lang,"目前的來源"),if s.remote { s.source.clone() } else { t(s.lang,"手動匯入") })
+            v.row("title",ui.Box {gap:8.0,align:.Center}) {mut v =>
+                let subtitle = dracula.fit_font(mut v,current,ui.Font.sized(13.0,ui.FACE_REGULAR),w-260.0)
+                heading(mut v,"link",t(s.lang,"目前的來源"),subtitle)
+                v.space()
+                if !s.busy {button(mut v,"rename","pencil",rename,false,.SourceRename(0))}
+            }
             if !s.usage.is_empty() {txt(mut v,"usage",s.usage,13.5,GREEN,true)}
+            if s.remote && !s.preview {feed_schedule(mut v,s)}
             v.row("actions",ui.Box {gap:10.0,align:.Center}) { mut v =>
                 if s.count>0 {button(mut v,"nodes","nodes",dracula.format_text(t(s.lang,"{0} 個節點"), ["${s.count}"]),false,.Go(1))}
                 else {txt(mut v,"empty",dracula.tr(s.lang,"Refresh to download nodes.","更新訂閱後即可下載節點。","更新订阅后即可下载节点。"),13.0,SOFT,false)}
@@ -172,8 +347,9 @@ fn subscriptions(mut v: ui.View<Msg>, s: State) {
             }
             for j in 0u64..s.sources.len() {
                 v.row_ix(j,ui.Box {gap:10.0,align:.Center}) { mut v =>
-                    txt(mut v,"group",s.sources[j],14.0,WHITE,true)
+                    home_fit(mut v,"group",s.sources[j],w-304.0,14.0,WHITE,true)
                     v.space()
+                    if !s.busy {button(mut v,"rename","pencil",rename,false,.SourceRename(j+1))}
                     button(mut v,"switch","arrow",t(s.lang,"切換"),false,.Switch(j))
                 }
             }
@@ -186,6 +362,7 @@ fn subscriptions(mut v: ui.View<Msg>, s: State) {
 }
 
 fn vault_page(mut v: ui.View<Msg>, s: State) {
+    if s.dav.open {dav_view(mut v,s);return}
     let locked = s.saved && !s.unlocked
     v.col("vault", block(mut v)) { mut v =>
         heading(mut v,"lock",if locked {t(s.lang,"解鎖本機資料")} else if s.saved {t(s.lang,"更新加密副本")} else {t(s.lang,"加密儲存")},if locked {t(s.lang,"解鎖會載入上次儲存的節點、訂閱和代理設定。")} else {t(s.lang,"設定至少 8 個字元的密碼。密碼不會儲存在裝置上。")})
@@ -202,6 +379,12 @@ fn vault_page(mut v: ui.View<Msg>, s: State) {
                 }
             }
         } else {button(mut v,"add","plus",t(s.lang,"先匯入節點"),true,.Go(2))}
+    }
+    v.row("dav",ui.Box {pad:ui.Insets.xy(20.0,18.0),gap:10.0,align:.Center,style:panel(mut v)}) {mut v =>
+        heading(mut v,"refresh",dracula.tr(s.lang,"WebDAV sync","WebDAV 同步","WebDAV 同步"),
+            dracula.tr(s.lang,"Share encrypted settings with desktop, iPhone and iPad","在桌面、iPhone 和 iPad 之間同步加密設定","在桌面、iPhone 和 iPad 之间同步加密配置"))
+        v.space()
+        button(mut v,"open","arrow",dracula.tr(s.lang,"Sync or back up","同步或備份","同步或备份"),false,.Dav(0))
     }
     transfer_entry(mut v,s)
     v.col("info",block(mut v)) { mut v =>
@@ -227,6 +410,7 @@ fn tun_details(mut v: ui.View<Msg>, s: State) {
         else if !compatible {t(s.lang,"請改選「自動選擇」、sing-box 或 mihomo")}
         else {t(s.lang,"TUN 僅限本次使用，需有管理員權限及 sing-box 或 mihomo")}
     let detail = if s.tun {t(s.lang,"關閉 TUN 後，MimoTrip 將不再接管系統路由。")}
+        else if s.dns.custom {dracula.tr(s.lang,"TUN changes system routes and uses custom DoH. Other VPNs may be affected.","TUN 會變更系統路由並使用自訂 DoH，可能影響其他 VPN。","TUN 将更改系统路由并使用自定义 DoH，可能影响其他 VPN。")}
         else {t(s.lang,"啟動代理時將變更系統路由並使用 Cloudflare DoH，可能影響其他 VPN。")}
     v.row("tun-details",ui.Box {h:.Fixed(72.0),align:.Center,gap:10.0,pad:ui.Insets.xy(18.0,0.0),style:panel(mut v)}) {mut v =>
         v.col("text",ui.Box {w:.Fill,gap:5.0}) {mut v =>
@@ -235,7 +419,7 @@ fn tun_details(mut v: ui.View<Msg>, s: State) {
         }
         button(mut v,"cancel","",t(s.lang,"取消"),false,.Confirm(0))
         if !locked {
-            if debug {button(mut v,"debug","",t(s.lang,"請求檢視"),true,.Go(9))}
+            if debug {button(mut v,"debug","",t(s.lang,"請求檢視"),true,.Home(12))}
             else if setup {button(mut v,"settings","",t(s.lang,"偏好設定"),true,.Go(3))}
             else {button(mut v,"confirm","",if s.tun {t(s.lang,"關閉 TUN")} else {t(s.lang,"確認選用 TUN")},true,.Run(30))}
         }
@@ -243,15 +427,23 @@ fn tun_details(mut v: ui.View<Msg>, s: State) {
 }
 
 fn settings(mut v: ui.View<Msg>, s: State) {
+    if s.dns.open {dns_editor(mut v,s);return}
     v.row("language",ui.Box {align:.Center,gap:12.0,pad:ui.Insets.xy(20.0,12.0),style:panel(mut v)}) {mut v =>
         txt(mut v,"label",dracula.tr(s.lang,"Language","介面語言","界面语言"),15.0,WHITE,true)
         v.space()
-        let active = match s.lang { .ZhHant => 0i32, .ZhHans => 1i32, .En => 2i32 }
-        dracula.segmented(mut v,"locale",["繁體中文","简体中文","English"],[0i32,1i32,2i32],active,
-            dracula.SegmentSpec {cell:100.0,track:rgb(0x292938),text:rgb(WHITE),thumb:rgb(LILAC),selected:rgb(INK)}) {i =>
-                Msg.Language(match i {1 => 1u64, 2 => 2u64, _ => 0u64})
+        let colors=dracula.Palette {line:rgb(0x292938),ink:rgb(WHITE),accent:rgb(LILAC),on_accent:rgb(INK),..dracula.palette(true)}
+        dracula.language_picker(mut v,colors,"locale",s.lang) {lang =>
+                Msg.Language(match lang {.ZhHans => 1u64, .En => 2u64, .ZhHant => 0u64})
             }
     }
+    if (std.os.target() is .Windows) && s.confirm!=70 {
+        v.col("startup",ui.Box {pad:ui.Insets.xy(20.0,13.0),style:panel(mut v)}) {mut v =>
+            setting(mut v,"login",dracula.tr(s.lang,"Launch at sign-in","開機啟動","开机启动"),
+                dracula.tr(s.lang,"Start in the tray after Windows sign-in. The proxy stays off.","登入 Windows 後收至系統匣，不會自動連線。","登录 Windows 后收至系统托盘，不会自动连接。"),
+                s.login_start,s.preview,.Run(76800))
+        }
+    }
+    if s.confirm!=70 {pac_summary(mut v,s)}
     update_panel(mut v,s)
     if s.confirm == 70 && s.packages.len()==6 && s.downloaded.len()==6 {
         v.col("packages",block(mut v)) {mut v =>
@@ -281,27 +473,8 @@ fn settings(mut v: ui.View<Msg>, s: State) {
         }
         return
     }
-    v.col("core",ui.Box {pad:ui.Insets.all(20.0),gap:14.0,style:panel(mut v)}) {mut v =>
-        v.row("head",ui.Box {align:.Center,gap:12.0}) {mut v =>
-            heading(mut v,"chip","Mimo Engine",s.core_hint)
-            v.space()
-            button(mut v,"packages","",t(s.lang,"下載元件"),false,.Confirm(70))
-            button(mut v,"refresh","refresh",t(s.lang,"重新檢查"),false,.Run(11))
-        }
-        let choices: [str;5] = [t(s.lang,"自動選擇"),"Xray-core","sing-box","mihomo",t(s.lang,"Rust Lite · 內建")]
-        v.row("picker",ui.Box {gap:7.0}) {mut v =>
-            for i in 0u64..5u64 {
-                let active = s.engine == i
-                let ok = i == 0 || (s.engines.len()>i && s.engines[i] == 1)
-                v.row_ix(i,ui.Box {h:.Fixed(42.0),w:.Fill,align:.Center,justify:.Center,gap:7.0,style:fill(mut v,if active {LILAC} else {0x292938},13.0)}) {mut v =>
-                    if active {icon(mut v,"check",rgb(0x231e3a))}
-                    else {dot(mut v,if ok {GREEN} else {MUTED})}
-                    txt(mut v,"label",choices[i],13.0,if active {0x231e3a} else if ok {WHITE} else {MUTED},true)
-                }
-                dracula.activate(mut v, choices[i], if ok { .RuleOp(29,i) } else { .Confirm(70) }, .Radio(active))
-            }
-        }
-    }
+    engine_picker(mut v,s)
+    dns_summary(mut v,s)
     v.col("proxy",block(mut v)) { mut v =>
         heading(mut v,"link",t(s.lang,"本機代理"),t(s.lang,"HTTP 與 SOCKS5 共用同一連接埠，僅限這台裝置存取。"))
         v.row("port",ui.Box {align:.Center,gap:14.0}) { mut v =>
@@ -312,14 +485,7 @@ fn settings(mut v: ui.View<Msg>, s: State) {
             button(mut v,"copy","copy",t(s.lang,"複製位址"),false,.Copy)
         }
     }
-    v.col("permissions",block(mut v)) { mut v =>
-        setting(mut v,s.lang,"system",t(s.lang,"系統代理"),if s.system {t(s.lang,"停止代理或正常退出時還原。")} else {t(s.lang,"啟動後可套用到遵循系統代理設定的程式。")},s.system,16)
-        divider(mut v,"a")
-        setting(mut v,s.lang,"traffic",t(s.lang,"流量統計"),t(s.lang,"僅在使用 Xray-core 時啟用。本機其他程式可存取統計及 pprof 診斷埠。"),s.metered,22)
-        divider(mut v,"b")
-        setting(mut v,s.lang,"targets",t(s.lang,"目的地主機"),t(s.lang,"Xray 暫存 128 個目的地、64 筆請求及 64 筆 DNS 回應。"),s.observing,27)
-        txt(mut v,"help",t(s.lang,"請在代理停止時調整統計選項。停止後清除統計資料。"),12.5,MUTED,false)
-    }
+    statistics_preferences(mut v,s)
     v.col("runtime",block(mut v)) { mut v =>
         if std.os.target() is .Windows {
             v.row("total",ui.Box {gap:12.0,align:.Center}) {mut v =>
@@ -346,16 +512,6 @@ fn settings(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-fn setting(mut v:ui.View<Msg>, lang:dracula.Locale, key:str,title:str,desc:str,enabled:bool,op:u64) {
-    v.row(key,ui.Box {align:.Center,gap:14.0}) { mut v =>
-        v.col("copy",ui.Box {gap:5.0}) {mut v =>
-            txt(mut v,"title",title,15.0,WHITE,true)
-            txt(mut v,"details",desc,13.0,SOFT,false)
-        }
-        button(mut v,"toggle",if enabled {"check"} else {""},if enabled {t(lang,"已開啟 · 關閉")} else {t(lang,"開啟")},enabled,.Run(op))
-    }
-}
-
 fn paginate(mut v:ui.View<Msg>,s:State,count:u64,step:u64) {
     let page = dracula.Page.at(count, step, s.offset)
     if page.count <= 1 { return }
@@ -374,9 +530,12 @@ fn policies(mut v:ui.View<Msg>,s:State,w:f32) {
     if s.quick.active {quick_form(mut v,s,w);return}
     v.row("mode",ui.Box {align:.Center,gap:18.0}) {mut v =>
         modes(mut v,s,397.0)
-        txt(mut v,"scope",if s.live {t(s.lang,"可新增或編輯群組，手動規則需先停止代理。")} else if s.tun {t(s.lang,"TUN 進階規則使用 mihomo")} else {t(s.lang,"只處理進入代理的連線")},13.0,SOFT,false)
+        let scope=if s.live && s.mode==1 {dracula.tr(s.lang,"Group changes reconnect. Stop for manual rules.","更改群組會短暫重連，手動規則需先停止代理。","更改分组会短暂重连，手动规则需先停止代理。")}
+            else if s.live {t(s.lang,"可新增或編輯群組，手動規則需先停止代理。")}
+            else if s.tun {t(s.lang,"TUN 的 Geo 規則使用 mihomo")} else {t(s.lang,"只處理進入代理的連線")}
+        txt(mut v,"scope",scope,13.0,SOFT,false)
     }
-    quick_rules(mut v,s)
+    quick_rules(mut v,s,w)
     v.col("new",block(mut v)) {mut v =>
         heading(mut v,"rules",t(s.lang,"手動規則"),t(s.lang,"適合逐條設定例外，優先於群組比對。點選範本再修改。"))
         v.row("templates",ui.Box {gap:8.0,align:.Center}) {mut v =>
@@ -391,7 +550,9 @@ fn policies(mut v:ui.View<Msg>,s:State,w:f32) {
         }
         txt(mut v,"examples",t(s.lang,"PROXY 代理   ·   DIRECT 直連   ·   REJECT 封鎖   ·   MATCH 放在最後一行"),12.5,MUTED,false)
         if s.by_geo || s.by_app {
-            txt(mut v,"advanced",t(s.lang,"進階分流使用 mihomo 或 Xray-core。程式名稱需與系統相符，GeoIP 比對已有的 IP。"),12.5,LILAC,false)
+            txt(mut v,"advanced",if s.by_app {app_rule_hint(s)}
+                else if s.tun {t(s.lang,"TUN 的 Geo 規則使用 mihomo")}
+                else {t(s.lang,"Geo 規則需 mihomo 或 Xray-core。")},12.5,LILAC,false)
         }
     }
     v.col("entries",block(mut v)) {mut v =>
@@ -427,7 +588,39 @@ fn policies(mut v:ui.View<Msg>,s:State,w:f32) {
     }
 }
 
-fn diagnostics(mut v:ui.View<Msg>,s:State) {
+fn tools_title(lang:dracula.Locale) -> str {
+    dracula.tr(lang,"Tools & tests","工具與診斷","工具与诊断")
+}
+
+fn diagnostics(mut v:ui.View<Msg>,s:State,w:f32) {
+    site_panel(mut v,s,w)
+    let labels=[dracula.tr(s.lang,"DNS results","DNS 記錄","DNS 记录"),
+        dracula.tr(s.lang,"HTTPS debug","HTTPS 偵錯","HTTPS 调试"),t(s.lang,"HAR 摘要"),t(s.lang,"下載元件")]
+    let hints=[if s.observing {"Xray · HAR"} else {dracula.tr(s.lang,"HAR timings","HAR 解析耗時","HAR 解析耗时")},
+        if s.debug_on {"127.0.0.1:18089"} else {dracula.tr(s.lang,"Pause & rewrite","斷點與重寫","断点与重写")},
+        dracula.tr(s.lang,"Search & filter","匯入與篩選","导入与筛选"),
+        dracula.tr(s.lang,"Cores & Geo data","核心與 Geo 資料","核心与 Geo 数据")]
+    let icons=["target","link","sub","chip"]
+    let cell=(w-36.0)/4.0
+    let compact=cell<220.0
+    let inset=if compact {10.0f32} else {13.0f32}
+    let gap=if compact {8.0f32} else {10.0f32}
+    let label_width=cell-2.0*inset-38.0-gap-(if compact {0.0f32} else {20.0+gap})
+    v.row("tools",ui.Box {align:.Center,gap:12.0}) {mut v =>
+        for i in 0u64..4u64 {
+            let st=v.style(ui.Style {radius:15.0,bg:.Some(rgb(SURFACE)),border:.Some(rgb(BORDER)),border_w:1.0,
+                hover_bg:.Some(rgb(0x292a3b)),pressed_bg:.Some(rgb(0x333449))})
+            v.row_ix(i,ui.Box {w:.Fixed(cell),h:.Fixed(78.0),align:.Center,pad:ui.Insets.xy(inset,0.0),gap,style:st}) {mut v =>
+                mark(mut v,icons[i],if i==3 {0x23383b} else {0x302c4c},if i==3 {GREEN} else {LILAC})
+                v.col("label",ui.Box {gap:4.0}) {mut v =>
+                    home_fit(mut v,"title",labels[i],label_width,14.0,WHITE,true)
+                    home_fit(mut v,"hint",hints[i],label_width,12.0,SOFT,false)
+                }
+                if !compact {icon(mut v,"arrow",rgb(MUTED))}
+            }
+            dracula.activate(mut v,labels[i],.Tool(i))
+        }
+    }
     v.col("probe",block(mut v)) {mut v =>
         heading(mut v,"pulse",t(s.lang,"連線測試"),t(s.lang,"TCP 測試直連所選節點。HTTPS 測試會透過目前的代理模式請求 www.gstatic.com/generate_204。"))
         v.row("actions",ui.Box {align:.Center,gap:12.0}) {mut v =>
@@ -455,16 +648,55 @@ fn diagnostics(mut v:ui.View<Msg>,s:State) {
 }
 
 fn secondary(mut v: ui.View<Msg>, s: State,w:f32) {
-    if s.page == 1 { nodes(mut v,s) }
-    if s.page == 2 { subscriptions(mut v,s) }
+    if s.page == 1 { nodes(mut v,s,w) }
+    if s.page == 2 { subscriptions(mut v,s,w) }
     if s.page == 3 { settings(mut v,s) }
     if s.page == 4 { vault_page(mut v,s) }
     if s.page == 5 { policies(mut v,s,w) }
-    if s.page == 6 { diagnostics(mut v,s) }
+    if s.page == 6 { diagnostics(mut v,s,w) }
     if s.page == 7 { trends(mut v,s,w) }
     if s.page == 8 { routes(mut v,s,w) }
     if s.page == 9 { inspector(mut v,s) }
     if s.page == 10 { destinations(mut v,s) }
+}
+
+test "profile alias editing preserves import draft and can reset to default" {
+    provide { Proxy, ui.WindowHost } {
+        let s = State {}
+        let scene = ui.Scene.open<Msg>(256,1010.0,900.0)
+        let sh = ui.FakeShell {}
+        action(10,0,"")
+        let scheme="trojan"
+        action(1,0,"${scheme}://test-key@demo.test:443#first")
+        let deadline = Proxy.number(91)+5000
+        while Proxy.number(4)==1 && Proxy.number(91)<deadline {action(0,0,"")}
+        refresh(mut s)
+        send(mut scene,mut s,.Go(2))
+        send(mut scene,mut s,.Edit("draft"))
+        let body = ui.key("app").child("main").child("body-2")
+        let open = body.child("current").child("title").child("rename")
+        let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert dracula.testing.click(mut scene,mut s,open,draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        assert s.confirm==76 && s.source_draft.is_empty()
+        send(mut scene,mut s,.SourceDraft("辦公室"))
+        let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert dracula.testing.click(mut scene,mut s,body.child("rename").child("actions").child("apply"),draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        assert s.source=="辦公室" && s.page==2 && s.field=="draft" && s.count==1
+        send(mut scene,mut s,.SourceRename(0))
+        assert s.source_draft=="辦公室"
+        send(mut scene,mut s,.SourceDraft("https://example.test"))
+        send(mut scene,mut s,.SourceCommit(true))
+        assert s.error && s.confirm==76 && s.source=="辦公室"
+        send(mut scene,mut s,.SourceCommit(false))
+        assert s.source=="辦公室" && s.confirm==0 && s.source_draft.is_empty()
+        send(mut scene,mut s,.SourceRename(0))
+        send(mut scene,mut s,.SourceDraft(""))
+        send(mut scene,mut s,.SourceCommit(true))
+        assert s.source.is_empty() && s.field=="draft"
+        action(10,0,"")
+    }
 }
 
 test "overview TUN switch opens and cancels without activating TUN" {

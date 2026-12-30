@@ -113,7 +113,7 @@ fn profile_card(mut v:ui.View<Msg>,s:State,col:f32) {
                 dracula.activate(mut v,t(s.lang,"訂閱管理"),.Go(2))
             }
         }
-        let source=if s.remote {s.source.clone()} else if s.count==0 {t(s.lang,"尚未加入")} else {s.title.clone()}
+        let source=if !s.source.is_empty() {s.source.clone()} else if s.count==0 {t(s.lang,"尚未加入")} else {s.title.clone()}
         home_fit(mut v,"source",source,col-30.0,15.0,WHITE,true)
         dracula.activate(mut v,t(s.lang,"訂閱管理"),.Go(2))
         v.space()
@@ -137,25 +137,37 @@ fn profile_card(mut v:ui.View<Msg>,s:State,col:f32) {
 
 fn services_card(mut v:ui.View<Msg>,s:State,col:f32) {
     let names=["Google","GitHub","Claude"]
+    let empty=service_slot(s,0)>=4 && service_slot(s,1)>=4 && service_slot(s,2)>=4
+    let edit=dracula.tr(s.lang,"Edit","編輯","编辑")
     v.col("service",home_box(mut v,col)) {mut v =>
         v.row("head",ui.Box {h:.Fixed(24.0),align:.Center}) {mut v =>
             caption(mut v,"pulse",dracula.tr(s.lang,"Services","服務狀態","服务状态"))
             v.space()
-            if s.home.testing {txt(mut v,"wait","…",13.0,LILAC,true)}
+            if empty {txt(mut v,"edit",edit,12.0,LILAC,true)}
+            else if s.home.testing {txt(mut v,"wait","…",13.0,LILAC,true)}
             else {txt(mut v,"go",if s.live {dracula.tr(s.lang,"Test","測試","测试")} else {dracula.tr(s.lang,"Tools","診斷","诊断")},12.0,LILAC,true)}
         }
-        for i in 0u64..3u64 {
-            let code=if i<s.home.states.len() {s.home.states[i]} else {0u64}
-            let color=if code==2 {GREEN} else if code==3 {0xff9e91u32} else if code==1 {LILAC} else {MUTED}
-            v.row_ix(i,ui.Box {align:.Center,h:.Fixed(23.0),gap:7.0}) {mut v =>
-                dot(mut v,color)
-                txt(mut v,"name",names[i],12.5,WHITE,true)
-                v.space()
-                txt(mut v,"status",if i<s.home.readings.len() {s.home.readings[i].clone()} else {"—"},12.0,color,true)
+        if empty {
+            v.space()
+            txt(mut v,"off",dracula.tr(s.lang,"All tests off","已停用所有測試","已停用所有测试"),13.0,SOFT,false)
+            v.space()
+        }
+        for position in 0u64..3u64 {
+            let i=service_slot(s,position)
+            if i<3 {
+                let code=if i<s.home.states.len() {s.home.states[i]} else {0u64}
+                let color=if code==2 {GREEN} else if code==3 {0xff9e91u32} else if code==1 {LILAC} else {MUTED}
+                v.row_ix(i,ui.Box {align:.Center,h:.Fixed(23.0),gap:7.0}) {mut v =>
+                    dot(mut v,color)
+                    txt(mut v,"name",names[i],12.5,WHITE,true)
+                    v.space()
+                    txt(mut v,"status",if i<s.home.readings.len() {s.home.readings[i].clone()} else {"—"},12.0,color,true)
+                }
             }
         }
     }
-    dracula.activate(mut v,if s.live {dracula.tr(s.lang,"Test Google, GitHub and Claude through the local proxy","透過本機代理測試 Google、GitHub 和 Claude","通过本机代理测试 Google、GitHub 和 Claude")} else {t(s.lang,"連線診斷")},if s.live {.Home(11)} else {.Go(6)})
+    if empty {dracula.activate(mut v,dracula.tr(s.lang,"Choose services","選擇服務","选择服务"),.Confirm(78))}
+    else {dracula.activate(mut v,if s.live {dracula.tr(s.lang,"Test enabled services through the local proxy","透過本機代理測試已啟用服務","通过本机代理测试已启用服务")} else {t(s.lang,"連線診斷")},if s.live {.Home(11)} else {.Go(6)})}
 }
 
 fn lan_details(mut v:ui.View<Msg>,s:State,w:f32) {
@@ -212,8 +224,9 @@ fn feed_head(mut v:ui.View<Msg>,s:State,w:f32) {
         home_tab(mut v,"DNS",2,s.home.tab==2)
         home_tab(mut v,dracula.tr(s.lang,"Log","日誌","日志"),3,s.home.tab==3)
         v.space()
-        quick_icon(mut v,"details","arrow",if s.home.tab==3 {t(s.lang,"查看日誌")} else if s.home.tab==1 {t(s.lang,"請求檢視")} else {t(s.lang,"目的地主機")},
-            if s.home.tab==3 {.Go(11)} else if s.home.tab==1 {.Home(12)} else {.Go(10)})
+        quick_icon(mut v,"details","arrow",if s.home.tab==3 {t(s.lang,"查看日誌")} else {t(s.lang,"請求檢視")},
+            if s.home.tab==3 {.Go(11)} else if s.home.tab==1 && s.home.source==2 {.Home(13)}
+            else if s.home.tab==1 && s.home.source==1 {.Home(12)} else {.Home(14)})
     }
 }
 
@@ -296,6 +309,7 @@ fn home_policies(mut v:ui.View<Msg>,s:State,w:f32) {
                 let active=enabled && s.mode==1
                 let dest=if !enabled {dracula.tr(s.lang,"Off","已停用","已停用")}
                     else if !active {dracula.tr(s.lang,"Rule mode only","只限規則模式","仅限规则模式")}
+                    else if g.id%10==2 && !g.host.is_empty() {g.host.clone()}
                     else if g.id%10==2 && s.count>0 {s.title.clone()}
                     else if g.id%10==2 {t(s.lang,"代理")}
                     else if g.id%10==1 {t(s.lang,"直連")} else {t(s.lang,"封鎖")}
@@ -318,25 +332,30 @@ fn home_policies(mut v:ui.View<Msg>,s:State,w:f32) {
         button(mut v,"paste","paste",t(s.lang,"從剪貼簿匯入"),false,.Paste)
         v.space()
     } else {
+        let switchable=s.live && !s.busy && !s.preview
+        let label_width=w-108.0-(if switchable {74.0} else {0.0})
         v.scroll("nodes",ui.Box {h:.Fill,gap:6.0}) {mut v =>
             for item in s.items {
                 let selected=item.id==s.selected
-                v.row_ix(item.id,ui.Box {h:.Fixed(38.0),align:.Center,gap:9.0,pad:ui.Insets.xy(12.0,0.0),style:fill(mut v,if selected {0x312d4d} else {0x262733},10.0)}) { mut v =>
-                    dot(mut v,if selected {GREEN} else {MUTED})
-                    home_fit(mut v,"name",item.name,w-108.0,13.0,WHITE,true)
-                    v.space()
-                    if s.live || s.busy {icon(mut v,"qr",rgb(LILAC))}
-                    else if selected { icon(mut v,"check",rgb(LILAC)) }
+                v.row_ix(item.id,ui.Box {h:.Fixed(38.0),align:.Center,gap:6.0}) {mut v =>
+                    v.row("select",ui.Box {w:.Fill,h:.Fill,align:.Center,gap:9.0,pad:ui.Insets.xy(12.0,0.0),style:fill(mut v,if selected {0x312d4d} else {0x262733},10.0)}) { mut v =>
+                        dot(mut v,if selected {GREEN} else {MUTED})
+                        home_fit(mut v,"name",item.name,label_width,13.0,WHITE,true)
+                        v.space()
+                        if s.live || s.busy {icon(mut v,"qr",rgb(LILAC))}
+                        else if selected { icon(mut v,"check",rgb(LILAC)) }
+                    }
+                    if s.live || s.busy {dracula.activate(mut v,item.name,.NodeInfo(item.id))}
+                    else {dracula.activate(mut v,item.name,.Select(item.id),.Radio(selected))}
+                    if switchable {node_switch(mut v,s,item,32.0)}
                 }
-                if s.live || s.busy {dracula.activate(mut v,item.name,.NodeInfo(item.id))}
-                else {dracula.activate(mut v,item.name,.Select(item.id),.Radio(selected))}
             }
         }
     }
 }
 
 fn dashboard_bottom(mut v:ui.View<Msg>,s:State,w:f32) {
-    let feed=w*0.60
+    let feed=if show_tile(s,16) {w*0.60} else {w}
     v.row("bottom",ui.Box {gap:14.0,h:.Fill}) {mut v =>
         v.col("feed",ui.Box {h:.Fill,w:.Fixed(feed),gap:7.0,pad:ui.Insets.all(14.0),style:panel(mut v)}) {mut v =>
             feed_head(mut v,s,feed)
@@ -361,8 +380,10 @@ fn dashboard_bottom(mut v:ui.View<Msg>,s:State,w:f32) {
             } else if s.home.rows.is_empty() {feed_empty(mut v,s,feed)}
             else {feed_rows(mut v,s,feed)}
         }
-        v.col("policy",ui.Box {h:.Fill,gap:9.0,pad:ui.Insets.all(14.0),style:panel(mut v)}) {mut v =>
-            home_policies(mut v,s,w-feed-14.0)
+        if show_tile(s,16) {
+            v.col("policy",ui.Box {h:.Fill,gap:9.0,pad:ui.Insets.all(14.0),style:panel(mut v)}) {mut v =>
+                home_policies(mut v,s,w-feed-14.0)
+            }
         }
     }
 }

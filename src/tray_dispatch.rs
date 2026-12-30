@@ -1,7 +1,7 @@
 //! TrackPopupMenu runs a modal message loop. Give it its own thread and
 //! coalesce updates while open. The supervisor continues servicing the UI,
 //! monitoring the core and restoring system settings during that time.
-use super::Model;
+use super::{Model, State};
 use crate::tray_windows::pump;
 use std::sync::{
     Arc, Mutex,
@@ -15,10 +15,44 @@ use windows_sys::Win32::{
 type Update = Arc<Mutex<Option<Model>>>;
 type Event = (u64, u64);
 
+thread_local! {
+    pub(super) static SOURCE: std::cell::OnceCell<Update> = const { std::cell::OnceCell::new() };
+}
+
+// TrackPopupMenu blocks the outer pump. Peek only at the latest sample. Never
+// consume a pending command model, rebind a click or wait for the supervisor.
+pub(super) fn refresh() -> bool {
+    SOURCE.with(|source| {
+        let Some(slot) = source.get() else {
+            return true;
+        };
+        let Ok(pending) = slot.try_lock() else {
+            return true;
+        };
+        let Some(next) = pending.as_ref() else {
+            return true;
+        };
+        super::info::CURRENT.with_borrow_mut(|info| {
+            if info.started != next.info.started
+                || info.system != next.info.system
+                || info.tun != next.info.tun
+                || info.switching != next.info.switching
+            {
+                return false;
+            }
+            if let (Some(previous), Some(new)) = (&mut info.traffic, &next.info.traffic) {
+                previous.clone_from(new);
+            }
+            true
+        })
+    })
+}
+
 pub struct Tray {
     thread: u32,
     changes: Update,
-    events: Receiver<Event>,
+    events: Receiver<(Event, State)>,
+    latest: Option<State>,
 }
 fn wake(id: u32) {
     // SAFETY: only a wakeup, no pointer or private data in the Win32 queue.
@@ -44,6 +78,7 @@ pub fn create() -> Option<Tray> {
             if ready.send(unsafe { GetCurrentThreadId() }).is_err() {
                 return;
             }
+            let _ = SOURCE.with(|source| source.set(slot.clone()));
             while pump(u32::MAX) {
                 // Read clicks against the state that the user actually saw,
                 // before publishing a change that arrived while the menu was open.
@@ -53,7 +88,10 @@ pub fn create() -> Option<Tray> {
                         (16, Some(state)) => state.system as u64,
                         _ => idx,
                     };
-                    if send.send((op, expected)).is_err() {
+                    let Some(displayed) = native.last else {
+                        continue;
+                    };
+                    if send.send(((op, expected), displayed)).is_err() {
                         return;
                     }
                     wake(host);
@@ -69,18 +107,23 @@ pub fn create() -> Option<Tray> {
         thread: started.recv().ok()?,
         changes,
         events,
+        latest: None,
     })
 }
 
 impl Tray {
     pub fn publish(&mut self, model: Model) {
+        self.latest = Some(model.state);
         if self.changes.lock().unwrap().replace(model).is_none() {
             wake(self.thread);
         }
     }
     pub fn next(&mut self) -> Option<Event> {
         match self.events.try_recv() {
-            Ok(event) => Some(event),
+            Ok((event, shown)) => self
+                .latest
+                .filter(|now| now.accepts(shown, event.0))
+                .map(|_| event),
             Err(mpsc::TryRecvError::Empty) => None,
             // Avoid a stranded invisible session after a menu thread failure.
             Err(mpsc::TryRecvError::Disconnected) => Some((52, 0)),

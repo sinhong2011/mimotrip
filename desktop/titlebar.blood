@@ -15,7 +15,7 @@ extern service WindowCaption {
 struct TitleFrame {
     hidden: bool = false
     registered: bool = false
-    rects: [[f32;4];8] = [[0.0,0.0,0.0,0.0];8]
+    rects: [[f32;4];15] = [[0.0,0.0,0.0,0.0];15]
     hover_at: u64 = 0
 }
 
@@ -27,9 +27,11 @@ fn sync_caption(mut frame: TitleFrame, host: u64, scene: ui.Scene<Msg>) needs { 
     if std.os.target() is .Windows {
         let top = ui.key("app").child("main").child("top")
         let controls = [top.child("new"),top.child("engine"),top.child("import"),top.child("home"),
-            top.child("cancel"),top.child("preview"),top.child("save"),tray_id()]
+            top.child("cancel"),top.child("preview"),top.child("save"),tray_id(),ui.key("app").child("rail"),
+            top.child("about"),top.child("layout"),top.child("pac-back"),top.child("pac-apply"),
+            top.child("cancel-switch"),ui.key("app").child("side").child("brand")]
         let changed = !frame.registered
-        for i in 0u64..8u64 {
+        for i in 0u64..15u64 {
             let r = scene.rect_of(controls[i]) ?? ui.Rect.zero()
             let box = [r.x,r.y,r.w,r.h]
             if frame.rects[i] != box {

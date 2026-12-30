@@ -27,12 +27,21 @@ pub(crate) const MAX_REPLY: usize = SNAP_LEN * 8;
 // List edits, share links and QR bitmaps can exceed the display label limit.
 pub(crate) fn display_limit(key: u64) -> usize {
     match key {
+        10 | 14 | 70013 => crate::NODE_NAME_BYTES,
         65 | 81 | 83 | 70005 => 128 * 1024,
         70003 => 1024,
         70008 => 65536,
         70004 | 70009 => 177 * 178 - 1,
         crate::activity::BATCH => 64 * 512,
-        75040 => 24 * 1024,
+        77100 => 512 * 512,
+        75040 | 76600 => 24 * 1024,
+        75041 | 76120 | 76700 => 64 * 1024,
+        76300 | 76303 | 76400 | 76401 => 8192,
+        77000 => 8192,
+        77001 => 1024,
+        77002 => 512 * 1024,
+        77003 => 128 * 1024,
+        76103 => 4096,
         94 => crate::quick_rules::MAX_QR_LINK,
         95 => 177 * 178 - 1, // Maximum QR dimension, including row separators.
         _ => 512,
@@ -134,10 +143,14 @@ pub(crate) fn snapshot(session: &Session) -> Vec<u8> {
 // The Mac view reads these fields on every refresh. Return the exact same
 // bounded strings alongside the numeric frame rather than making 17 more
 // synchronous round trips on the AppKit thread. Never include raw node data.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 const FIELDS: [u64; 17] = [0, 1, 2, 3, 4, 5, 9, 11, 14, 20, 21, 22, 23, 24, 25, 37, 38];
 
-#[cfg(target_os = "macos")]
+// Two length bytes per field. Only the selected name can exceed 512 bytes.
+#[cfg(any(target_os = "macos", test))]
+const MAX_FRAME: usize = MAX_REPLY + 514 * FIELDS.len() + (crate::NODE_NAME_BYTES - 512);
+
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn frame(session: &Session) -> Vec<u8> {
     let mut bytes = snapshot(session);
     bytes.reserve(1024);
@@ -148,14 +161,14 @@ pub(crate) fn frame(session: &Session) -> Vec<u8> {
             0
         };
         let text = session.display(key, index);
-        push_text(&mut bytes, &text);
+        push_text(&mut bytes, &text, display_limit(key));
     }
     bytes
 }
 
-#[cfg(target_os = "macos")]
-fn push_text(bytes: &mut Vec<u8>, text: &str) {
-    let size = text.floor_char_boundary(text.len().min(512));
+#[cfg(any(target_os = "macos", test))]
+fn push_text(bytes: &mut Vec<u8>, text: &str, limit: usize) {
+    let size = text.floor_char_boundary(text.len().min(limit));
     bytes.extend_from_slice(&(size as u16).to_le_bytes());
     bytes.extend_from_slice(&text.as_bytes()[..size]);
 }
@@ -166,12 +179,12 @@ fn push_text(bytes: &mut Vec<u8>, text: &str) {
 pub(crate) fn activity(session: &Session) -> Vec<u8> {
     let mut data = Vec::new();
     for i in 0..session.log.len().min(LOG_LIMIT) {
-        push_text(&mut data, &session.display(8, i));
+        push_text(&mut data, &session.display(8, i), 512);
     }
     data
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 fn field(bytes: &[u8], key: u64, idx: u64) -> Option<&[u8]> {
     let data = bytes.get(MAX_REPLY..)?;
     let selected = u64::from_le_bytes(bytes[8..16].try_into().ok()?);
@@ -179,14 +192,14 @@ fn field(bytes: &[u8], key: u64, idx: u64) -> Option<&[u8]> {
         return None;
     }
     let slot = FIELDS.iter().position(|&k| k == key)?;
-    text_at(data, slot)
+    text_at(data, slot, &FIELDS)
 }
 
-#[cfg(target_os = "macos")]
-fn text_at(mut data: &[u8], slot: usize) -> Option<&[u8]> {
+#[cfg(any(target_os = "macos", test))]
+fn text_at<'a>(mut data: &'a [u8], slot: usize, fields: &[u64]) -> Option<&'a [u8]> {
     for i in 0..=slot {
         let length = u16::from_le_bytes(data.get(..2)?.try_into().ok()?) as usize;
-        if length > 512 {
+        if length > fields.get(i).map_or(512, |&key| display_limit(key)) {
             return None;
         }
         let value = data.get(2..2 + length)?;
@@ -248,12 +261,12 @@ impl Client {
             NUMBER => n == 8,
             DISPLAY => n <= display_limit(key),
             #[cfg(target_os = "macos")]
-            ACTION if key == 96 => (MAX_REPLY..=MAX_REPLY + 514 * FIELDS.len()).contains(&n),
+            ACTION if key == 96 => (MAX_REPLY..=MAX_FRAME).contains(&n),
             ACTION => n == 0,
             #[cfg(windows)]
             SNAPSHOT => n == MAX_REPLY,
             #[cfg(target_os = "macos")]
-            SNAPSHOT => (MAX_REPLY..=MAX_REPLY + 514 * FIELDS.len()).contains(&n),
+            SNAPSHOT => (MAX_REPLY..=MAX_FRAME).contains(&n),
             #[cfg(target_os = "macos")]
             MENU => n <= MENU_MAX,
             #[cfg(target_os = "macos")]
@@ -327,7 +340,7 @@ pub(super) fn display(key: u64, idx: u64) -> String {
             let value = c
                 .log
                 .as_deref()
-                .and_then(|data| text_at(data, idx as usize));
+                .and_then(|data| text_at(data, idx as usize, &[]));
             return Ok(std::str::from_utf8(value.unwrap_or_default())
                 .unwrap_or_default()
                 .to_owned());
@@ -362,7 +375,6 @@ pub(super) fn action(op: u64, idx: u64, input: &[u8]) {
 mod tests {
     use super::*;
     #[test]
-    #[cfg(target_os = "macos")]
     fn batched_text_is_bounded_and_uses_the_correct_selected_index() {
         let mut session = Session::new();
         session.profile.selected = 4;
@@ -378,6 +390,21 @@ mod tests {
         );
         for n in [0, 2, MAX_REPLY, MAX_REPLY + 1, bytes.len() - 1] {
             assert_eq!(field(&bytes[..n], 38, 0), None);
+        }
+        session.profile.nodes = crate::session_tests::paired_nodes();
+        session.profile.selected = 1;
+        let name = "🪁".repeat(256);
+        session.profile.nodes[1].name = name.clone();
+        let frame = frame(&session);
+        assert!(frame.len() <= MAX_FRAME);
+        assert_eq!(field(&frame, 14, 1), Some(name.as_bytes()));
+        assert_eq!(field(&frame, 14, 0), None);
+        assert_eq!(
+            field(&frame, 38, 0),
+            Some(session.display(38, 0).as_bytes())
+        );
+        for key in [10, 14, 70013] {
+            assert_eq!(display_limit(key), name.len());
         }
     }
 
@@ -397,11 +424,11 @@ mod tests {
         for i in 0..LOG_LIMIT {
             let expected = s.display(8, i);
             let truncated = &expected[..expected.floor_char_boundary(512)];
-            assert_eq!(text_at(&data, i), Some(truncated.as_bytes()));
+            assert_eq!(text_at(&data, i, &[]), Some(truncated.as_bytes()));
         }
-        assert_eq!(text_at(&data, LOG_LIMIT), None);
-        assert_eq!(text_at(&data[..data.len() - 1], LOG_LIMIT - 1), None);
-        assert_eq!(text_at(&[1, 2, 3], 0), None);
+        assert_eq!(text_at(&data, LOG_LIMIT, &[]), None);
+        assert_eq!(text_at(&data[..data.len() - 1], LOG_LIMIT - 1, &[]), None);
+        assert_eq!(text_at(&[1, 2, 3], 0, &[]), None);
     }
 
     #[test]

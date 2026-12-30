@@ -1,0 +1,157 @@
+namespace mimotrip
+
+test "request watch filters preserve source rows and do not disclose hidden fields" {
+    let watch=RequestWatch {tab:1}
+    parse_watch(mut watch,"one.test:443\tTCP · 5031\tproxy\tone.test\n[::1]:80\tTCP · 123\tdirect\t::1\ninvalid\nthree.test\tUDP\tblock\tthree.test\n")
+    assert watch.matches.len()==3
+    watch.query="  ONE.TesT "
+    filter_watch(mut watch)
+    assert watch.matches.len()==1 && watch.matches[0]==0
+    watch.filter=2
+    filter_watch(mut watch)
+    assert watch.matches.is_empty()
+    watch.query="123"
+    filter_watch(mut watch)
+    assert watch.matches.len()==1 && watch.matches[0]==1
+    watch.filter=3
+    watch.query=""
+    filter_watch(mut watch)
+    assert watch.matches.len()==1 && watch.matches[0]==2
+    watch.tab=2
+    parse_watch(mut watch,"dns.test\tXray\tAAAA · Cache\tdns.test\nfail.test\tXray\tError\tfail.test\nfoo.test\tHAR\t3 ms\tfoo.test\n")
+    assert watch.matches.len()==1 && watch.matches[0]==1
+    watch.filter=2
+    filter_watch(mut watch)
+    assert watch.matches.len()==1 && watch.matches[0]==2
+}
+
+test "four distinct tool cards fit one row at all desktop widths and in every locale" {
+    let body=ui.key("app").child("main").child("body-6")
+    let tools=body.child("tools")
+    for width in [1010.0f32,1160.0f32,1551.0f32] {
+        let scene=ui.Scene.open<Msg>(384,width,696.0)
+        let sh=ui.FakeShell {}
+        for lang in [dracula.Locale.En,dracula.Locale.ZhHant,dracula.Locale.ZhHans] {
+            let s=State {lang,page:6,debug_on:true}
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let first=scene.rect_of(tools.index(0)) ?? ui.Rect.zero()
+            assert first.w>=180.0 && first.h>=60.0 && first.y+first.h<=696.0
+            for i in 0u64..4u64 {
+                let tile=scene.rect_of(tools.index(i)) ?? ui.Rect.zero()
+                let label=tools.index(i).child("label")
+                let title=scene.rect_of(label.child("title")) ?? ui.Rect.zero()
+                let hint=scene.rect_of(label.child("hint")) ?? ui.Rect.zero()
+                assert tile.y==first.y && tile.h==first.h && tile.w==first.w
+                assert tile.x+tile.w<=width
+                assert title.w>0.0 && title.x+title.w<tile.x+tile.w
+                assert hint.w>0.0 && hint.x+hint.w<tile.x+tile.w && hint.y>title.y
+                if i>0 {
+                    let prev=scene.rect_of(tools.index(i-1)) ?? ui.Rect.zero()
+                    assert prev.x+prev.w<tile.x
+                }
+            }
+            assert scene.rect_of(tools.index(4)) is .None
+            assert scene.rect_of(tools.index(5)) is .None
+            assert scene.rect_of(body.child("tools-1")) is .None
+        }
+    }
+}
+
+test "requests fit minimum desktop width in all locales" {
+    let scene=ui.Scene.open<Msg>(384,1010.0,696.0)
+    let sh=ui.FakeShell {}
+    let root=ui.key("app").child("main")
+    let body=root.child("body-9")
+    let panel=body.child("watch")
+    for lang in [dracula.Locale.En,dracula.Locale.ZhHant,dracula.Locale.ZhHans] {
+        let s=State {lang,page:9,debug_on:true}
+        for tab in 0u64..3u64 {
+            s.watch=RequestWatch {tab:tab,paused:true,query:"test"}
+            parse_watch(mut s.watch,"client.test:443\tTCP · 65535\tproxy\tclient.test\n")
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let watch=scene.rect_of(panel) ?? ui.Rect.zero()
+            let last=scene.rect_of(body.child("tabs").child("state")) ?? ui.Rect.zero()
+            let field=scene.rect_of(panel.child("filters").child("query")) ?? ui.Rect.zero()
+            let rule=scene.rect_of(panel.child("rows-${tab}-0").index(0).child("rule")) ?? ui.Rect.zero()
+            assert watch.h>300.0 && watch.y+watch.h<696.0
+            assert last.w>0.0 && last.x+last.w<=1010.0
+            assert field.w>160.0 && field.x+field.w<watch.x+watch.w
+            assert rule.w>0.0 && rule.x+rule.w<=watch.x+watch.w
+        }
+    }
+}
+
+test "dashboard goes to the right inspector tab and a DNS rule stays an unapplied draft" {
+    provide { Proxy, ui.WindowHost } {
+        action(10,0,"")
+        defer action(10,0,"")
+        let s=State {}
+        let scene=ui.Scene.open<Msg>(384,1010.0,696.0)
+        let sh=ui.FakeShell {}
+        let root=ui.key("app").child("main")
+        let feed=root.child("bottom").child("feed").child("tabs").child("details")
+        refresh(mut s)
+        for tab in 0u64..3u64 {
+            send(mut scene,mut s,.Go(0))
+            send(mut scene,mut s,.Home(tab))
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert dracula.testing.click(mut scene,mut s,feed,draw,
+                |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+            assert s.page==9 && s.watch.tab==tab && !s.home.visible
+        }
+        let origin="https://docs.example.org"
+        let entry="{\"request\":{\"url\":\"${origin}/private?key=abc\"},\"timings\":{\"dns\":12}}"
+        action(24,0,"{\"log\":{\"entries\":[${entry}]}}")
+        send(mut scene,mut s,.WatchTab(2))
+        assert s.watch.rows.len()==1 && s.watch.rows[0].target=="docs.example.org"
+        send(mut scene,mut s,.WatchPause)
+        assert s.watch.paused
+        action(26,0,"")
+        send(mut scene,mut s,.Tick)
+        assert s.watch.rows.len()==1
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let button=root.child("body-9").child("watch").child("rows-2-0").index(0).child("rule")
+        assert dracula.testing.click(mut scene,mut s,button,draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        assert s.page==5 && s.quick.active && s.quick.rows.len()==1
+        assert s.quick.rows[0]=="docs.example.org" && s.quick.kind==0
+        assert s.list_count==0 && s.rule_count==0 && !s.live && s.watch.rows.is_empty()
+        send(mut scene,mut s,.QuickRow(0,false))
+        send(mut scene,mut s,.QuickField(1,"edited.example.org"))
+        send(mut scene,mut s,.QuickAdd(false))
+        assert !s.error && s.quick.rows[0]=="edited.example.org"
+        send(mut scene,mut s,.QuickRow(0,true))
+        assert s.quick.rows.is_empty() && s.list_count==0 && s.rule_count==0
+    }
+}
+
+test "tool shortcuts never start a connection or a download" {
+    provide { Proxy, ui.WindowHost } {
+        action(10,0,"")
+        defer action(10,0,"")
+        let s=State {}
+        let scene=ui.Scene.open<Msg>(384,1010.0,696.0)
+        let sh=ui.FakeShell {}
+        let root=ui.key("app").child("main").child("body-6")
+        refresh(mut s)
+        for i in 0u64..4u64 {
+            send(mut scene,mut s,.Go(6))
+            assert s.page==6
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert dracula.testing.click(mut scene,mut s,root.child("tools").index(i),draw,
+                |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+            if i==0 {assert s.page==9 && s.watch.tab==2}
+            if i==1 {assert s.page==9 && s.watch.tab==3 && s.debug_tab}
+            if i==2 {assert s.page==9 && s.watch.tab==3 && !s.debug_tab}
+            if i==3 {assert s.page==3 && s.confirm==70 && s.packages.len()==6}
+            assert !s.busy && !s.live && !s.debug_on
+        }
+        send(mut scene,mut s,.Go(6))
+        send(mut scene,mut s,.Tool(4))
+        assert s.page==6
+        send(mut scene,mut s,.Tool(5))
+        assert s.page==6
+    }
+}

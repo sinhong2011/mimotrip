@@ -1,0 +1,84 @@
+namespace mimotrip
+
+test "node density keeps selection, filters and map targets on the correct page" {
+    provide { Proxy, ui.WindowHost } {
+        let scene=ui.Scene.open<Msg>(640,1010.0,696.0)
+        let sh=ui.FakeShell {}
+        action(10,0,"")
+        defer action(10,0,"")
+        let old=Proxy.number(NODE_DENSITY)
+        defer action(NODE_DENSITY,old,"")
+        action(NODE_DENSITY,0,"")
+        let links=""
+        let scheme="vless"
+        for i in 0u64..13u64 {links.push("${scheme}://sample@n${i}.test:443#Node-${112-i}\n")}
+        action(1,0,links)
+        let deadline=Proxy.number(91)+5000
+        while Proxy.number(4)==1 && Proxy.number(91)<deadline {action(0,0,"")}
+        let list=ui.key("app").child("main").child("body-1").child("list")
+        let density=list.child("caption").child("density")
+        let s=State {}
+        refresh(mut s)
+        send(mut scene,mut s,.Go(1))
+        send(mut scene,mut s,.Select(11))
+        send(mut scene,mut s,.Go(1))
+        assert s.items.len()==6 && s.offset==6 && s.selected==11
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert dracula.testing.click(mut scene,mut s,density.index(1),draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        assert s.compact_nodes && Proxy.number(NODE_DENSITY)==1
+        assert s.offset==10 && s.items.len()==3 && s.items[1].id==11
+        send(mut scene,mut s,.Page(0))
+        assert s.items.len()==10
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert dracula.testing.click(mut scene,mut s,list.child("caption").child("locate"),draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        assert s.offset==10 && s.items[1].id==11
+        send(mut scene,mut s,.NodeOrder(1))
+        send(mut scene,mut s,.Edit("n1.test"))
+        send(mut scene,mut s,.NodeDensity(false))
+        assert !s.compact_nodes && s.total==1 && s.items[0].id==1
+        send(mut scene,mut s,.NodeDensity(true))
+        assert s.field=="n1.test" && s.node_order==1 && s.items[0].id==1
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert dracula.testing.click(mut scene,mut s,list.index(1).child("edit"),draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        assert s.editor.active && s.editor.id==1 && s.selected==11
+        send(mut scene,mut s,.NodeCancel)
+        send(mut scene,mut s,.Go(8))
+        send(mut scene,mut s,.AtlasTab(1))
+        send(mut scene,mut s,.AtlasOpen(11))
+        assert s.page==1 && s.offset==10 && s.items[1].id==11
+        s.busy=true
+        s.live=true
+        scene.invalidate()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert dracula.testing.click(mut scene,mut s,list.index(10).child("select"),draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        assert s.transfer.phase==6 && s.transfer.endpoint=="n10.test:443" && s.selected==11
+    }
+}
+
+test "compact node actions and probe results fit in all three languages" {
+    provide { Proxy, ui.WindowHost } {
+        for lang in [dracula.Locale.En,dracula.Locale.ZhHant,dracula.Locale.ZhHans] {
+            let scene=ui.Scene.open<Msg>(640,1010.0,696.0)
+            let sh=ui.FakeShell {}
+            let s=State {page:1,lang,compact_nodes:true,total:12,count:12}
+            s.health.downloads=1
+            for i in 0u64..10u64 {
+                s.items.push(Item {id:i,name:"Hong Kong ${i}",host:"node-${i}.example:443",spec:"VLESS · REALITY"})
+                s.health.labels.push("123 ms")
+                s.health.rates.push("86.46 Mbps")
+            }
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let row=ui.key("app").child("main").child("body-1").child("list").index(9)
+            let name=scene.rect_of(row.child("select").child("name")) ?? ui.Rect.zero()
+            let speed=scene.rect_of(row.child("select").child("throughput")) ?? ui.Rect.zero()
+            let share=scene.rect_of(row.child("share")) ?? ui.Rect.zero()
+            let edit=scene.rect_of(row.child("edit")) ?? ui.Rect.zero()
+            assert name.w>110.0 && speed.w==88.0 && speed.x+speed.w<=share.x
+            assert share.w==32.0 && edit.w==32.0 && edit.x+edit.w<=1010.0
+        }
+    }
+}

@@ -48,9 +48,12 @@ fn pooled<T>(f: impl FnOnce() -> T) -> T {
 thread_local! {
     static STATUS: RefCell<Option<tray::Tray>>=const {RefCell::new(None)};
 }
-fn refresh_menu() {
+fn current_menu() -> Option<tray::Model> {
     let bytes = pipe::client(|c| c.call(MENU, 0, 0, &[]));
-    if let Ok(model) = serde_json::from_slice(&bytes) {
+    serde_json::from_slice(&bytes).ok()
+}
+fn refresh_menu() {
+    if let Some(model) = current_menu() {
         pooled(|| {
             STATUS.with_borrow_mut(|t| {
                 if let Some(t) = t {
@@ -70,8 +73,24 @@ fn command(window: u64) -> u64 {
     if answer != 0 {
         return answer;
     }
-    pooled(|| STATUS.with_borrow_mut(|t| t.as_mut().and_then(tray::Tray::next)))
-        .map_or(0, |(op, i)| op * 1024 + i)
+    pooled(|| {
+        STATUS.with_borrow_mut(|t| {
+            let Some(tray) = t.as_mut() else { return 0 };
+            let Some((op, i)) = tray.next() else { return 0 };
+            // AppKit can keep a modal menu visible across a subscription refresh
+            // or a completed switch. Do not run its old choice against a new slot.
+            if matches!(op, 3..=5 | 13 | 16 | 29 | 76900 | 76901) {
+                let Some(model) = current_menu() else {
+                    return 0;
+                };
+                if !tray.accepts(&model, op) {
+                    tray.publish(model);
+                    return 0;
+                }
+            }
+            op * 1024 + i
+        })
+    })
 }
 pub(super) fn ui_number(key: u64) -> u64 {
     if key == 19 {
@@ -126,7 +145,7 @@ fn menu_only() {
                 let port = pipe::number(2) as u16;
                 unsafe { mimo_mac_copy(port) };
             }
-            3..=5 | 13 | 16 | 29 => {
+            3..=5 | 13 | 16 | 29 | 76900 | 76901 => {
                 pipe::action(op, idx, &[]);
                 refreshed = Instant::now();
             }
@@ -343,7 +362,7 @@ impl View {
                     }
                     94 if ui.window => {
                         s.editor = None;
-                        self.page = if idx <= 11 { idx } else { 0 };
+                        self.page = if idx <= 12 { idx } else { 0 };
                         ui.closing = true;
                     }
                     50 | 54..=56 if !ui.window => {
@@ -397,7 +416,8 @@ fn supervise(s: &mut Session) -> Result<(), String> {
                 980
             };
             if last.elapsed() >= Duration::from_millis(interval) {
-                if s.core.is_some() || s.pending.is_some() || s.debug.running() {
+                if s.core.is_some() || s.pending.is_some() || s.debug.running() || s.sync_enabled()
+                {
                     s.apply(0, 0, &[]);
                 }
                 last = Instant::now();
@@ -454,6 +474,10 @@ fn supervise(s: &mut Session) -> Result<(), String> {
         drop(ui);
         s.ui_pid = None;
         s.transfer = Default::default();
+        s.sync.leave(0);
+        s.diagnosis.clear();
+        s.close_atlas();
+        s.close_access();
         // A Show request may race the close. Preserve only navigation.
         while let Some(evt) = view.queue.pop_front() {
             if matches!(evt / 1024, 50 | 54..=56) {

@@ -4,7 +4,7 @@ resolver = "3"
 
 [package]
 name = "mimotrip"
-version = "0.3.6"
+version = "0.3.13"
 edition = "2024"
 rust-version = "1.93"
 publish = false
@@ -33,6 +33,7 @@ serde_yaml_ng = "0.10"
 tempfile = "3"
 url = "2.5"
 zeroize = "1"
+regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-perl"] }
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 tray-icon = "0.21"
@@ -47,6 +48,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Threading", "Win32_NetworkManagement_IpHelper",
     "Win32_Networking_WinSock", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_Storage_FileSystem", "Win32_Networking_WinInet"
 ] }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_StationsAndDesktops", "Win32_Networking_WinHttp"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

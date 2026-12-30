@@ -1,0 +1,72 @@
+namespace mimotrip
+
+test "custom TUN DNS validates before applying, round trips and resets" {
+    provide { Proxy, ui.WindowHost } {
+        action(10,0,"")
+        defer action(10,0,"")
+        let scene=ui.Scene.open<Msg>(384,1010.0,696.0)
+        let s=State {}
+        refresh(mut s)
+        send(mut scene,mut s,.Go(3))
+        send(mut scene,mut s,.DnsAction(0))
+        assert s.dns.open && !s.dns.custom && s.dns.proxy=="1.1.1.1"
+        send(mut scene,mut s,.DnsInput(1,"127.0.0.1"))
+        send(mut scene,mut s,.DnsAction(2))
+        assert s.error && s.dns.open && !s.dns.custom
+        send(mut scene,mut s,.DnsInput(1,"9.9.9.9"))
+        send(mut scene,mut s,.DnsInput(3,"example.org, EXAMPLE.org, demo.test"))
+        send(mut scene,mut s,.DnsAction(2))
+        assert !s.error && !s.dns.open && s.dns.custom
+        send(mut scene,mut s,.DnsAction(0))
+        assert s.dns.proxy=="9.9.9.9" && s.dns.suffixes=="example.org, demo.test"
+        send(mut scene,mut s,.DnsAction(3))
+        assert s.dns.proxy=="1.1.1.1" && s.dns.suffixes.is_empty()
+        send(mut scene,mut s,.DnsAction(2))
+        assert !s.dns.custom && !s.dns.open
+        send(mut scene,mut s,.DnsAction(4))
+        assert s.dns.tracked
+        // Discard UI state, as when returning from the tray. The session
+        // owns connection management. Reopening must not toggle it again.
+        let reopened=State {}
+        refresh(mut reopened)
+        send(mut scene,mut reopened,.Go(3))
+        assert reopened.dns.tracked && !reopened.live
+        send(mut scene,mut s,.DnsAction(4))
+        refresh(mut reopened)
+        assert !s.dns.tracked && !reopened.dns.tracked && !s.live
+    }
+}
+
+test "managed connections match process and rule and fit the compact desktop" {
+    let scene=ui.Scene.open<Msg>(384,1010.0,696.0)
+    let sh=ui.FakeShell {}
+    let root=ui.key("app").child("main")
+    let panel=root.child("body-9").child("watch")
+    for lang in [dracula.Locale.En,dracula.Locale.ZhHant,dracula.Locale.ZhHans] {
+        let s=State {lang,page:9,live:true}
+        s.watch=RequestWatch {controller:true,client_state:2,query:"editor"}
+        parse_watch(mut s.watch,"client.example.org\tTCP · 443\t↓ 3 KB   ↑ 5 KB\t-\tid1\tEditor.exe\tDomain → relay\nexample.com\tUDP · 53\t↓ 0 B   ↑ 10 B\t-\tid2\tApp\tMatch → DIRECT\n")
+        assert s.watch.matches.len()==1 && s.watch.matches[0]==0
+        s.watch.query="match"
+        filter_watch(mut s.watch)
+        assert s.watch.matches.len()==1 && s.watch.matches[0]==1 && s.watch.rows[1].cid=="id2"
+        scene.invalidate()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let watch=scene.rect_of(panel) ?? ui.Rect.zero()
+        let close=scene.rect_of(panel.child("managed").index(1).child("close")) ?? ui.Rect.zero()
+        assert close.w>0.0 && close.x+close.w<=watch.x+watch.w
+        s.watch.closing="id2"
+        s.watch.caption="example.com"
+        scene.invalidate()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let confirm=scene.rect_of(panel.child("confirm").child("accept")) ?? ui.Rect.zero()
+        assert confirm.w>0.0 && confirm.x+confirm.w<=watch.x+watch.w
+        s.live=false
+        s.page=3
+        s.dns.open=true
+        scene.invalidate()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let save=scene.rect_of(root.child("body-3").child("dnsEditor").child("head").child("save")) ?? ui.Rect.zero()
+        assert save.w>0.0 && save.x+save.w<=1010.0
+    }
+}

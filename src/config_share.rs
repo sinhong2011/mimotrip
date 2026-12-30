@@ -25,7 +25,7 @@ const FAILED: &str = "無法處理設定，請再試一次。";
 const BUSY: &str = "請先停止本機代理並等待工作完成。";
 const EMPTY: &str = "請先勾選要傳送的項目。";
 const LIMIT: &str = "超過本機上限，請減少匯入項目。";
-const CONFLICT: &str = "已有同名群組或分流衝突，請取消勾選或先重新命名。";
+pub(super) const CONFLICT: &str = "已有同名群組或分流衝突，請取消勾選或先重新命名。";
 
 #[derive(Clone, Copy)]
 enum Item {
@@ -51,15 +51,22 @@ struct Preview {
 }
 impl Preview {
     fn from_profile(p: &Profile, l: Language) -> Self {
-        let mut c = Config::default();
-        c.mode = Some(p.mode as u8);
-        c.engine = Some(p.engine.0.map_or("auto".into(), |e| {
-            serde_json::to_value(e)
-                .unwrap()
-                .as_str()
-                .unwrap()
-                .to_owned()
-        }));
+        Self::new(portable_config(p, true), l)
+    }
+}
+
+// The rules-only path must never serialize a node, credential or subscription URL.
+pub(super) fn portable_config(p: &Profile, include_nodes: bool) -> Config {
+    let mut c = Config::default();
+    c.mode = Some(p.mode as u8);
+    c.engine = Some(p.engine.0.map_or("auto".into(), |e| {
+        serde_json::to_value(e)
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }));
+    if include_nodes {
         c.selected = (!p.nodes.is_empty()).then_some(p.selected);
         for (nodes, url) in
             std::iter::once((&p.nodes, &p.url)).chain(p.history.iter().map(|g| (&g.nodes, &g.url)))
@@ -75,41 +82,43 @@ impl Preview {
                 source: url.clone(),
             }));
         }
-        c.fallback = Some(TARGETS[quick_rules::fallback(&p.rules)].to_string());
-        c.rules = quick_rules::split_final(&p.rules)
-            .0
-            .lines()
-            .map(str::trim)
-            .filter(|s| !s.is_empty() && !s.starts_with('#'))
-            .map(String::from)
-            .collect();
-        let mut order = Vec::new();
-        let mut cursor = 0;
-        for (i, g) in p.lists.iter().enumerate() {
-            let end = g
-                .before_manual
-                .unwrap_or(c.rules.len())
-                .min(c.rules.len())
-                .max(cursor);
-            order.extend((cursor..end).map(|i| i as i32));
-            cursor = end;
-            order.push(!(i as i32));
-            c.groups.push(RuleGroup {
-                name: g.name.clone(),
-                suffix: g.kind == 1,
-                enabled: g.enabled,
-                action: if g.kind == 2 {
-                    String::new()
-                } else {
-                    TARGETS.get(g.action).unwrap_or(&"").to_string()
-                },
-                entries: g.entries.clone(),
-            });
-        }
-        order.extend((cursor..c.rules.len()).map(|i| i as i32));
-        c.order = Some(order);
-        Self::new(c, l)
     }
+    c.fallback = Some(TARGETS[quick_rules::fallback(&p.rules)].to_string());
+    c.rules = quick_rules::split_final(&p.rules)
+        .0
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.starts_with('#'))
+        .map(String::from)
+        .collect();
+    let mut order = Vec::new();
+    let mut cursor = 0;
+    for (i, g) in p.lists.iter().enumerate() {
+        let end = g
+            .before_manual
+            .unwrap_or(c.rules.len())
+            .min(c.rules.len())
+            .max(cursor);
+        order.extend((cursor..end).map(|i| i as i32));
+        cursor = end;
+        order.push(!(i as i32));
+        c.groups.push(RuleGroup {
+            name: g.name.clone(),
+            suffix: g.kind == 1,
+            enabled: g.enabled,
+            action: if g.kind == 2 {
+                String::new()
+            } else {
+                TARGETS.get(g.action).unwrap_or(&"").to_string()
+            },
+            entries: g.entries.clone(),
+        });
+    }
+    order.extend((cursor..c.rules.len()).map(|i| i as i32));
+    c.order = Some(order);
+    c
+}
+impl Preview {
     fn new(cfg: Config, l: Language) -> Self {
         let mut rows = Vec::new();
         let local = l.pick("只適用於桌面", "仅适用于桌面", "Desktop only");
@@ -285,7 +294,7 @@ impl Preview {
 }
 impl Profile {
     // Called on a private copy. Every limit and conflict must pass before commit.
-    fn merge_config(&mut self, c: &Config) -> Result<()> {
+    pub(super) fn merge_config(&mut self, c: &Config) -> Result<()> {
         let mut selected = None;
         for url in c
             .subscriptions
@@ -316,6 +325,7 @@ impl Profile {
                         return Err(LIMIT);
                     }
                     self.history.push(Group {
+                        source_alias: String::new(),
                         usage: Default::default(),
                         nodes: vec![],
                         selected: 0,
@@ -384,6 +394,7 @@ impl Profile {
             } else {
                 let g = &c.groups[(!pos) as usize];
                 let list = List {
+                    binding: None,
                     name: g.name.clone(),
                     enabled: g.enabled,
                     kind: g.suffix as usize,
@@ -587,11 +598,14 @@ impl Transfer {
                 .filter(|s| s.len() <= 253 && !s.contains("://"))
                 .unwrap_or_default()
                 .to_owned(),
+            70013 => {
+                crate::node_display_name(&n).unwrap_or_else(|| self.lang.menu().node.to_owned())
+            }
             _ => String::new(),
         }
     }
     pub(super) fn display(&self, k: u64, i: usize, l: Language) -> String {
-        if matches!(self.phase, 6 | 7) && (70008..=70012).contains(&k) {
+        if matches!(self.phase, 6 | 7) && (70008..=70013).contains(&k) {
             return self.node_field(k);
         }
         if k == 70006 {
@@ -824,6 +838,23 @@ mod tests {
         c.fallback = Some("DIRECT".into());
         c.order = Some(vec![-1, 0]);
         c
+    }
+    #[test]
+    fn full_label_is_available_only_in_explicit_single_node_preview() {
+        let mut s = Session::new();
+        s.profile.merge_config(&fixture()).unwrap();
+        let name = "🪁".repeat(256);
+        s.profile.nodes[0].name = name.clone();
+        assert!(s.display(70013, 0).is_empty());
+        s.act(70009, 0, "0").unwrap();
+        assert_eq!(s.display(70013, 0), name);
+        assert!(s.display(70008, 0).is_empty());
+        s.act(70010, 0, "").unwrap();
+        assert_eq!(s.display(70013, 0), name);
+        s.act(70011, 0, "").unwrap();
+        assert_eq!(s.display(70013, 0), name);
+        s.act(70000, 0, "").unwrap();
+        assert!(s.display(70013, 0).is_empty());
     }
     #[test]
     fn single_node_sharing_during_start_preserves_selection_and_pending_work() {

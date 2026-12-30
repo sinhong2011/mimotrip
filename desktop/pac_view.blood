@@ -1,0 +1,130 @@
+namespace mimotrip
+
+fn pac_page(mut v:ui.View<Msg>,s:State) {
+    let l=s.lang
+    let p=s.pac
+    let windows=std.os.target() is .Windows
+    let choice=p.code%4
+    let shell=ui.Box {gap:12.0,pad:ui.Insets.xy(18.0,15.0),style:panel(mut v)}
+    v.col("method",shell) {mut v =>
+        v.row("head",ui.Box {align:.Center,gap:9.0}) {mut v =>
+            caption(mut v,"nodes",if windows {dracula.tr(l,"Connection method","接管方式","接管方式")} else {dracula.tr(l,"Export from your rules","從分流規則產生","从分流规则生成")})
+            v.space()
+            if windows {
+                dot(mut v,if s.system {GREEN} else {MUTED})
+                let status=if s.system {dracula.tr(l,"Active","使用中","使用中")} else {dracula.tr(l,"Off","已關閉","已关闭")}
+                let selected=pac_method(l,s.system_code%4)
+                txt(mut v,"saved","${status}  ·  ${selected}",12.5,if s.system {GREEN} else {SOFT},true)
+            } else {
+                txt(mut v,"local",dracula.tr(l,"Preview and copy only","只供預覽和複製","仅供预览和复制"),12.5,SOFT,true)
+            }
+        }
+        if windows {
+            v.row("choices",ui.Box {gap:7.0}) {mut v =>
+                for i in 0u64..3u64 {pac_option(mut v,l,i,i==choice)}
+            }
+        }
+        let scope=if choice==0 {
+                dracula.tr(l,"Use the existing Windows bypass list. Turning off restores the previous proxy settings.","沿用現有 Windows 例外清單，關閉後還原原有代理設定。","沿用现有 Windows 例外列表，关闭后恢复原来的代理设置。")
+            } else if choice==1 {
+                dracula.tr(l,"Replace Windows exceptions while active. Other hosts go to the local core.","啟用時暫時取代 Windows 例外清單，其餘主機交由本機核心處理。","启用时暂时替换 Windows 例外列表，其余主机由本机内核处理。")
+            } else {pac_mode_hint(s)}
+        pac_text(mut v,"scope",scope,SOFT)
+        if windows && pac_changed(s) {
+            if s.busy {
+                pac_text(mut v,"draft",dracula.tr(l,"Wait for the current operation to finish before applying.","請等待目前操作完成後再套用。","请等待当前操作完成后再应用。"),0xffcd9c)
+            } else if s.system {
+                v.row("release",ui.Box {align:.Center,gap:12.0}) {mut v =>
+                    pac_text(mut v,"warning",dracula.tr(l,"Turn off the system proxy before applying. This restores the previous Windows settings and keeps your draft open.","套用前請先關閉系統代理。關閉會還原原有 Windows 設定，並保留目前草稿。","应用前请先关闭系统代理。关闭会恢复原来的 Windows 设置，并保留当前草稿。"),0xffcd9c)
+                    if pac_ready(s) {button(mut v,"off","",dracula.tr(l,"Turn off system proxy","關閉系統代理","关闭系统代理"),false,.Pac(.TurnOff))}
+                }
+            } else {
+                pac_text(mut v,"draft",dracula.tr(l,"Apply for the next start. Save to the vault to keep these settings.","套用後會在下次開啟系統代理時生效。請另存至保險庫以保留設定。","应用后会在下次开启系统代理时生效。请另存至保险库以保留设置。"),LILAC)
+            }
+        }
+    }
+    if choice!=0 {
+        v.col("bypass",shell) {mut v =>
+            v.row("head",ui.Box {gap:12.0,align:.Center}) {mut v =>
+                caption(mut v,"link",dracula.tr(l,"Always direct","直接連線例外","直连例外"))
+                v.space()
+                txt(mut v,"priority",dracula.tr(l,"Before all routing rules","優先於所有分流規則","优先于所有分流规则"),12.5,SOFT,false)
+            }
+            v.row("flags",ui.Box {gap:10.0}) {mut v =>
+                pac_flag(mut v,p,4,dracula.tr(l,"Local & short names","本機及無點主機名稱","本机和无点主机名"),"localhost · 127.* · printer")
+                pac_flag(mut v,p,8,dracula.tr(l,"Local network","區域網絡","局域网"),"10.* · 172.16–31.* · 192.168.*")
+            }
+            let spec=input_spec(mut v)
+            spec.h=.Fixed(BUTTON_HEIGHT)
+            v.field("exceptions","example.org, *.example.org, 192.0.2.8",p.custom,spec) {move value=>.Pac(.Custom(move value))}
+            pac_text(mut v,"help",dracula.tr(l,"Separate hosts or IPs with spaces, commas, semicolons or line breaks. *.example.org covers subdomains only.","以空格、逗號、分號或換行分隔網域或 IP。*.example.org 只包括子網域，主網域請另加 example.org。","用空格、逗号、分号或换行分隔域名或 IP。*.example.org 只包括子域名，主域名请另加 example.org。"),SOFT)
+        }
+    }
+    pac_preview_card(mut v,s,shell)
+    if choice==2 {
+        v.row("export",ui.Box {align:.Center,gap:12.0,pad:ui.Insets.xy(18.0,14.0),style:panel(mut v)}) {mut v =>
+            v.col("explain",ui.Box {gap:5.0}) {mut v =>
+                txt(mut v,"title",dracula.tr(l,"Export this PAC","匯出這份 PAC","导出这份 PAC"),14.0,WHITE,true)
+                pac_text(mut v,"privacy",dracula.tr(l,"Includes rule domains and exceptions. Your clipboard may sync.","包含規則網域及例外。剪貼簿可能同步至其他裝置。","包含规则域名及例外。剪贴板可能同步到其他设备。"),SOFT)
+            }
+            if !s.busy {button(mut v,"copy","copy",dracula.tr(l,"Copy script","複製指令碼","复制脚本"),false,.Pac(.CopyScript))}
+        }
+    }
+    if windows {
+        v.col("windows",shell) {mut v =>
+            v.row("head",ui.Box {align:.Center,gap:12.0}) {mut v =>
+                txt(mut v,"title",dracula.tr(l,"Current Windows bypass list","目前的 Windows 例外清單","当前 Windows 例外列表"),14.0,WHITE,true)
+                txt(mut v,"scope",dracula.tr(l,"Read only","唯讀","只读"),12.5,MUTED,false)
+                v.space()
+                if !s.busy {
+                    button(mut v,"inspect","",if p.inspected {dracula.tr(l,"Hide","隱藏","隐藏")} else {dracula.tr(l,"Show","顯示","显示")},false,.Pac(.Inspect))
+                }
+            }
+            if p.inspected {
+                let list=if p.existing.is_empty() {dracula.tr(l,"No exceptions configured.","未設定例外。","未设置例外。")} else {p.existing.clone()}
+                pac_text(mut v,"existing",list,SOFT)
+            }
+        }
+    }
+}
+
+fn pac_preview_card(mut v:ui.View<Msg>,s:State,shell:ui.Box) {
+    let l=s.lang
+    let p=s.pac
+    v.col("preview",shell) {mut v =>
+        v.row("head",ui.Box {align:.Center,gap:10.0}) {mut v =>
+            caption(mut v,"target",dracula.tr(l,"Route preview","分流預覽","分流预览"))
+            v.space()
+            txt(mut v,"offline",dracula.tr(l,"Offline · uses the settings above","離線比對 · 使用上方設定","离线匹配 · 使用上方设置"),12.5,SOFT,false)
+        }
+        v.row("query",ui.Box {align:.Center,gap:9.0}) {mut v =>
+            let spec=input_spec(mut v)
+            spec.h=.Fixed(BUTTON_HEIGHT)
+            v.field("host",dracula.tr(l,"Enter a domain, IP address or URL","輸入網域、IP 或網址","输入域名、IP 或网址"),p.host,spec) {move value=>.Pac(.Host(move value))}
+            if !s.busy {button(mut v,"test","search",dracula.tr(l,"Preview","預覽","预览"),true,.Pac(.Preview))}
+            else {txt(mut v,"wait",t(l,"處理中"),13.0,MUTED,true)}
+        }
+        if !s.busy {
+            v.row("samples",ui.Box {gap:7.0,align:.Center}) {mut v =>
+                txt(mut v,"try",dracula.tr(l,"Try","範例","示例"),12.5,SOFT,true)
+                let examples=pac_examples()
+                for i in 0u64..4u64 {
+                    let st=v.style(ui.Style {radius:8.0,bg:.Some(rgb(if p.host==examples[i] {0x322e4d} else {0x282936})),hover_bg:.Some(rgb(0x39394c))})
+                    v.row_ix(i,ui.Box {w:.Hug,h:.Fixed(30.0),align:.Center,pad:ui.Insets.xy(10.0,0.0),style:st}) {mut v =>
+                        txt(mut v,"host",examples[i],12.5,if p.host==examples[i] {LILAC} else {0xd7d6e6},true)
+                    }
+                    dracula.activate(mut v,examples[i],.Pac(.Example(i)))
+                }
+            }
+        }
+        if p.decision!=0 {
+            let color=if p.decision==1 || p.decision==2 {GREEN} else if p.decision==4 {0xff9e9du32} else if p.decision>=6 {0xffcd9cu32} else {LILAC}
+            v.row("result",ui.Box {align:.Center,pad:ui.Insets.xy(13.0,11.0),gap:10.0,style:fill(mut v,0x242532,10.0)}) {mut v =>
+                dot(mut v,color)
+                txt(mut v,"route",pac_result(l,p.decision),14.0,color,true)
+                v.describe_live_polite()
+                if !p.reason.is_empty() {pac_text(mut v,"rule",p.reason,SOFT)}
+            }
+        }
+    }
+}

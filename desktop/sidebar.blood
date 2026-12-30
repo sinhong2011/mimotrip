@@ -1,0 +1,95 @@
+namespace mimotrip
+
+const SIDEBAR_WIDTH:u64 = 99002
+const RAIL_DEFAULT:f32 = 192.0
+const RAIL_MIN:f32 = 160.0
+const RAIL_MAX:f32 = 320.0
+const RAIL_EDGE:f32 = 5.0
+
+struct SidebarWidth {
+    width:f32 = RAIL_DEFAULT
+    original:f32 = RAIL_DEFAULT
+    live:bool = false
+}
+
+enum RailChange {
+    Start, Cancel, Adjust(f32), Finish(f32), Set(f32), Reset
+}
+
+fn page_padding(window:f32)->f32 {
+    // Expand the two gutters gradually so the sidebar never jumps backwards.
+    std.num.clamp((window-1032.0)*0.5,16.0,24.0)
+}
+
+fn rail_limit(window:f32)->f32 {
+    // At the smallest supported window the original layout has 785 pt of
+    // usable content. Keep that space without changing the stored preference.
+    std.num.clamp(std.f32.floor(window-786.0-2.0*page_padding(window)),RAIL_MIN,RAIL_MAX)
+}
+
+fn rail_width(s:State,window:f32)->f32 {
+    std.num.clamp(s.rail.width,RAIL_MIN,rail_limit(window))
+}
+
+fn rail_change(mut rail:SidebarWidth,move change:RailChange) needs {Proxy} {
+    let next = match move change {
+        .Start => {rail.original=rail.width; rail.live=true; return}
+        .Cancel => {if rail.live {rail.width=rail.original}; rail.live=false; return}
+        .Adjust(value) => {if rail.live {rail.width=value}; return}
+        .Finish(value) => {if !rail.live {return}; value}
+        .Set(value) => value
+        .Reset => RAIL_DEFAULT
+    }
+    let previous=if rail.live {rail.original} else {rail.width}
+    rail.live=false
+    rail.width=next
+    if next!=previous {action(SIDEBAR_WIDTH,next.to_u64(),"")}
+}
+
+fn resize_rail(mut v:ui.View<Msg>,s:State,width:f32) {
+    let id=v.scope_id().child("rail")
+    let hot=s.rail.live || v.is_hovered(id)
+    let limit=rail_limit(v.width())
+    // Split an 11 pt pointer target across the existing sidebar and page
+    // gutters. The content, toolbar and caption controls keep their positions.
+    v.stack("rail",ui.Box {w:.Fixed(2.0*RAIL_EDGE+1.0),h:.Fill}) {mut v =>
+        v.row("edge",ui.Box {w:.Fill,h:.Fill}) {mut v =>
+            v.rect("inside",ui.Box {w:.Fixed(RAIL_EDGE),h:.Fill,style:fill(mut v,0x171820,0.0)})
+            v.rect("line",ui.Box {w:.Fixed(1.0),h:.Fill,style:fill(mut v,if hot {0x7269b3} else {0x292b38},0.0)})
+        }
+        v.col("grip",ui.Box {w:.Fill,h:.Fill,align:.Center,justify:.Center}) {mut v =>
+            v.rect("thumb",ui.Box {w:.Fixed(if hot {4.0} else {3.0}),h:.Fixed(if hot {52.0} else {32.0}),
+                style:fill(mut v,if hot {LILAC} else {0x52536b},2.0)})
+        }
+    }
+    v.on_click(.Rail(.Reset))
+    v.describe_label(dracula.tr(s.lang,"Sidebar width. Double-click to reset","側欄寬度，雙擊還原","侧栏宽度，双击还原"))
+    v.describe_range(width,RAIL_MIN,limit,true,true)
+    v.on_drag(|ev:ui.DragEvent| -> Option<Msg> {
+        if ev.kind is .Start {return .Some(.Rail(.Start))}
+        if ev.kind is .Cancel {return .Some(.Rail(.Cancel))}
+        // Use the frozen press rectangle. A click in a constrained window
+        // must not overwrite the wider preference.
+        let origin=ev.rect.x+RAIL_EDGE
+        let offset=std.f32.round(ev.x-ev.start_x)
+        let next=std.num.clamp(origin+offset,RAIL_MIN,limit)
+        if next==origin && ev.kind is .End {return .Some(.Rail(.Cancel))}
+        if ev.kind is .End {return .Some(.Rail(.Finish(next)))}
+        if next==width {return .None}
+        .Some(.Rail(.Adjust(next)))
+    })
+    v.on_input_masked(ui.InputMask.of(.Down).with(.Key)) {move e =>
+        if e.kind is .Down {button:.Left,clicks:2,..} {return .Send(.Rail(.Reset))}
+        if e.kind is .Key {key:k,..} && e.mods==(ui.Mods {}) {
+            let next=match k {
+                .Left => width-8.0
+                .Right => width+8.0
+                .Home => RAIL_MIN
+                .End => limit
+                _ => return .Pass
+            }
+            return .Send(.Rail(.Set(std.num.clamp(next,RAIL_MIN,limit))))
+        }
+        .Pass
+    }
+}

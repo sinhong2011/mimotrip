@@ -52,7 +52,7 @@ jobs:
           - {os: macos-15, platform: mac-arm64, bin: mac}
           - {os: ubuntu-24.04, platform: linux-x64, bin: linux}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       VERSION: ${{ needs.version.outputs.number }}
       PLATFORM: ${{ matrix.platform }}
@@ -63,6 +63,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: "3.12"
       - name: Linux dependencies
         if: runner.os == 'Linux'
         run: |
@@ -85,6 +88,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release download v0.3.1 --repo sinhong2011/mimotrip --pattern "MimoTrip-minimal-$PLATFORM.*" --dir target/runtime
+      - name: Build Rust Lite CLI and matching source notices
+        shell: bash
+        env:
+          # xray-rust pins Rust 1.96. Keep desktop compilation on 1.93.
+          RUSTUP_TOOLCHAIN: 1.96.0
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          "$MIMO_PYTHON" -I -B tools/rust-lite.py cli --output target/rust-lite
       - name: Build Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -108,7 +120,7 @@ jobs:
       - name: Package fresh binaries and verify runtime digest
         shell: bash
         run: |
-          "$MIMO_PYTHON" -I -B tools/pack-minimal.py --runtime --dist target/runtime --platform "$PLATFORM" "--$BIN-bin" dist --out target/portable
+          "$MIMO_PYTHON" -I -B tools/pack-minimal.py --runtime --dist target/runtime --platform "$PLATFORM" "--$BIN-bin" dist --rust-lite-bin target/rust-lite --out target/portable
       - name: Windows setup and ZIP
         if: runner.os == 'Windows'
         shell: pwsh

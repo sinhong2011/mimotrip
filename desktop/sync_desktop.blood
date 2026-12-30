@@ -1,0 +1,360 @@
+namespace mimotrip
+
+struct FeedSchedule {
+    armed:bool=false
+    page:u64=99
+    rev:u64=0
+    hours:u64=0
+    minutes:u64=0
+    failed:bool=false
+    suggested:u64=0
+}
+
+struct DavPanel {
+    // Sharing node credentials and subscription links is opt-in per upload.
+    portable:bool=true
+    scope:u64=2
+    open:bool=false
+    url:str=""
+    user:str=""
+    password:ConfigTransfer=ConfigTransfer {phase:1}
+    phrase:ConfigTransfer=ConfigTransfer {phase:1}
+    status:u64=0
+    preview:bool=false
+    ticket:bool=false
+    replacing:bool=false
+    nodes:bool=false
+    rules:bool=false
+    confirm:bool=false
+    counts:Vec<u64>=[]
+}
+
+fn dismiss_dav(mut q:DavPanel) needs { Proxy } {
+    if !q.open {return}
+    wipe_transfer_password(mut q.password)
+    wipe_transfer_password(mut q.phrase)
+    std.text.zeroize(mut q.user)
+    std.text.zeroize(mut q.url)
+    q=DavPanel {}
+    action(76204,0,"")
+}
+
+fn refresh_sync(mut s:State) needs { Proxy } {
+    if s.preview {return}
+    let page=if s.hidden {0u64} else if s.page==0 && s.confirm!=0 {90u64} else {s.page}
+    if page!=s.feeds.page || s.rev!=s.feeds.rev {
+        action(76207,page,"")
+        s.feeds.page=page
+        s.feeds.rev=s.rev
+        s.feeds.armed=Proxy.number(76200)==1
+    }
+    if s.page==2 && s.remote {
+        s.feeds.hours=Proxy.number(76204)
+        s.feeds.minutes=Proxy.number(76205)
+        s.feeds.failed=Proxy.number(76206)==1
+        s.feeds.suggested=Proxy.number(76207)
+    }
+    if s.page!=4 || !s.dav.open {return}
+    s.dav.status=Proxy.number(76201)
+    s.dav.ticket=Proxy.number(76202)==1
+    s.dav.preview=Proxy.number(76203)==1
+    if s.dav.preview {
+        s.dav.counts.clear()
+        for i in 76210u64..76218u64 {s.dav.counts.push(Proxy.number(i))}
+    }
+}
+
+fn feed_schedule(mut v:ui.View<Msg>,s:State) {
+    let f=s.feeds
+    let lang=s.lang
+    let choice=if f.hours!=0 && f.hours!=1 && f.hours!=6 && f.hours!=24 {f.hours} else {f.suggested}
+    v.row("timer",ui.Box {gap:8.0,align:.Center}) {mut v =>
+        txt(mut v,"label",dracula.tr(lang,"Auto refresh","定時更新","定时更新"),13.0,SOFT,true)
+        rule_choice(mut v,dracula.tr(lang,"Off","關閉","关闭"),0,f.hours,.FeedTimer(0))
+        for h in [1u64,6u64,24u64] {
+            rule_choice(mut v,"${h} h",h,f.hours,.FeedTimer(h))
+        }
+        if choice>0 && choice!=1 && choice!=6 && choice!=24 {
+            rule_choice(mut v,"${choice} h",choice,f.hours,.FeedTimer(choice))
+        }
+        if f.hours>0 {
+            v.space()
+            let m=f.minutes
+            let hint=if f.failed {dracula.tr(lang,"Failed · old nodes kept","更新失敗，已保留原節點","更新失败，已保留原节点")}
+                else if m==0 {dracula.tr(lang,"Waiting for idle","等待閒置","等待空闲")}
+                else {dracula.tr(lang,"Due in ${m} min","${m} 分鐘後更新","${m} 分钟后更新")}
+            txt(mut v,"due",hint,12.5,if f.failed {0xffbc99} else {GREEN},true)
+        }
+    }
+    if f.hours>0 {
+        txt(mut v,"timerNote",dracula.tr(lang,"Runs in Overview or tray with proxy off. Save to vault to keep this schedule.","停止代理後在總覽或系統匣更新。儲存至保險庫可保留排程。","停止代理后在概览或系统托盘更新。保存到保险库可保留计划。"),12.5,SOFT,false)
+    }
+}
+
+priv fn dav_request(portable:bool,op:u64) -> u64 {
+    let base=if portable {76210u64} else {76200u64}
+    if op==2 {base+1} else if op==3 {base} else if op==4 {base+2} else {base+3}
+}
+
+fn dav_action(mut q:DavPanel,op:u64) needs { Proxy } {
+    if op==0 {q.open=true;return}
+    if !q.open {return}
+    if op==1 {dismiss_dav(mut q);return}
+    if q.status==1 {return}
+    if op==11 || op==12 {
+        let portable=op==11
+        if q.preview || q.replacing || q.portable==portable {return}
+        // The two formats use distinct files. Don't carry the previous
+        // address, passwords, selection or overwrite ticket across tabs.
+        dismiss_dav(mut q)
+        q.open=true
+        q.portable=portable
+        return
+    }
+    if op==13 || op==14 {
+        if !q.portable || (q.preview && !q.replacing) {return}
+        q.scope=if op==13 {2u64} else {3u64}
+        q.confirm=false
+        return
+    }
+    if op==5 || op==6 || op==7 {
+        if !q.preview || q.replacing {return}
+        if op==5 {q.nodes=!q.nodes;q.confirm=false;return}
+        if op==6 {q.rules=!q.rules;q.confirm=false;return}
+        if !q.nodes && !q.rules {return}
+        if !q.confirm {q.confirm=true;return}
+        let mask=if q.nodes && q.rules {3u64} else if q.nodes {1u64} else {2u64}
+        action(dav_request(q.portable,op),mask,"")
+        q.confirm=false
+        return
+    }
+    if op==8 {q.replacing=q.preview && q.ticket;q.confirm=false;return}
+    if op==9 || op==10 {
+        wipe_transfer_password(mut q.password)
+        wipe_transfer_password(mut q.phrase)
+        if op==10 {
+            action(76204,0,"")
+            q.nodes=false
+            q.rules=false
+        }
+        q.replacing=false
+        q.confirm=false
+        q.scope=2
+        return
+    }
+    if op<2 || op>4 || q.password.overflow || q.phrase.overflow {return}
+    if op!=4 && (q.preview || q.replacing) {return}
+    if op==4 && (!q.replacing || !q.preview || !q.ticket) {return}
+    if op==4 && !q.confirm {q.confirm=true;return}
+    let raw="${q.url}\n${q.user}\n${q.password.password}\n${q.phrase.password}"
+    defer std.text.zeroize(mut raw)
+    let mask=if q.portable && op!=2 {q.scope} else {0u64}
+    action(dav_request(q.portable,op),mask,raw)
+    wipe_transfer_password(mut q.password)
+    wipe_transfer_password(mut q.phrase)
+    q.replacing=false
+    q.confirm=false
+    q.nodes=false
+    q.rules=false
+    q.scope=2
+}
+
+fn dav_note(lang:dracula.Locale,status:u64,portable:bool) -> str {
+    if portable {
+        match status {
+            0 => return dracula.tr(lang,"Use the same .mimosync file and encryption password on each device.","每部裝置使用相同的 .mimosync 檔案及加密密碼。","每台设备使用相同的 .mimosync 文件及加密密码。")
+            2 => return dracula.tr(lang,"Encrypted sync file uploaded. Check for changes on your other device.","已上傳加密同步檔，請在另一部裝置檢查更新。","已上传加密同步文件，请在另一台设备检查更新。")
+            3 => return dracula.tr(lang,"Choose data to merge. Changes stay local until you upload.","選擇要合併的資料，合併後可再上傳至其他裝置。","选择要合并的数据，合并后可再上传至其他设备。")
+            4 => return dracula.tr(lang,"Merged locally. Save to the vault to keep changes. The server file is unchanged.","已在本機合併，請另存至保險庫以保留變更。遠端檔案維持不變。","已在本机合并，请另存到保险库以保留更改。远端文件保持不变。")
+            14 => return dracula.tr(lang,"Use at least 10 characters and a password different from your WebDAV login.","加密密碼至少 10 個字元，須與登入密碼不同。","加密密码至少 10 个字符，须与登录密码不同。")
+            15 => return dracula.tr(lang,"Check the encryption password and file format. Use Desktop backup for .mtr files.","請檢查加密密碼及格式。舊版 .mtr 檔請選「桌面備份」。","请检查加密密码和格式。旧版 .mtr 文件请选择「桌面备份」。")
+            16 => return dracula.tr(lang,"Sync file too large. Try rules only.","同步檔案過大，請嘗試只同步規則。","同步文件过大，请尝试仅同步规则。")
+            17 => return dracula.tr(lang,"Stop the proxy, system proxy, TUN and debugger before merging.","合併前請停止代理、系統代理、TUN 和偵錯。","合并前请停止代理、系统代理、TUN 和调试。")
+            19 => return dracula.tr(lang,"File not found. Check the URL or create a sync file in an existing folder.","找不到檔案，請檢查網址或在現有資料夾建立同步檔。","未找到文件，请检查网址或在已有文件夹创建同步文件。")
+            20 => return dracula.tr(lang,"Nothing to sync in this selection.","所選範圍沒有可同步的資料。","所选范围没有可同步的数据。")
+            23 => return dracula.tr(lang,"Pinned or app rules cannot sync across devices. Use Desktop backup.","指定節點或程式規則無法跨裝置同步，請使用「桌面備份」。","指定节点或程序规则无法跨设备同步，请使用「桌面备份」。")
+            24 => return dracula.tr(lang,"A local group has different rules under the same name. Rename it first.","本機有同名群組且規則不同，請先重新命名。","本机存在同名群组且规则不同，请先重命名。")
+            _ => {}
+        }
+    }
+    match status {
+        1 => dracula.tr(lang,"Connecting to WebDAV…","正在連接 WebDAV…","正在连接 WebDAV…")
+        2 => dracula.tr(lang,"Encrypted backup uploaded","加密備份已上傳","加密备份已上传")
+        3 => dracula.tr(lang,"Backup decrypted · no local changes yet","已解密備份，尚未變更本機設定","已解密备份，尚未更改本机配置")
+        10 => dracula.tr(lang,"Enter an HTTPS file URL without a query, your username and app password.","請輸入不含查詢參數的 HTTPS 檔案網址、帳號及應用程式密碼。","请输入不含查询参数的 HTTPS 文件网址、账号及应用密码。")
+        11 => dracula.tr(lang,"Connection failed. Check the network and TLS certificate.","連線失敗，請檢查網絡及 TLS 憑證。","连接失败，请检查网络和 TLS 证书。")
+        12 => dracula.tr(lang,"Access denied. Check the account and file permissions.","存取被拒，請檢查帳號和檔案權限。","访问被拒，请检查账号和文件权限。")
+        13 => dracula.tr(lang,"File exists or changed. Preview the latest file first.","遠端檔案已存在或已變更。請先下載最新預覽。","远端文件已存在或已变更。请先下载最新预览。")
+        14 => dracula.tr(lang,"Choose a different backup password of 10 or more characters.","請使用至少 10 個字元且與登入密碼不同的備份密碼。","请使用至少 10 个字符且与登录密码不同的备份密码。")
+        15 => dracula.tr(lang,"Wrong backup password, damaged file or unsupported settings.","備份密碼不符、檔案損壞或設定不受支援。","备份密码不符、文件损坏或配置不受支持。")
+        16 => dracula.tr(lang,"Backup exceeds 4 MiB.","備份超過 4 MiB。","备份超过 4 MiB。")
+        17 => dracula.tr(lang,"Stop the proxy, system proxy, TUN and debugger before restoring.","請先停止代理、系統代理、TUN 和偵錯。","请先停止代理、系统代理、TUN 和调试。")
+        18 => dracula.tr(lang,"Incompatible rules or missing nodes. Try selecting both sections.","規則衝突或缺少指定節點，請嘗試同時選取兩項。","规则冲突或缺少指定节点，请尝试同时选择两项。")
+        19 => dracula.tr(lang,"File not found. Check the folder and filename.","找不到檔案，請檢查資料夾及檔名。","找不到文件，请检查目录和文件名。")
+        20 => dracula.tr(lang,"No nodes or rules to back up.","沒有可備份的節點或規則。","没有可备份的节点或规则。")
+        21 => dracula.tr(lang,"Redirect blocked. Enter the final HTTPS URL.","已阻止重新導向，請輸入最終 HTTPS 網址。","已阻止重定向，请输入最终 HTTPS 网址。")
+        22 => dracula.tr(lang,"Unexpected WebDAV response.","WebDAV 回應異常。","WebDAV 响应异常。")
+        _ => dracula.tr(lang,"Use an existing WebDAV folder and a new filename.","請使用已存在的 WebDAV 資料夾及新檔名。","请使用已存在的 WebDAV 文件夹及新文件名。")
+    }
+}
+
+fn dav_view(mut v:ui.View<Msg>,s:State) {
+    let q=s.dav
+    let lang=s.lang
+    let portable=q.portable
+    let sync_label=dracula.tr(lang,"Device sync","跨裝置同步","跨设备同步")
+    let backup_label=dracula.tr(lang,"Desktop backup","桌面備份","桌面备份")
+    v.col("webdav",ui.Box {gap:13.0,pad:ui.Insets.all(21.0),style:panel(mut v)}) {mut v =>
+        v.row("title",ui.Box {align:.Center,gap:11.0}) {mut v =>
+            mark(mut v,if portable {"refresh"} else {"lock"},0x302c4c,LILAC)
+            txt(mut v,"title","WebDAV",17.0,WHITE,true)
+            v.describe_heading()
+            if !q.preview && !q.replacing && q.status!=1 {
+                v.row("format",ui.Box {w:.Hug,align:.Center,gap:4.0,pad:ui.Insets.all(4.0),style:fill(mut v,INK,13.0)}) {mut v =>
+                    let tab=if portable {0u64} else {1u64}
+                    rule_choice(mut v,sync_label,0,tab,.Dav(11))
+                    rule_choice(mut v,backup_label,1,tab,.Dav(12))
+                }
+            } else {
+                txt(mut v,"format",if portable {sync_label} else {backup_label},14.0,LILAC,true)
+            }
+            v.space()
+            button(mut v,"back","",dracula.tr(lang,"Back","返回","返回"),false,.Dav(1))
+        }
+        let ink=if q.status>=10 {0xffbc99u32} else if q.status==2 || q.status==4 {GREEN} else {SOFT}
+        if !q.replacing || q.status>=10 {txt(mut v,"note",dav_note(lang,q.status,portable),13.0,ink,q.status>=10)}
+        if q.status==1 {
+            txt(mut v,"running",dracula.tr(lang,"Leaving closes this preview. An upload already sent may still complete.","離開會關閉預覽，已送出的上傳仍可能完成。","离开会关闭预览，已发出的上传仍可能完成。"),13.0,SOFT,false)
+        } else if q.preview && !q.replacing && q.counts.len()==8 {
+            let numbers=q.counts
+            let age=numbers[6]
+            let mode=if numbers[7]==1 {t(lang,"規則")} else if numbers[7]==2 {t(lang,"直連")} else if numbers[7]==0 {t(lang,"全域")} else {dracula.tr(lang,"Unchanged","不變","不变")}
+            let has_nodes=!portable || numbers[3]>0 || numbers[4]>0
+            let has_rules=!portable || numbers[5]>0 || numbers[7]<3
+            v.row("age",ui.Box {align:.Center,gap:10.0}) {mut v =>
+                if portable {
+                    txt(mut v,"compare",dracula.tr(lang,"Compare settings","設定比較","配置对比"),14.0,WHITE,true)
+                } else {
+                    txt(mut v,"time",dracula.tr(lang,"Backup age · ${age} min","備份時間 · ${age} 分鐘前","备份时间 · ${age} 分钟前"),13.0,SOFT,true)
+                }
+                v.space()
+                txt(mut v,"mode",dracula.tr(lang,"Remote mode · ${mode}","遠端模式 · ${mode}","远端模式 · ${mode}"),13.0,LILAC,true)
+            }
+            let labels=[dracula.tr(lang,"Nodes","節點","节点"),dracula.tr(lang,"Subscriptions","訂閱","订阅"),t(lang,"規則分流")]
+            v.row("counts",ui.Box {gap:10.0}) {mut v =>
+                for k in 0u64..3u64 {
+                    v.col_ix(k,ui.Box {gap:6.0,pad:ui.Insets.all(14.0),style:fill(mut v,0x272837,12.0)}) {mut v =>
+                        txt(mut v,"title",labels[k],13.0,SOFT,true)
+                        v.row("count",ui.Box {align:.Center,gap:12.0}) {mut v =>
+                            v.col("local",ui.Box {gap:3.0}) {mut v =>
+                                txt(mut v,"count","${numbers[k]}",21.0,WHITE,true)
+                                txt(mut v,"label",dracula.tr(lang,"Local","本機","本机"),12.5,SOFT,false)
+                            }
+                            v.rect("bar",ui.Box {w:.Fixed(1.0),h:.Fixed(32.0),style:fill(mut v,0x42435a,0.0)})
+                            v.col("remote",ui.Box {gap:3.0}) {mut v =>
+                                txt(mut v,"count","${numbers[k+3]}",21.0,if portable {GREEN} else {LILAC},true)
+                                txt(mut v,"label",dracula.tr(lang,"Remote","遠端","远端"),12.5,SOFT,false)
+                            }
+                        }
+                    }
+                }
+            }
+            let scope=if portable && numbers[7]<3 {dracula.tr(lang,"Selecting rules also applies the remote mode and fallback route.","選取規則會同時套用遠端的分流模式和預設路線。","选择规则会同时应用远端的分流模式和默认路线。")}
+                else if portable {dracula.tr(lang,"Select what to merge into this device.","選擇要合併到本機的資料。","选择要合并到本机的数据。")}
+                else {dracula.tr(lang,"Local → backup. Selected sections will be replaced in memory. Save to the vault to keep them.","本機 → 備份。只取代所選的本次設定，另存至保險庫才會保留。","本机 → 备份。仅替换选中的本次配置，另存到保险库才会保留。")}
+            txt(mut v,"scope",scope,13.0,SOFT,false)
+            v.row("select",ui.Box {gap:9.0,align:.Center}) {mut v =>
+                if has_nodes {button(mut v,"nodes",if q.nodes {"check"} else {""},dracula.tr(lang,"Nodes & subscriptions","節點和訂閱","节点和订阅"),q.nodes,.Dav(5))}
+                if has_rules {button(mut v,"rules",if q.rules {"check"} else {""},dracula.tr(lang,"Rules & mode","規則和模式","规则和模式"),q.rules,.Dav(6))}
+                v.space()
+                if !q.nodes && !q.rules {
+                    txt(mut v,"choose",dracula.tr(lang,"Select a section to continue","請選擇要匯入的項目","请选择要导入的项目"),13.0,MUTED,false)
+                } else {
+                    let label=if portable && q.confirm {dracula.tr(lang,"Confirm merge","確認合併","确认合并")}
+                        else if portable {dracula.tr(lang,"Merge locally","合併至本機","合并到本机")}
+                        else if q.confirm {dracula.tr(lang,"Confirm replacement","確認取代","确认替换")}
+                        else {dracula.tr(lang,"Restore selected","還原所選","还原所选")}
+                    button(mut v,"apply","",label,true,.Dav(7))
+                }
+            }
+            divider(mut v,"line")
+            v.row("other",ui.Box {align:.Center,gap:8.0}) {mut v =>
+                button(mut v,"cancel","",if q.status==4 {dracula.tr(lang,"Done","完成","完成")} else {t(lang,"取消")},false,.Dav(10))
+                v.space()
+                if q.ticket {
+                    let replace=if portable {dracula.tr(lang,"Update server file…","更新遠端檔案…","更新远端文件…")}
+                        else {dracula.tr(lang,"Replace remote file…","取代遠端備份…","替换远端备份…")}
+                    button(mut v,"overwrite","",replace,q.status==4,.Dav(8))
+                }
+                else {txt(mut v,"etag",dracula.tr(lang,"No strong ETag. Use a new filename to upload.","伺服器未提供強 ETag，請以新檔名上傳。","服务器未提供强 ETag，请以新文件名上传。"),13.0,SOFT,false)}
+            }
+        } else {
+            if q.replacing {
+                txt(mut v,"file",dracula.tr(lang,"Re-enter both passwords to replace the file you just previewed.","重新輸入兩個密碼，取代剛才預覽的檔案。","重新输入两个密码，替换刚才预览的文件。"),13.0,SOFT,true)
+            } else {
+                v.col("path",ui.Box {gap:6.0}) {mut v =>
+                    let url=if portable {"https://example.org/dav/MimoTrip.mimosync"} else {"https://example.org/dav/MimoTrip.mtr"}
+                    txt(mut v,"caption",dracula.tr(lang,"File URL · HTTPS","檔案網址 · HTTPS","文件网址 · HTTPS"),13.0,SOFT,true)
+                    v.field("url",url,q.url,input_spec(mut v)) {move a=>.DavField(0,move a)}
+                }
+            }
+            v.row("login",ui.Box {gap:12.0}) {mut v =>
+                v.col("id",ui.Box {gap:6.0}) {mut v =>
+                    let user=dracula.tr(lang,"Username","帳號","账号")
+                    txt(mut v,"name",user,13.0,SOFT,true)
+                    if q.replacing {
+                        let short_user=dracula.fit(mut v,q.user,.Body,232.0)
+                        txt(mut v,"current",short_user,14.0,WHITE,true)
+                    }
+                    else {v.field("user",user,q.user,input_spec(mut v)) {move a=>.DavField(1,move a)}}
+                }
+                v.col("auth",ui.Box {gap:6.0}) {mut v =>
+                    let auth=dracula.tr(lang,"WebDAV app password","WebDAV 應用程式密碼","WebDAV 应用密码")
+                    txt(mut v,"name",auth,13.0,SOFT,true)
+                    v.text_field("password",auth,q.password.mask,input_spec(mut v)) {move c=>.DavSecret(false,move c)}
+                }
+            }
+            v.col("key",ui.Box {gap:6.0}) {mut v =>
+                let key=if portable {dracula.tr(lang,"Encryption password · 10+ characters, different from WebDAV","加密密碼 · 至少 10 個字元，須與登入密碼不同","加密密码 · 至少 10 个字符，须与登录密码不同")}
+                    else {dracula.tr(lang,"Backup password · 10+ characters, different from WebDAV","備份密碼 · 至少 10 個字元，須與登入密碼不同","备份密码 · 至少 10 个字符，须与登录密码不同")}
+                txt(mut v,"name",key,13.0,SOFT,true)
+                v.text_field("phrase",key,q.phrase.mask,input_spec(mut v)) {move c=>.DavSecret(true,move c)}
+                if q.password.overflow || q.phrase.overflow {
+                    txt(mut v,"overflow",dracula.tr(lang,"Each password is limited to 128 bytes.","每個密碼上限 128 位元組。","每个密码上限 128 字节。"),13.0,0xff9999,true)
+                }
+            }
+            if portable {
+                v.row("scope",ui.Box {align:.Center,gap:8.0}) {mut v =>
+                    txt(mut v,"which",dracula.tr(lang,"Upload","上傳範圍","上传范围"),13.0,SOFT,true)
+                    rule_choice(mut v,dracula.tr(lang,"Rules & mode","規則和模式","规则和模式"),2,q.scope,.Dav(13))
+                    rule_choice(mut v,dracula.tr(lang,"Include nodes & subscriptions","另含節點及訂閱","另含节点及订阅"),3,q.scope,.Dav(14))
+                }
+                let warning=if q.replacing && q.scope==2 {dracula.tr(lang,"Replaces the file with local rules and mode only. Remote nodes and feeds will be removed.","只會以本機規則和模式覆寫，遠端檔案中的節點和訂閱將移除。","仅使用本机规则和模式覆盖，远端文件中的节点和订阅将被移除。")}
+                    else if q.replacing {dracula.tr(lang,"Replaces the file with this device’s rules, mode, nodes and subscription links.","將以本機規則、模式、節點和訂閱連結覆寫遠端檔案。","将用本机规则、模式、节点和订阅链接覆盖远端文件。")}
+                    else if q.scope==3 {dracula.tr(lang,"Includes node credentials and private subscription links. Encrypted before upload.","包括節點憑證及私人訂閱連結，上傳前會先在本機加密。","包含节点凭据和私人订阅链接，上传前会先在本机加密。")}
+                    else {dracula.tr(lang,"Preview first or create a new encrypted file. No node or subscription credentials will be uploaded.","先檢查遠端內容，或建立新的加密檔案。此範圍不會上傳節點和訂閱。","先检查远端内容，或创建新的加密文件。此范围不会上传节点和订阅。")}
+                txt(mut v,"privacy",warning,12.5,if q.replacing {0xffbc99} else {SOFT},q.replacing)
+            } else {
+                txt(mut v,"privacy",dracula.tr(lang,"Only nodes, feeds, rules and mode. Passwords and refresh schedules stay local.","只備份節點、訂閱、規則及模式。登入和備份密碼、更新排程不會寫入備份。","仅备份节点、订阅、规则及模式。登录和备份密码、更新计划不会写入备份。"),12.5,SOFT,false)
+            }
+            v.row("actions",ui.Box {gap:10.0,align:.Center}) {mut v =>
+                if q.replacing {
+                    button(mut v,"cancel","",t(lang,"取消"),false,.Dav(9))
+                    v.space()
+                    let label=if q.confirm {dracula.tr(lang,"Confirm overwrite","確認覆寫","确认覆盖")}
+                        else if portable {dracula.tr(lang,"Update server file","更新遠端檔案","更新远端文件")}
+                        else {dracula.tr(lang,"Replace backup","取代備份","替换备份")}
+                    button(mut v,"replace","lock",label,true,.Dav(4))
+                } else if portable {
+                    button(mut v,"upload","lock",dracula.tr(lang,"Create sync file","建立同步檔案","创建同步文件"),false,.Dav(3))
+                    v.space()
+                    button(mut v,"download","refresh",dracula.tr(lang,"Check & sync","檢查並同步","检查并同步"),true,.Dav(2))
+                } else {
+                    button(mut v,"download","download",dracula.tr(lang,"Download & preview","下載並預覽","下载并预览"),false,.Dav(2))
+                    v.space()
+                    button(mut v,"upload","lock",dracula.tr(lang,"Create encrypted backup","建立加密備份","创建加密备份"),true,.Dav(3))
+                }
+            }
+        }
+    }
+}

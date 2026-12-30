@@ -5,6 +5,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const UNKNOWN_PERCENT: u64 = 101;
 
 impl Profile {
+    // The active source is slot 0. History uses 1-based slots.
+    pub(super) fn source_alias_at(&self, slot: usize) -> &str {
+        if slot == 0 {
+            &self.source_alias
+        } else {
+            self.history
+                .get(slot - 1)
+                .map_or("", |g| g.source_alias.as_str())
+        }
+    }
+
     // activate() moves URL, nodes, selection and usage together. A manual copy
     // may match a node in several past feeds; it doesn't belong to any of them.
     fn card_subscription(&self) -> Option<(&str, &Usage)> {
@@ -25,7 +36,53 @@ impl Profile {
 }
 
 impl Session {
+    pub(super) fn rename_source(&mut self, slot: usize, input: &str) -> Result<(), String> {
+        let (revision, raw) = input.split_once('\n').ok_or("找不到來源")?;
+        if revision.parse::<u64>() != Ok(self.revision) {
+            return Err("找不到來源".into());
+        }
+        let name = raw.trim();
+        if name.chars().take(33).count() > 32
+            || name.contains("://")
+            || raw.chars().any(|c| {
+                c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            })
+        {
+            return Err("來源名稱限 32 個字元，請勿輸入連結或換行。".into());
+        }
+        let alias = if slot == 0 {
+            if self.profile.url.is_none() && self.profile.nodes.is_empty() {
+                return Err("找不到來源".into());
+            }
+            &mut self.profile.source_alias
+        } else {
+            &mut self
+                .profile
+                .history
+                .get_mut(slot - 1)
+                .ok_or("找不到來源")?
+                .source_alias
+        };
+        if alias != name {
+            name.clone_into(alias);
+            self.changed = true;
+        }
+        // Keep the name local to this profile and its optional vault snapshot.
+        self.notice(
+            if name.is_empty() {
+                "已恢復預設來源名稱"
+            } else {
+                "已更新來源名稱"
+            },
+            false,
+        );
+        Ok(())
+    }
+
     pub(super) fn card_source(&self) -> String {
+        if !self.profile.source_alias.is_empty() {
+            return self.profile.source_alias.clone();
+        }
         self.profile
             .card_subscription()
             .and_then(|(raw, _)| url::Url::parse(raw).ok())
@@ -86,6 +143,72 @@ fn expiry_label(language: Language, expiry: Option<u64>, now: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aliases_follow_sources_through_refresh_switch_and_vault_encoding() {
+        let mut s = crate::session_tests::editable_session();
+        let legacy = serde_json::to_vec(&s.profile).unwrap();
+        assert!(!String::from_utf8_lossy(&legacy).contains("source_alias"));
+        s.profile = serde_json::from_slice(&legacy).unwrap();
+        let nodes = s.profile.nodes.clone();
+        let url = Some(concat!("https://feed.test/hidden", "?auth=secret").to_owned());
+        let label = |s: &mut Session, slot, text: &str| {
+            s.act(76, slot, &format!("{}\n{text}", s.revision)).unwrap();
+        };
+        label(&mut s, 0, "  私人來源  ");
+        assert!(s.changed);
+        assert_eq!(s.card_source(), "私人來源");
+        assert_eq!(s.profile.selected, 1);
+        s.profile
+            .install(nodes.clone(), url.clone(), Usage::default())
+            .unwrap();
+        assert_eq!(s.card_source(), "feed.test");
+        assert_eq!(s.display(76, 1), "私人來源");
+        label(&mut s, 1, "本機");
+        label(&mut s, 0, "Office");
+        s.profile
+            .install(nodes.clone(), url.clone(), Usage::default())
+            .unwrap();
+        assert_eq!(s.card_source(), "Office");
+        assert!(s.display(7, 0).starts_with("本機"));
+        s.act(17, 0, "").unwrap();
+        assert_eq!(s.card_source(), "本機");
+        assert_eq!(s.display(76, 1), "Office");
+        s.profile
+            .install(nodes, url.clone(), Usage::default())
+            .unwrap();
+        s.profile = serde_json::from_slice(&serde_json::to_vec(&s.profile).unwrap()).unwrap();
+        assert_eq!(s.profile.url, url);
+        assert_eq!(s.card_source(), "Office");
+        assert_eq!(s.display(76, 1), "本機");
+        assert!(!s.display(8, 0).contains("Office"));
+        label(&mut s, 0, "");
+        assert_eq!(s.card_source(), "feed.test");
+        s.act(18, 0, "").unwrap();
+        assert_eq!(s.card_source(), "本機");
+        s.act(18, 0, "").unwrap();
+        assert_eq!(s.card_source(), "");
+    }
+
+    #[test]
+    fn aliases_require_a_valid_slot_revision_and_single_label() {
+        let mut s = crate::session_tests::editable_session();
+        for name in [
+            "https://feed.test",
+            "a\nb",
+            "\u{202e}hidden",
+            &"名".repeat(33),
+        ] {
+            assert!(s.act(76, 0, &format!("0\n{name}")).is_err());
+        }
+        assert!(s.act(76, 0, "1\nstale").is_err());
+        assert!(s.act(76, 1, "0\nabsent").is_err());
+        assert!(Session::new().act(76, 0, "0\nabsent").is_err());
+        assert!(s.profile.source_alias.is_empty());
+        assert!(!s.changed);
+        s.act(76, 0, &format!("0\n{}", "名".repeat(32))).unwrap();
+        assert_eq!(s.card_source().chars().count(), 32);
+    }
 
     #[test]
     fn quota_follows_source_even_when_the_same_endpoint_is_copied() {

@@ -12,6 +12,14 @@ Windows、macOS、Linux、iPhone 和 iPad 共用 Rust 分流引擎。桌面版�
 
 Windows 安裝程式只安裝到目前的使用者帳號，尚未做程式碼簽署。macOS 使用臨時簽章，尚未經 Apple 公證。Linux 的 DEB 需要 glibc 2.39 或更新版本。
 
+## 0.3.13 桌面更新
+
+- 拖曳側欄分隔線調整寬度，雙擊還原。節點清單可切換標準與緊湊排列。
+- Windows 系統匣顯示目前使用的核心、流量趨勢和節點資訊。可選擇登入後啟動，預設關閉。
+- 支援手動同步 WebDAV 加密檔，下載後可先預覽再合併。詳見[完整發行說明](docs/releases/v0.3.13.md)。
+
+桌面版使用 [Dracula 0.5.0](desktop/pkg/dracula/package.blood) 處理視窗、分頁、流量圖與三語介面。參閱[接入紀錄](lab/dracula.md)。
+
 ## 0.3.6 桌面總覽
 
 - **連線資訊**　查看本機代理的 TCP 用戶端，切換到近期請求、DNS 和日誌。透過本機代理測試 Google、GitHub 和 Claude 的 HTTPS 回應。

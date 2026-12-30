@@ -1,0 +1,91 @@
+namespace mimotrip
+
+fn load_exits(mut draft:QuickEditor,start:u64) needs { Proxy } {
+    if start==0 {action(20,0,draft.exit_query)}
+    draft.exit_start=start
+    draft.exit_count=Proxy.number(16)
+    draft.picking=true
+    draft.choices.clear()
+    let data=dracula.read_utf8(8192,8192) {mut out => Proxy.display(76303,start,mut out)} ?? ""
+    for line in data.split("\n") {
+        let f=line.split("\t")
+        if f.len()==3 {
+            draft.choices.push(Item {id:start+draft.choices.len(),name:f[1].clone(),spec:f[0].clone(),host:f[2].clone()})
+        }
+    }
+}
+
+fn close_exits(mut draft:QuickEditor) needs { Proxy } {
+    draft.picking=false
+    draft.exit_query=""
+    draft.choices.clear()
+    action(20,0,"")
+}
+
+fn exit_picker(mut v:ui.View<Msg>,s:State,w:f32) {
+    let page=dracula.Page.at(s.quick.exit_count,8,s.quick.exit_start)
+    let spec=input_spec(mut v)
+    v.col("exit-picker",ui.Box {pad:ui.Insets.all(18.0),gap:9.0,style:panel(mut v)}) {mut v=>
+        v.row("head",ui.Box {align:.Center,gap:8.0}) {mut v=>
+            caption(mut v,"nodes",t(s.lang,"選擇節點"))
+            v.space()
+            if page.previous is .Some(prev) {button(mut v,"prev","",t(s.lang,"上一頁"),false,.ExitPage(prev))}
+            if s.quick.exit_count>0 {txt(mut v,"pages","${page.number} / ${page.count}",13.0,SOFT,true)}
+            if page.next is .Some(next) {button(mut v,"next","",t(s.lang,"下一頁"),false,.ExitPage(next))}
+            button(mut v,"cancel","",t(s.lang,"取消"),false,.ExitPage(s.count))
+        }
+        txt(mut v,"note",dracula.tr(s.lang,"Fixed nodes stay local to this source. QR sharing omits this choice.","指定出口限目前來源，分享 QR 碼時只會傳送分流動作。","指定出口限当前来源，分享二维码时只会传送分流动作。"),13.0,SOFT,false)
+        v.field("search",dracula.tr(s.lang,"Search by name, host or protocol","搜尋名稱、主機或協定","搜索名称、主机或协议"),s.quick.exit_query,spec) {move text => .QuickField(4,move text)}
+        if s.quick.exit_count==0 {txt(mut v,"empty",dracula.tr(s.lang,"No matching nodes","找不到相符節點","找不到匹配节点"),14.0,SOFT,false)}
+        for row in s.quick.choices {
+            let chosen=row.spec==s.quick.binding
+            let st=v.style(ui.Style {radius:10.0,bg:.Some(rgb(if chosen {0x302c4c} else {0x242532})),hover_bg:.Some(rgb(0x37394b))})
+            v.row_ix(row.id,ui.Box {h:.Fixed(45.0),align:.Center,pad:ui.Insets.xy(14.0,0.0),gap:9.0,style:st}) {mut v=>
+                dot(mut v,if chosen {GREEN} else {MUTED})
+                home_fit(mut v,"name",row.name,w*0.45-65.0,14.0,WHITE,true)
+                v.space()
+                home_fit(mut v,"host",row.host,w*0.55-91.0,13.0,SOFT,false)
+                icon(mut v,if chosen {"check"} else {"arrow"},rgb(if chosen {GREEN} else {MUTED}))
+            }
+            dracula.activate(mut v,row.name,.ExitPick(row.spec.clone(),row.name.clone()),.Radio(chosen))
+        }
+    }
+}
+
+test "per-group node choice is editable, survives reopening and leaves the default untouched" {
+    provide { Proxy, ui.WindowHost } {
+        action(10,0,"")
+        defer action(10,0,"")
+        let scheme="vless"
+        action(1,0,"${scheme}://sample@one.test:443#One\n${scheme}://sample@two.test:443#Two")
+        let deadline=Proxy.number(91)+5000
+        while Proxy.number(4)==1 && Proxy.number(91)<deadline {action(0,0,"")}
+        let s=State {}
+        refresh(mut s)
+        let scene=ui.Scene.open<Msg>(384,1010.0,696.0)
+        let sh=ui.FakeShell {}
+        send(mut scene,mut s,.Go(5))
+        send(mut scene,mut s,.QuickOpen(0))
+        send(mut scene,mut s,.QuickField(1,"test.example"))
+        send(mut scene,mut s,.QuickAdd(false))
+        send(mut scene,mut s,.ExitPage(0))
+        assert s.quick.choices.len()==2
+        send(mut scene,mut s,.QuickField(4,"TWO.test"))
+        assert s.quick.choices.len()==1 && s.quick.choices[0].name.contains("Two")
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let button=ui.key("app").child("main").child("body-5").child("exit-picker").index(0)
+        assert dracula.testing.click(mut scene,mut s,button,draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        let token=s.quick.binding.clone()
+        assert !token.is_empty() && !s.quick.picking && s.quick.outlet.contains("Two")
+        assert Proxy.number(16)==2
+        send(mut scene,mut s,.QuickCommit)
+        assert !s.error && s.selected==0 && s.list_count==1 && s.lists[0].host=="Two"
+        send(mut scene,mut s,.QuickOpen(0))
+        assert s.quick.binding==token
+        send(mut scene,mut s,.ExitPick("",""))
+        send(mut scene,mut s,.QuickCommit)
+        assert s.lists[0].host.is_empty() && s.selected==0
+        action(15,0,"")
+    }
+}

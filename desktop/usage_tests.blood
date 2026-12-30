@@ -1,0 +1,126 @@
+namespace mimotrip
+
+test "traffic history leaves room for both dates and the direction legend at every range" {
+    provide { Proxy, ui.WindowHost } {
+        let scene=ui.Scene.open<Msg>(384,1010.0,1200.0)
+        let sh=ui.FakeShell {}
+        let card=ui.key("app").child("main").child("body-7").child("usage")
+        for lang in [dracula.Locale.ZhHant,dracula.Locale.ZhHans,dracula.Locale.En] {
+            for span in [7u64,30u64,90u64] {
+                let s=State {page:7,lang}
+                s.history=UsagePanel {active:true,saved:true,span,
+                    info:["125.5 MB","4.2 GB","275.0 MB","2026-12-21","2026-12-01","2026-12-30"]}
+                let count=if span==7 {7u64} else {30u64}
+                for i in 0u64..count {s.history.up.push(i);s.history.down.push(i+1)}
+                scene.invalidate()
+                let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+                let total=scene.rect_of(card.child("totals")) ?? ui.Rect.zero()
+                let plot=scene.rect_of(card.child("history")) ?? ui.Rect.zero()
+                let axis=card.child("dates")
+                assert plot.h>0.0 && total.y+total.h<plot.y
+                let edge=plot.x
+                for key in ["first","upper","lower","unit","last"] {
+                    let item=scene.rect_of(axis.child(key)) ?? ui.Rect.zero()
+                    assert item.w>0.0 && item.y>plot.y+plot.h && item.x>=edge
+                    edge=item.x+item.w
+                }
+                assert edge<=plot.x+plot.w+0.5
+            }
+        }
+    }
+}
+
+test "reordered and disabled services retain their identities on all localizations" {
+    provide { Proxy, ui.WindowHost } {
+        let scene=ui.Scene.open<Msg>(480,1010.0,696.0)
+        let sh=ui.FakeShell {}
+        let root=ui.key("app").child("main")
+        let editor=root.child("customize").child("service-order")
+        let card=root.child("quick").child("service")
+        defer action(76400,14,"")
+        let s=State {}
+        for lang in 0u64..3u64 {
+            s.lang=ui_locale(lang)
+            send(mut scene,mut s,.Confirm(78))
+            send(mut scene,mut s,.Usage(14))
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let last=scene.rect_of(editor.index(2).child("enable")) ?? ui.Rect.zero()
+            assert last.h>0.0 && last.y+last.h<665.0 && last.x+last.w<1010.0
+            assert dracula.testing.click(mut scene,mut s,editor.index(0).child("enable").child("action"),draw,
+                |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+            assert service_slot(s,0)==4
+            assert dracula.testing.click(mut scene,mut s,editor.index(2).child("up"),draw,
+                |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+            assert service_slot(s,1)==2 && service_slot(s,2)==1
+            send(mut scene,mut s,.Confirm(0))
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let claude=scene.rect_of(card.index(2)) ?? ui.Rect.zero()
+            let github=scene.rect_of(card.index(1)) ?? ui.Rect.zero()
+            assert claude.h>0.0 && claude.y<github.y
+            assert scene.rect_of(card.index(0)) is .None
+            send(mut scene,mut s,.Confirm(78))
+            send(mut scene,mut s,.Usage(31))
+            send(mut scene,mut s,.Usage(32))
+            send(mut scene,mut s,.Confirm(0))
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert scene.rect_of(card.child("off")) is .Some(_)
+        }
+    }
+}
+
+test "dashboard layout collapses hidden cards and history requires confirmation" {
+    provide { Proxy, ui.WindowHost } {
+        let scene=ui.Scene.open<Msg>(480,1010.0,696.0)
+        let sh=ui.FakeShell {}
+        let root=ui.key("app").child("main")
+        action(76400,14,"")
+        defer action(76400,14,"")
+        let s=State {}
+        for index in 0u64..3u64 {
+            s.lang=ui_locale(index)
+            send(mut scene,mut s,.Confirm(78))
+            send(mut scene,mut s,.Usage(14))
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let card=root.child("customize")
+            let actions=scene.rect_of(card.child("startup")) ?? ui.Rect.zero()
+            assert actions.h>0.0 && actions.y+actions.h<696.0 && actions.x+actions.w<1010.0
+            for i in 0u64..6u64 {send(mut scene,mut s,.Usage(i))}
+            send(mut scene,mut s,.Usage(13))
+            send(mut scene,mut s,.Confirm(0))
+            assert s.history.layout==63 && s.home.tab==3 && tile_count(s)==0
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let feed=scene.rect_of(root.child("bottom").child("feed")) ?? ui.Rect.zero()
+            assert feed.w>710.0 && feed.x+feed.w<1010.0
+            s.home.minutes=2
+            assert tile_count(s)==1
+            s.home.minutes=0
+        }
+        send(mut scene,mut s,.Go(7))
+        assert !s.history.active
+        send(mut scene,mut s,.Usage(20))
+        defer action(76400,20,"")
+        assert s.history.active && s.history.up.len()==7 && s.history.info.len()==6
+        send(mut scene,mut s,.Usage(90))
+        assert s.history.span==90 && s.history.down.len()==30
+        send(mut scene,mut s,.Usage(22))
+        assert s.history.expanded && s.history.days.is_empty()
+        s.history.saved=true
+        s.history.days.push(DailyTotal {date:"2026-12-01",up:"8 KB",down:"13 MB",total:"13 MB"})
+        scene.invalidate()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let day=scene.rect_of(root.child("body-7").child("usage").index(0)) ?? ui.Rect.zero()
+        assert day.h>0.0 && day.x+day.w<=1010.0
+        let before=Proxy.number(76403)
+        send(mut scene,mut s,.Usage(21))
+        assert Proxy.number(76403)==before
+        send(mut scene,mut s,.Confirm(79))
+        send(mut scene,mut s,.Usage(21))
+        assert Proxy.number(76403)>before && s.confirm==0
+        send(mut scene,mut s,.Go(0))
+    }
+}

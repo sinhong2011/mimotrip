@@ -1,4 +1,4 @@
-//! On-demand dashboard checks. All three targets go through the running
+//! On-demand dashboard checks. Enabled targets go through the running
 //! core's mixed listener, retaining hostnames for DNS and routing decisions.
 use reqwest::{Proxy, blocking::Client, redirect::Policy};
 use std::{
@@ -16,6 +16,7 @@ const TARGETS: [&str; 3] = [
     "https://github.com/",
     "https://claude.com/",
 ];
+pub(super) type Checks = [Option<usize>; TARGETS.len()];
 
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Reading {
@@ -38,10 +39,16 @@ impl Reading {
     }
 }
 
-fn client(port: u16) -> Result<Client, reqwest::Error> {
+pub(crate) fn client(port: u16) -> Result<Client, reqwest::Error> {
+    client_builder(port)?.build()
+}
+
+pub(crate) fn client_builder(
+    port: u16,
+) -> Result<reqwest::blocking::ClientBuilder, reqwest::Error> {
     // CONNECT destination.example:443, never a locally resolved address.
     let proxy = Proxy::all(format!("http://127.0.0.1:{port}"))?;
-    Client::builder()
+    Ok(Client::builder()
         .https_only(true)
         .no_proxy()
         .proxy(proxy)
@@ -49,8 +56,7 @@ fn client(port: u16) -> Result<Client, reqwest::Error> {
         .connect_timeout(Duration::from_secs(4))
         .timeout(Duration::from_secs(7))
         .pool_max_idle_per_host(0)
-        .user_agent("MimoTrip")
-        .build()
+        .user_agent("MimoTrip"))
 }
 
 fn probe(client: &Client, index: usize, url: &str) -> Reading {
@@ -77,27 +83,26 @@ struct Batch {
 }
 
 impl Batch {
-    fn launch(port: u16) -> Self {
+    fn launch(port: u16, checks: Checks) -> Self {
         let (tx, rx) = mpsc::channel();
         let cancelled = Arc::new(AtomicBool::new(false));
         let stop = cancelled.clone();
-        // Build TLS state off the UI thread. If launching any worker fails,
-        // dropping its sender lets poll() mark the missing reading failed.
+        // One worker requests services in display order. A disabled service
+        // never reaches the client, and reset cancels any remaining requests.
         let _ = thread::Builder::new()
             .name("mimo-services".into())
             .spawn(move || {
                 let Ok(client) = client(port) else { return };
-                for (index, url) in TARGETS.into_iter().enumerate() {
-                    let client = client.clone();
-                    let tx = tx.clone();
-                    let stop = stop.clone();
-                    let _ = thread::Builder::new()
-                        .name("mimo-https".into())
-                        .spawn(move || {
-                            if !stop.load(Ordering::Acquire) {
-                                let _ = tx.send((index, probe(&client, index, url)));
-                            }
-                        });
+                for index in checks.into_iter().flatten() {
+                    if stop.load(Ordering::Acquire) {
+                        break;
+                    }
+                    if tx
+                        .send((index, probe(&client, index, TARGETS[index])))
+                        .is_err()
+                    {
+                        break;
+                    }
                 }
             });
         Self { rx, cancelled }
@@ -108,26 +113,32 @@ impl Batch {
 pub(super) struct Services {
     rows: [Reading; TARGETS.len()],
     batch: Option<Batch>,
-    queued: Option<u16>,
+    queued: Option<(u16, Checks)>,
 }
 
 impl Services {
-    pub(super) fn start(&mut self, port: u16) {
+    pub(super) fn start(&mut self, port: u16, checks: Checks) {
         if self.busy() {
             return;
         }
-        if port == 0 {
-            self.rows.fill(Reading::Failed);
+        self.rows.fill(Reading::Unset);
+        for i in checks.into_iter().flatten() {
+            self.rows[i] = if port == 0 {
+                Reading::Failed
+            } else {
+                Reading::Busy
+            };
+        }
+        if !self.busy() {
             return;
         }
-        self.rows.fill(Reading::Busy);
         // A route change may leave a previous batch finishing. Never stack
         // unbounded new workers or display readings from the cancelled route.
         if self.batch.is_some() {
-            self.queued = Some(port);
+            self.queued = Some((port, checks));
             self.poll();
         } else {
-            self.batch = Some(Batch::launch(port));
+            self.batch = Some(Batch::launch(port, checks));
         }
     }
 
@@ -144,7 +155,10 @@ impl Services {
                 Err(TryRecvError::Disconnected) => break,
             }
         }
-        self.batch = self.queued.take().map(Batch::launch);
+        self.batch = self
+            .queued
+            .take()
+            .map(|(port, checks)| Batch::launch(port, checks));
         if self.batch.is_none() {
             for row in &mut self.rows {
                 if *row == Reading::Busy {
@@ -215,6 +229,7 @@ mod tests {
 
     #[test]
     fn reset_discards_pending_and_queued_results() {
+        let all = [Some(0), Some(1), Some(2)];
         let (tx, rx) = mpsc::channel();
         let mut s = Services {
             rows: [Reading::Busy; 3],
@@ -228,24 +243,80 @@ mod tests {
         s.poll();
         assert!(s.busy());
         assert_eq!(s.state(1), 2);
-        s.start(10818);
+        s.start(10818, all);
         assert!(s.queued.is_none());
         s.reset();
         assert!(!s.busy());
-        s.start(10819);
+        s.start(10819, all);
         tx.send((2, Reading::Healthy(42))).unwrap();
         s.poll();
         assert_eq!(s.state(2), 1);
-        assert_eq!(s.queued, Some(10819));
+        assert_eq!(s.queued, Some((10819, all)));
         s.reset();
         drop(tx);
         s.poll();
         assert!(s.batch.is_none());
         assert!(!s.busy());
         assert_eq!(s.state(2), 0);
-        s.start(0);
+        s.start(0, all);
         assert!(!s.busy());
         assert_eq!(s.state(1), 3);
+    }
+
+    #[test]
+    fn service_batch_obeys_order_and_never_contacts_hidden_hosts() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut s = crate::Session::new();
+        s.usage_action(30).unwrap();
+        s.usage_action(34).unwrap();
+        let mut checks = Services::default();
+        checks.start(port, s.usage.service_checks());
+        assert_eq!(checks.state(0), 0);
+        let deadline = Instant::now() + Duration::from_secs(7);
+        let mut targets = Vec::new();
+        // The last result can arrive before the worker drops its sender.
+        // Drain that batch before checking that the disabled view starts none.
+        while checks.busy() || checks.batch.is_some() {
+            assert!(Instant::now() < deadline, "loopback CONNECT timed out");
+            match listener.accept() {
+                Ok((mut socket, _)) => {
+                    socket.set_nonblocking(false).unwrap();
+                    socket
+                        .set_read_timeout(Some(Duration::from_secs(2)))
+                        .unwrap();
+                    let mut lines = BufReader::new(&socket).lines();
+                    targets.push(lines.next().unwrap().unwrap());
+                    for line in lines {
+                        if line.unwrap().is_empty() {
+                            break;
+                        }
+                    }
+                    socket
+                        .write_all(b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
+                        .unwrap();
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(10))
+                }
+                Err(e) => panic!("loopback listener failed: {e}"),
+            }
+            checks.poll();
+        }
+        assert_eq!(
+            targets,
+            [
+                "CONNECT claude.com:443 HTTP/1.1",
+                "CONNECT github.com:443 HTTP/1.1"
+            ]
+        );
+        assert_eq!(checks.state(0), 0);
+        s.usage_action(2).unwrap();
+        checks.start(port, s.usage.service_checks());
+        assert!(checks.batch.is_none());
+        assert!(!checks.busy());
+        assert_eq!(checks.state(2), 0);
     }
 
     #[test]

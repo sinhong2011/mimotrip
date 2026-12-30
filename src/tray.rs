@@ -1,33 +1,38 @@
 //! macOS uses the native UI thread. Windows pumps its menu on a dedicated
 //! thread so TrackPopupMenu cannot block the core watchdog or Blood IPC.
 use crate::subscription::Node;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use tray_icon::{
     Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
-    menu::{
-        self, CheckMenuItem, IconMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu,
-    },
+    menu::{CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu},
 };
 
 use crate::language::Language;
 const LIMIT: usize = 8;
 
-#[derive(Copy, Clone, PartialEq, Eq)]
-#[cfg_attr(target_os = "macos", derive(serde::Serialize, serde::Deserialize))]
-struct State {
-    lang: Language,
-    live: bool,
-    system: bool,
-    mode: u64,
-    selected: usize,
-    port: u16,
-    names: u64,
-    can_probe: bool,
-}
+#[path = "tray_state.rs"]
+mod state;
+use state::{State, TOGGLE_GROUP};
 
 #[cfg(windows)]
 #[path = "tray_dispatch.rs"]
 mod dispatch;
+#[cfg(windows)]
+#[path = "tray_info.rs"]
+mod info;
+#[cfg(all(test, windows))]
+pub(crate) fn assert_chart_snapshot(session: &crate::Session) {
+    let tray = info::Info::capture(session);
+    let series = tray.traffic.expect("missing tray chart");
+    assert!(series.fresh());
+    assert_eq!(
+        (series.up, series.down),
+        (session.traffic.up, session.traffic.down)
+    );
+    for (i, (&up, &down)) in series.uploads.iter().zip(&series.downloads).enumerate() {
+        assert_eq!(up, session.value(2000 + i as u64));
+        assert_eq!(down, session.value(2100 + i as u64));
+    }
+}
 #[cfg(windows)]
 #[path = "tray_owner.rs"]
 mod owner;
@@ -43,7 +48,7 @@ pub use dispatch::{Tray, create};
 
 pub struct NativeTray {
     icon: TrayIcon,
-    show: IconMenuItem,
+    show: MenuItem,
     all: MenuItem,
     subs: MenuItem,
     hide: MenuItem,
@@ -53,8 +58,8 @@ pub struct NativeTray {
     mode: Submenu,
     engine_menu: Submenu,
     engine_options: [CheckMenuItem; 5],
-    engine_state: Option<(mimo_engine::Selection, u8, bool)>,
     modes: [CheckMenuItem; 3],
+    groups: Vec<(usize, CheckMenuItem)>,
     nodes: Submenu,
     choices: Vec<(usize, CheckMenuItem)>,
     probe: MenuItem,
@@ -65,15 +70,17 @@ pub struct NativeTray {
     last: Option<State>,
 }
 
+// The Windows painter already draws the plane. Attaching a second bitmap
+// via MIIM_BITMAP makes USER32 use its 16px height instead of WM_MEASUREITEM,
+// clipping the title, plane and status. Keep the command a text item.
+fn open_item(title: &str) -> MenuItem {
+    MenuItem::with_id("show", title, true, None)
+}
+
 pub fn create_native() -> Option<NativeTray> {
     let lang = Language::load();
     let text = lang.menu();
-    let mark = if cfg!(windows) {
-        menu::Icon::from_rgba(pixels(16, false, false), 16, 16).ok()
-    } else {
-        None
-    };
-    let show = IconMenuItem::with_id("show", text.open, true, mark, None);
+    let show = open_item(text.open);
     let run = MenuItem::with_id("run", text.start, false, None);
     let system = CheckMenuItem::with_id("system", text.system, false, false, None);
     let mode = Submenu::new(text.mode, true);
@@ -129,7 +136,7 @@ pub fn create_native() -> Option<NativeTray> {
     }
     let builder = TrayIconBuilder::new();
     #[cfg(windows)]
-    let popup = menu::ContextMenu::hpopupmenu(&menu);
+    let popup = tray_icon::menu::ContextMenu::hpopupmenu(&menu);
     #[cfg(windows)]
     let builder = builder.with_icon(tray_image(false)?);
     let icon = builder
@@ -161,8 +168,8 @@ pub fn create_native() -> Option<NativeTray> {
         mode,
         engine_menu,
         engine_options,
-        engine_state: None,
         modes,
+        groups: vec![],
         nodes,
         choices: vec![],
         probe,
@@ -184,17 +191,66 @@ fn detail(title: &str, value: &str) -> String {
     }
 }
 
+impl State {
+    fn engine_enabled(self) -> bool {
+        self.idle() && !self.system
+    }
+
+    // Put the reason in the native label too, for accessibility and high contrast.
+    fn busy_reason(self) -> &'static str {
+        match self.phase {
+            state::Phase::Checking | state::Phase::Switching => self.status(),
+            _ => self
+                .lang
+                .pick("處理中，請稍候", "处理中，请稍候", "Working…"),
+        }
+    }
+
+    fn engine_detail(self) -> &'static str {
+        if !cfg!(windows) || self.engine_enabled() {
+            self.lang.core(self.engine)
+        } else if !self.idle() {
+            self.busy_reason()
+        } else {
+            self.lang
+                .pick("先關閉系統代理", "先关闭系统代理", "Turn off system proxy")
+        }
+    }
+
+    fn mode_detail(self, name: &'static str) -> &'static str {
+        if !cfg!(windows) || self.modes_enabled() {
+            name
+        } else if !self.idle() {
+            self.busy_reason()
+        } else {
+            self.lang
+                .pick("先加入節點", "先添加节点", "Add a node first")
+        }
+    }
+}
+
 fn visible(count: usize, selected: usize) -> impl Iterator<Item = usize> {
     (0..count.min(LIMIT)).chain((selected >= LIMIT && selected < count).then_some(selected))
 }
 
 fn label(lang: Language, name: &str, index: usize) -> String {
+    #[cfg(windows)]
+    let name = name
+        .chars()
+        .filter(|c| {
+            !c.is_control() && !matches!(*c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+        })
+        .collect::<String>();
     let text = name.trim();
-    if text.is_empty() || text.contains("://") || text.contains('@') {
+    if text.is_empty()
+        || text.contains("://")
+        || text.contains('@')
+        || (cfg!(windows) && text.contains('?'))
+    {
         return format!("{} {}", lang.menu().node, index + 1);
     }
     // Strip control characters and escape native menu mnemonic markers.
-    crate::abbreviate(text, 28).replace('&', "&&")
+    crate::abbreviate(text, if cfg!(windows) { 56 } else { 28 }).replace('&', "&&")
 }
 
 // A bounded projection for the native menu. Do not copy credentials, links,
@@ -202,11 +258,11 @@ fn label(lang: Language, name: &str, index: usize) -> String {
 #[derive(PartialEq, Eq)]
 #[cfg_attr(target_os = "macos", derive(serde::Serialize, serde::Deserialize))]
 pub struct Model {
+    #[cfg(windows)]
+    info: info::Info,
     state: State,
     labels: Vec<(usize, String)>,
-    engine: mimo_engine::Selection,
-    available: u8,
-    locked: bool,
+    groups: Vec<String>,
     rates: Option<(String, String)>,
     latency: Option<u64>,
 }
@@ -215,38 +271,30 @@ impl Model {
         let p = &s.profile;
         let nodes: &[Node] = &p.nodes;
         let selected = p.selected;
-        let live = s.core.is_some();
-        let system = s.system.is_some();
-        let mode = p.mode;
-        let port = p.port;
-        let current = nodes.get(selected);
-        let can_probe =
-            current.is_some_and(|n| !matches!(n.protocol.as_str(), "hysteria" | "hysteria2"));
-        let mut names = DefaultHasher::new();
-        for i in visible(nodes.len(), selected) {
-            i.hash(&mut names);
-            nodes[i].name.hash(&mut names);
-        }
-        let names = names.finish();
-        let state = State {
-            lang: s.language,
-            live,
-            system,
-            mode,
-            selected,
-            port,
-            names,
-            can_probe,
-        };
+        let state = State::capture(s);
+        let live = state.live;
+        let labels: Vec<_> = visible(nodes.len(), selected)
+            .map(|i| {
+                let node = &nodes[i];
+                let name = if cfg!(windows) && node.name.trim().eq_ignore_ascii_case(&node.host) {
+                    ""
+                } else {
+                    &node.name
+                };
+                (i, label(s.language, name, i))
+            })
+            .collect();
+        #[cfg(windows)]
+        let metered = s.meter.is_some() && live && s.traffic.sampled.is_some();
+        #[cfg(not(windows))]
+        let metered = s.meter.is_some() && live;
         Self {
             state,
-            labels: visible(nodes.len(), selected)
-                .map(|i| (i, label(s.language, &nodes[i].name, i)))
-                .collect(),
-            engine: p.engine,
-            available: s.available,
-            locked: s.pending.is_some() || system,
-            rates: (s.meter.is_some() && live).then(|| {
+            labels,
+            groups: state.group_labels(p),
+            #[cfg(windows)]
+            info: info::Info::capture(s),
+            rates: metered.then(|| {
                 (
                     crate::size(s.traffic.up_rate),
                     crate::size(s.traffic.down_rate),
@@ -274,49 +322,32 @@ impl NativeTray {
             }
             self.traffic.set_text(format!("{}…", text.traffic));
             self.probe.set_text(text.latency);
-            self.engine_state = None;
             self.last = None;
             self.last_rates = None;
             self.last_latency = None;
         }
-        self.engines(lang, model.engine, model.available, model.locked);
+        #[cfg(windows)]
+        if self.hide.is_enabled() != model.info.ui_open {
+            self.hide.set_enabled(model.info.ui_open);
+        }
         self.sync(&model);
         self.activity(
             model.rates.as_ref().map(|(a, b)| (a.as_str(), b.as_str())),
             model.latency,
         );
-    }
-    fn engines(
-        &mut self,
-        lang: Language,
-        selected: mimo_engine::Selection,
-        available: u8,
-        locked: bool,
-    ) {
-        let state = (selected, available, locked);
-        if self.engine_state == Some(state) {
-            return;
-        }
-        self.engine_state = Some(state);
-        self.engine_menu
-            .set_text(detail(lang.menu().core, lang.core(selected)));
-        self.engine_menu.set_enabled(!locked);
-        for (i, option) in self.engine_options.iter().enumerate() {
-            option.set_checked(i as u64 == selected.index());
-            option.set_enabled(i == 0 || available & (1 << (i - 1)) != 0);
-        }
+        #[cfg(windows)]
+        info::CURRENT.set(model.info);
     }
     pub fn sync(&mut self, model: &Model) {
         let state = model.state;
         let State {
             lang,
             live,
-            system,
             mode,
             selected,
             port,
-            names,
             can_probe,
+            ..
         } = state;
         let current = model.labels.iter().find(|(index, _)| *index == selected);
         let old = self.last;
@@ -324,7 +355,13 @@ impl NativeTray {
             return;
         }
         let live_change = old.is_none_or(|s| s.live != live);
-        let names_change = old.is_none_or(|s| s.names != names);
+        // Rebuild the bounded choices on a source revision, or when the
+        // selected extra slot beyond the first eight enters/leaves the menu.
+        let names_change = old.is_none_or(|s| {
+            s.revision != state.revision
+                || (s.selected != selected && (s.selected >= LIMIT || selected >= LIMIT))
+        });
+        let phase_change = old.is_none_or(|s| s.phase != state.phase);
         let text = lang.menu();
         let mode_name = text.modes.get(mode as usize).copied().unwrap_or(text.none);
         if old.map_or(live, |s| s.live != live) {
@@ -339,37 +376,68 @@ impl NativeTray {
                 let _ = self.icon.set_icon_with_as_template(Some(icon), !live);
             }
         }
-        if live_change || old.is_none_or(|s| (s.mode, s.port) != (mode, port)) {
-            let status = if live { text.running } else { text.stopped };
+        if live_change || phase_change || old.is_none_or(|s| (s.mode, s.port) != (mode, port)) {
+            let status = state.status();
             let _ = self.icon.set_tooltip(Some(format!(
                 "MimoTrip  ·  {status}  ·  {mode_name}  ·  {port}"
             )));
         }
-        if live_change {
+        if live_change || phase_change {
             #[cfg(windows)]
             paint::RUNNING.set(live);
-            self.show.set_text(detail(
-                text.open,
-                if live { text.running } else { text.stopped },
-            ));
-            self.run.set_text(if live { text.stop } else { text.start });
-            self.mode.set_enabled(!live);
+            self.show.set_text(detail(text.open, state.status()));
         }
-        if live_change
-            || names_change
-            || old.is_none_or(|s| s.mode != mode || s.selected != selected)
-        {
-            self.run.set_enabled(live || mode == 2 || current.is_some());
+        let (run, enabled, _) = state.run();
+        self.run.set_text(run);
+        self.run.set_enabled(enabled);
+        self.system.set_enabled(state.system_enabled());
+        self.system.set_checked(state.system);
+        if old.is_none_or(|s| s.engine_detail() != state.engine_detail()) {
+            self.engine_menu
+                .set_text(detail(text.core, state.engine_detail()));
         }
-        if live_change || old.is_none_or(|s| s.system != system) {
-            self.system.set_enabled(live || system);
-            self.system.set_checked(system);
-        }
-        if old.is_none_or(|s| s.mode != mode) {
-            self.mode.set_text(detail(text.mode, mode_name));
-            for (i, m) in self.modes.iter().enumerate() {
-                m.set_checked(mode == i as u64);
+        self.engine_menu.set_enabled(state.engine_enabled());
+        if old.is_none_or(|s| s.engine != state.engine || s.available != state.available) {
+            for (i, option) in self.engine_options.iter().enumerate() {
+                option.set_checked(i as u64 == state.engine.index());
+                option.set_enabled(i == 0 || state.available & (1 << (i - 1)) != 0);
             }
+        }
+        self.mode.set_enabled(state.modes_enabled());
+        self.mode
+            .set_text(detail(text.mode, state.mode_detail(mode_name)));
+        for (i, m) in self.modes.iter().enumerate() {
+            m.set_checked(mode == i as u64);
+            m.set_enabled(state.modes_enabled());
+        }
+        if old.is_none_or(|s| s.groups.revision != state.groups.revision || s.mode != mode) {
+            // Keep the three native mode commands. Replacing the section
+            // invalidates native IDs from a previous ordering or profile.
+            self.groups.clear();
+            for _ in self.modes.len()..self.mode.items().len() {
+                self.mode.remove_at(self.modes.len());
+            }
+            if !model.groups.is_empty() {
+                let _ = self.mode.append(&PredefinedMenuItem::separator());
+                let _ = self
+                    .mode
+                    .append(&MenuItem::new(state.group_heading(), false, None));
+                for (i, name) in model.groups.iter().enumerate() {
+                    let item = CheckMenuItem::new(
+                        name,
+                        state.modes_enabled(),
+                        state.groups.checked(i),
+                        None,
+                    );
+                    if self.mode.append(&item).is_ok() {
+                        self.groups.push((i, item));
+                    }
+                }
+            }
+        }
+        for (i, item) in &self.groups {
+            item.set_checked(state.groups.checked(*i));
+            item.set_enabled(state.modes_enabled());
         }
         if old.is_none_or(|s| s.port != port) {
             self.address
@@ -388,7 +456,7 @@ impl NativeTray {
             if !model.labels.is_empty() {
                 let _ = self.nodes.prepend(&PredefinedMenuItem::separator());
                 for &(i, ref name) in &model.labels {
-                    let item = CheckMenuItem::new(name, !live, i == selected, None);
+                    let item = CheckMenuItem::new(name, state.idle(), i == selected, None);
                     if self.nodes.insert(&item, self.choices.len()).is_ok() {
                         self.choices.push((i, item));
                     }
@@ -402,9 +470,9 @@ impl NativeTray {
                 item.set_checked(*i == selected);
             }
         }
-        if live_change {
+        if phase_change {
             for (_, item) in &self.choices {
-                item.set_enabled(!live);
+                item.set_enabled(state.idle());
             }
         }
         self.last = Some(state);
@@ -441,6 +509,12 @@ impl NativeTray {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn accepts(&self, latest: &Model, op: u64) -> bool {
+        self.last
+            .is_some_and(|shown| latest.state.accepts(shown, op))
+    }
+
     pub fn next(&mut self) -> Option<(u64, u64)> {
         for event in TrayIconEvent::receiver().try_iter() {
             if let TrayIconEvent::Click {
@@ -454,55 +528,62 @@ impl NativeTray {
                 return Some((50, 0));
             }
         }
+        MenuEvent::receiver()
+            .try_iter()
+            .find_map(|event| self.command(event.id()))
+    }
+
+    fn command(&self, id: &MenuId) -> Option<(u64, u64)> {
         let state = self.last?;
-        for event in MenuEvent::receiver().try_iter() {
-            // Native check items toggle immediately. Undo that provisional value
-            // until the application confirms the action, including on failure.
-            let op = match event.id().as_ref() {
-                "show" => 50,
-                "hide" => 51,
-                "quit" => 52,
-                "copy" => 53,
-                "all" => 54,
-                "subs" => 55,
-                "traffic" => 56,
-                "run" if self.run.is_enabled() => 4,
-                "probe" if state.can_probe => 5,
-                "system" if state.system || state.live => {
-                    self.system.set_checked(state.system);
-                    16
+        // Native check items toggle immediately. Undo that provisional value
+        // until the application confirms the action, including on failure.
+        let op = match id.as_ref() {
+            "show" => 50,
+            "hide" => 51,
+            "quit" => 52,
+            "copy" => 53,
+            "all" => 54,
+            "subs" => 55,
+            "traffic" => 56,
+            "run" if self.run.is_enabled() => state.run().2,
+            "probe" if state.can_probe => 5,
+            "system" if self.system.is_enabled() && (state.system || state.live) => {
+                self.system.set_checked(state.system);
+                16
+            }
+            _ => {
+                if let Some(i) = self
+                    .engine_options
+                    .iter()
+                    .position(|option| option.id() == id)
+                {
+                    self.engine_options[i].set_checked(i as u64 == state.engine.index());
+                    if state.engine_enabled() && self.engine_options[i].is_enabled() {
+                        return Some((29, i as u64));
+                    }
                 }
-                _ => {
-                    if let Some(i) = self
-                        .engine_options
-                        .iter()
-                        .position(|option| option.id() == event.id())
-                        && let Some((selected, _, locked)) = self.engine_state
-                    {
-                        self.engine_options[i].set_checked(i as u64 == selected.index());
-                        if !locked && self.engine_options[i].is_enabled() {
-                            return Some((29, i as u64));
-                        }
+                if let Some(i) = self.modes.iter().position(|m| m.id() == id) {
+                    self.modes[i].set_checked(state.mode == i as u64);
+                    if state.modes_enabled() && state.mode != i as u64 {
+                        return Some((13, i as u64));
                     }
-                    if let Some(i) = self.modes.iter().position(|m| m.id() == event.id()) {
-                        self.modes[i].set_checked(state.mode == i as u64);
-                        if !state.live && state.mode != i as u64 {
-                            return Some((13, i as u64));
-                        }
-                    }
-                    if let Some((i, item)) = self.choices.iter().find(|(_, m)| m.id() == event.id())
-                    {
-                        item.set_checked(state.selected == *i);
-                        if !state.live && state.selected != *i {
-                            return Some((3, *i as u64));
-                        }
-                    }
-                    continue;
                 }
-            };
-            return Some((op, 0));
-        }
-        None
+                if let Some((i, item)) = self.groups.iter().find(|(_, m)| m.id() == id) {
+                    item.set_checked(state.groups.checked(*i));
+                    if state.mode == 1 && state.modes_enabled() {
+                        return Some((TOGGLE_GROUP, *i as u64));
+                    }
+                }
+                if let Some((i, item)) = self.choices.iter().find(|(_, m)| m.id() == id) {
+                    item.set_checked(state.selected == *i);
+                    if state.idle() && state.selected != *i {
+                        return Some((3, *i as u64));
+                    }
+                }
+                return None;
+            }
+        };
+        Some((op, 0))
     }
 }
 
@@ -610,6 +691,47 @@ fn mark_at(x: f32, y: f32, live: bool, template: bool) -> Option<[u8; 3]> {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn restricted_submenus_explain_their_own_lock_and_recover() {
+        for (lang, system, missing) in [
+            (Language::Hant, "先關閉系統代理", "先加入節點"),
+            (Language::Hans, "先关闭系统代理", "先添加节点"),
+            (Language::En, "Turn off system proxy", "Add a node first"),
+        ] {
+            let mut s = State {
+                lang,
+                live: true,
+                system: true,
+                mode: 2,
+                engine: mimo_engine::Selection(Some(mimo_engine::Engine::Xray)),
+                ..State::default()
+            };
+            let direct = lang.menu().modes[2];
+            assert!(!s.engine_enabled() && !s.modes_enabled());
+            assert_eq!(s.engine_detail(), system);
+            assert_eq!(s.mode_detail(direct), missing);
+            s.has_node = true;
+            assert!(s.modes_enabled() && !s.engine_enabled());
+            assert_eq!(s.mode_detail(direct), direct);
+            for phase in [
+                state::Phase::Busy,
+                state::Phase::Checking,
+                state::Phase::Switching,
+            ] {
+                s.phase = phase;
+                assert!(!s.engine_enabled() && !s.modes_enabled());
+                assert_ne!(s.engine_detail(), system);
+                assert_eq!(s.mode_detail(direct), s.engine_detail());
+            }
+            s.phase = state::Phase::Idle;
+            assert_eq!(s.engine_detail(), system);
+            s.system = false;
+            assert!(s.engine_enabled());
+            assert_eq!(s.engine_detail(), lang.core(s.engine));
+        }
+    }
+
     #[test]
     fn short_list_keeps_selection_once_and_never_indexes_missing_nodes() {
         assert_eq!(visible(3, 2).collect::<Vec<_>>(), [0, 1, 2]);
@@ -628,6 +750,14 @@ mod tests {
             "節點 8"
         );
         assert_eq!(label(Language::Hant, "A & B", 0), "A && B");
+        #[cfg(windows)]
+        for name in [
+            "https:\t//example.org",
+            "service?token=private",
+            "\u{202e}\t",
+        ] {
+            assert_eq!(label(Language::En, name, 0), "Node 1");
+        }
     }
 
     #[test]

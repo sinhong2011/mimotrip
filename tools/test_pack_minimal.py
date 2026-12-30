@@ -24,7 +24,7 @@ class MinimalTests(unittest.TestCase):
         self.out = Path(work.name) / "out"
         self.dist.mkdir()
 
-    def fixture(self, platform, extras=None):
+    def fixture(self, platform, extras=None, runtime=False):
         components, apps = tool["layout"](platform)
         files = {name: ("original " + name).encode() for name in [*components, *apps]}
         files[tool["lite_path"](platform)] = b"built-in Rust Lite"
@@ -32,13 +32,17 @@ class MinimalTests(unittest.TestCase):
         files["tools/mimo-inspect-NOTICES.txt"] = b"keep notices"
         files["cores/xray-rust-cli-lib.rs"] = b"keep sources"
         files.update(extras or {})
+        if runtime:
+            for name in components:
+                del files[name]
+        basename = "MimoTrip-" + ("minimal-" if runtime else "") + platform
         if platform == "windows-x64":
-            path = self.dist / ("MimoTrip-" + platform + ".zip")
+            path = self.dist / (basename + ".zip")
             with zipfile.ZipFile(path, "w") as archive:
                 for name, data in files.items():
                     archive.writestr(name, data)
         else:
-            path = self.dist / ("MimoTrip-" + platform + ".tar.gz")
+            path = self.dist / (basename + ".tar.gz")
             with tarfile.open(path, "w:gz") as archive:
                 for name, data in files.items():
                     info = tarfile.TarInfo(name)
@@ -121,6 +125,84 @@ class MinimalTests(unittest.TestCase):
         self.fixture("mac-arm64")
         with patch.object(sys, "platform", "win32"), self.assertRaises(ValueError):
             self.generate("--platform", "mac-arm64", "--mac-bin", str(self.out))
+        self.assertFalse(list(self.out.iterdir()))
+
+    def test_replace_lite_with_matching_sources_before_signing(self):
+        headers = {
+            "windows-x64": b"MZ" + bytes(58) + b"\x40\0\0\0PE\0\0\x64\x86",
+            "linux-x64": b"\x7fELF\x02\x01" + bytes(12) + b"\x3e\0",
+            "mac-arm64": b"\xcf\xfa\xed\xfe\x0c\0\0\x01",
+        }
+        for platform, binary in headers.items():
+            with self.subTest(platform=platform):
+                build = self.dist.parent / platform
+                build.mkdir()
+                lite = build / "lite"
+                lite.mkdir()
+                for app in tool["layout"](platform)[1].values():
+                    (build / app).write_bytes(b"fresh desktop")
+                resources = "cores/"
+                if platform == "mac-arm64":
+                    resources = tool["APP"] + "/Contents/Resources/"
+                executable = tool["lite_path"](platform)
+                updates = {
+                    executable: binary,
+                    resources + "RustLite-NOTICE.txt": b"new notice",
+                    resources + "RustLite-LICENSE": b"new license",
+                    resources + "xray-rust-cli-lib.rs": b"new source",
+                }
+                if platform == "windows-x64":
+                    updates["cores/gotatun-buffer.rs"] = b"new windows patch"
+                extras = {file: b"stale" for file in updates}
+                updates[resources + "xray-rust-core-lib.rs"] = b"new core library source"
+                updates[resources + "xray-rust-connection.rs"] = b"new observer source"
+                updates[resources + "xray-rust-socks.rs"] = b"new socks source"
+                updates[resources + "xray-rust-http_forward.rs"] = b"new http source"
+                for file, contents in updates.items():
+                    (lite / Path(file).name).write_bytes(contents)
+                (lite / "other.bin").write_bytes(b"not shipped")
+                if platform == "linux-x64":
+                    extras["licenses/rust-lite.py"] = b"old script"
+                    updates["licenses/rust-lite.py"] = (tool["ROOT"] / "tools/rust-lite.py").read_bytes()
+                deps = resources + "RustLite-dependencies.txt"
+                extras[deps] = b"dependency notices"
+                source, _ = self.fixture(platform, extras, runtime=True)
+                checksum = hashlib.sha256(source.read_bytes()).hexdigest()
+                args = ["--runtime", "--platform", platform, "--" + platform.split("-")[0] + "-bin", str(build)]
+
+                def sign(tree):
+                    self.assertEqual((tree / executable).read_bytes(), binary)
+                    self.assertEqual((tree / resources / "RustLite-NOTICE.txt").read_bytes(), b"new notice")
+                    signature = tree / tool["APP"] / "Contents/_CodeSignature/CodeResources"
+                    signature.parent.mkdir()
+                    signature.write_bytes(b"signed")
+
+                with patch.dict(tool["RUNTIME_SHA256"], {platform: checksum}), \
+                        patch.object(sys, "platform", "darwin"), \
+                        patch.dict(tool["package"].__globals__, {"sign_mac": sign}):
+                    result = self.generate(*args, "--rust-lite-bin", str(lite))
+                archive = self.out / result[platform]["archive"]["file"]
+                actual = {name: stream.read() for name, _, _, stream in tool["entries"](archive)}
+                self.assertEqual(actual[deps], b"dependency notices")
+                self.assertNotIn(b"not shipped", actual.values())
+                self.assertEqual({k: actual[k] for k in updates}, updates)
+                self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), checksum)
+                with self.assertRaisesRegex(ValueError, "pinned"):
+                    self.generate(*args, "--rust-lite-bin", str(lite))
+
+    def test_partial_lite_build_fails_without_falling_back_to_old_binary(self):
+        self.fixture("linux-x64", {"cores/RustLite-NOTICE.txt": b"old notice",
+                                   "cores/RustLite-LICENSE": b"license", "licenses/rust-lite.py": b"old script"})
+        lite = self.dist.parent / "lite"
+        lite.mkdir()
+        args = ["--platform", "linux-x64", "--rust-lite-bin", str(lite)]
+        for name in ["xray-rust", "RustLite-LICENSE", "xray-rust-cli-lib.rs", *tool["LITE_EXTRA_SOURCES"]]:
+            (lite / name).write_bytes(b"wrong architecture")
+        with self.assertRaisesRegex(ValueError, "RustLite-NOTICE"):
+            self.generate(*args)
+        (lite / "RustLite-NOTICE.txt").write_bytes(b"notice")
+        with self.assertRaisesRegex(ValueError, "linux-x64 Rust Lite executable"):
+            self.generate(*args)
         self.assertFalse(list(self.out.iterdir()))
 
 

@@ -104,7 +104,7 @@ fn sync_transfer(mut q:ConfigTransfer,lang:dracula.Locale) needs { Proxy } {
         q.endpoint = read(70010,0)
         q.spec = read(70011,0)
         q.sni = read(70012,0)
-        q.code.name = read(70000,0)
+        q.code.name = read(70013,0)
         if phase==7 {
             let name = q.code.name.clone()
             q.code = parse_code_matrix(lang,"",read_list(70009,0))

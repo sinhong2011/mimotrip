@@ -1,0 +1,42 @@
+namespace mimotrip
+
+// The host owns the checked state. A locked preference stays visible while
+// the proxy is running and keeps the same accessible name and layout.
+fn preference_switch(mut v:ui.View<Msg>,title:str,checked:bool,locked:bool,move msg:Msg) {
+    dracula.toggle(mut v,"toggle",title,checked,move msg,dracula.ToggleSpec {
+        on:rgb(if locked {0x736d9d} else {LILAC}),
+        off:rgb(if locked {0x333443} else {0x414151}),
+        thumb:rgb(if checked {0x221b44} else if locked {0x85859b} else {0xb6b5c7}),
+        size:ui.Size {w:41.0,h:24.0},hit_height:40.0,disabled:locked
+    })
+}
+
+fn setting(mut v:ui.View<Msg>,key:str,title:str,desc:str,checked:bool,locked:bool,move msg:Msg) {
+    v.row(key,ui.Box {align:.Center,gap:14.0}) {mut v =>
+        v.col("copy",ui.Box {w:.Fill,gap:5.0}) {mut v =>
+            txt(mut v,"title",title,15.0,WHITE,true)
+            let st=v.style(ui.Style {color:.Some(rgb(SOFT)),font:ui.Font.sized(13.0,ui.FACE_REGULAR)})
+            v.text_box("details",desc,.Fill,.Hug,st)
+        }
+        preference_switch(mut v,title,checked,locked,move msg)
+    }
+}
+
+fn statistics_preferences(mut v:ui.View<Msg>,s:State) {
+    let l=s.lang
+    let locked=s.live || s.busy || s.preview
+    let needs_xray=!s.observing && s.engine!=0 && s.engine!=1
+    let scope=if s.tun {dracula.tr(l,"Turn off TUN to track destinations.","請先關閉 TUN，才能記錄目的地主機。","请先关闭 TUN，才能记录目标主机。")}
+        else if needs_xray {dracula.tr(l,"Select Auto or Xray-core to track destinations.","選擇「自動選擇」或 Xray-core 後即可記錄。","选择「自动选择」或 Xray-core 后即可记录。")}
+        else {t(l,"Xray 暫存 128 個目的地、64 筆請求及 64 筆 DNS 回應。")}
+    v.col("permissions",ui.Box {pad:ui.Insets.all(20.0),gap:14.0,style:panel(mut v)}) {mut v =>
+        setting(mut v,"traffic",t(l,"流量統計"),dracula.tr(l,"Rust Lite uses a pipe. Other cores use local APIs. Xray also exposes pprof to local apps.","Rust Lite 使用私人管道，其餘核心使用本機 API。Xray 亦向本機程式開放 pprof。","Rust Lite 使用私有管道，其余核心使用本机 API。Xray 亦向本机程序开放 pprof。"),
+            s.metered,locked,.Run(22))
+        divider(mut v,"b")
+        setting(mut v,"targets",t(l,"目的地主機"),scope,s.observing,locked || s.tun || needs_xray,.Run(27))
+        let help=if s.busy {t(l,"請等待目前工作完成")}
+            else if s.live {t(l,"請在代理停止時調整統計選項。停止後清除統計資料。")}
+            else {dracula.tr(l,"Stopping the proxy clears statistics.","停止代理後會清除統計資料。","停止代理后会清除统计数据。")}
+        txt(mut v,"help",help,12.5,MUTED,false)
+    }
+}

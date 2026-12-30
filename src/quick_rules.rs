@@ -23,6 +23,8 @@ pub(crate) struct List {
     pub(super) kind: usize,
     pub(super) action: usize,
     pub(super) entries: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) binding: Option<String>,
     // iOS can place individual exceptions after a group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) before_manual: Option<usize>,
@@ -32,6 +34,7 @@ pub(super) struct Change {
     groups: Vec<List>,
     manual: String,
     message: String,
+    keep_draft: bool,
 }
 
 impl Change {
@@ -40,7 +43,9 @@ impl Change {
         session.profile.rules = self.manual;
         session.profile.mode = 1;
         session.changed = true;
-        session.clear_list_draft();
+        if !self.keep_draft {
+            session.clear_list_draft();
+        }
         self.message
     }
 }
@@ -302,6 +307,7 @@ impl Session {
                 (kind, List::entries(kind, &update.join("\n"))?)
             };
             let preview = List {
+                binding: None,
                 before_manual: None,
                 name: "預覽".into(),
                 enabled: true,
@@ -321,18 +327,30 @@ impl Session {
             );
             return Ok(());
         }
-        // Only the explicit reconnect action can replace a live routing plan.
-        if op == 60 {
-            if self.tun {
-                return Err("請先停止 TUN，再套用群組。".into());
-            }
-            if self.system.is_some() {
-                return Err("請先還原系統代理，再套用群組。".into());
-            }
-            if self.core.is_none() {
-                return Err("本機代理已停止，請重新按「套用群組」。".into());
-            }
+        // Live toggles/reorder/fallback require an explicit action from the
+        // confirmed UI or a current tray snapshot. Legacy edit IDs stay inert.
+        let quick = matches!(op, 76901..=76904);
+        if quick && self.profile.mode != 1 {
+            return Err(self
+                .language
+                .pick(
+                    "請先切換至規則模式。",
+                    "请先切换至规则模式。",
+                    "Switch to Rules mode first.",
+                )
+                .into());
         }
+        if (op == 60 || matches!(op, 76902..=76904)) && self.core.is_none() {
+            return Err("本機代理已停止，請重新按「套用群組」。".into());
+        }
+        let reconnect = op == 60 || (quick && self.core.is_some());
+        let op = match op {
+            76901 => 47,
+            76902 => 48,
+            76903 => 49,
+            76904 => 57,
+            other => other,
+        };
         let mut groups = self.profile.lists.clone();
         let mut manual = self.profile.rules.clone();
         let missing = "找不到此群組。請重新開啟清單。";
@@ -342,6 +360,9 @@ impl Session {
                 // Legacy clients send just the kind. Newer clients may commit
                 // the group and its global fallback together after confirmation.
                 let header = fields.next().unwrap_or_default();
+                let (header, choice) = header
+                    .split_once(';')
+                    .map_or((header, None), |(h, c)| (h, Some(c)));
                 let kind = if let Some((kind, other)) = header.split_once(',') {
                     let index = other.parse().map_err(|_| "請選擇其餘連線的處理方式。")?;
                     manual = with_fallback(&manual, index)?;
@@ -357,6 +378,19 @@ impl Session {
                 let name = fields.next().unwrap_or_default().trim().to_owned();
                 let entries = List::entries(kind, fields.next().unwrap_or_default())?;
                 let new = List {
+                    binding: if action != 2 {
+                        None
+                    } else {
+                        match choice {
+                            Some("") => None,
+                            Some(token) => Some(
+                                self.profile
+                                    .resolve_binding(token)
+                                    .ok_or("指定的節點已變更，請重新選擇。")?,
+                            ),
+                            None => groups.get(index).and_then(|g| g.binding.clone()),
+                        }
+                    },
                     before_manual: groups.get(index).and_then(|g| g.before_manual),
                     name,
                     kind,
@@ -388,9 +422,11 @@ impl Session {
                 let group = groups.get_mut(index).ok_or(missing)?;
                 group.enabled = !group.enabled;
                 if group.enabled {
-                    "已啟用群組。"
+                    self.language
+                        .pick("已啟用群組。", "已启用分组。", "Group enabled.")
                 } else {
-                    "已停用群組。"
+                    self.language
+                        .pick("已停用群組。", "已停用分组。", "Group disabled.")
                 }
                 .to_owned()
             }
@@ -399,11 +435,25 @@ impl Session {
                     return Err(missing.into());
                 }
                 groups.remove(index);
-                "已移除群組。".to_owned()
+                self.language
+                    .pick("已移除群組。", "已移除分组。", "Group removed.")
+                    .to_owned()
             }
             49 => {
                 manual = with_fallback(&manual, index)?;
-                format!("其餘連線已設為{}。", LABELS[index])
+                self.language
+                    .pick(
+                        &format!("其餘連線已設為{}。", LABELS[index]),
+                        &format!(
+                            "其余连接已设为{}。",
+                            ["自动", "直连", "代理", "封锁"][index]
+                        ),
+                        &format!(
+                            "Fallback set to {}.",
+                            ["Auto", "Direct", "Proxy", "Block"][index]
+                        ),
+                    )
+                    .to_owned()
             }
             57 => {
                 if index == 0 || index >= groups.len() {
@@ -413,20 +463,48 @@ impl Session {
                 groups.swap(index, index - 1);
                 groups[index - 1].before_manual = positions.0;
                 groups[index].before_manual = positions.1;
-                "已調整群組優先順序。".to_owned()
+                self.language
+                    .pick(
+                        "已調整群組優先順序。",
+                        "已调整分组优先顺序。",
+                        "Group priority updated.",
+                    )
+                    .to_owned()
             }
             _ => return Err("未知群組操作。".into()),
         };
         let effective = combined(&manual, &groups)?;
         policy::validate(&effective)?;
+        if matches!(op, 46 | 60) || op == 47 && groups[index].enabled {
+            self.profile.validate_group_nodes(&groups[index..=index])?;
+        }
         let change = Change {
             groups,
             manual,
             message,
+            keep_draft: quick,
         };
-        if op == 60 {
+        if reconnect {
             self.available = crate::installed();
-            let launch = self.launch(self.profile.engine, Some(&effective))?;
+            let plan = self.profile.plan_for(
+                self.profile.engine,
+                self.available,
+                self.observing,
+                self.tun,
+                Some((&change.manual, &change.groups)),
+            )?;
+            let launch = self.make_launch(self.profile.engine, plan)?;
+            #[cfg(windows)]
+            let launch = {
+                let mut launch = launch;
+                if self.system.is_some() {
+                    launch.pac_script = self
+                        .profile
+                        .system_policy
+                        .group_script(&self.profile, &effective)?;
+                }
+                launch
+            };
             return self.restart(launch, Some(change));
         }
         let message = change.commit(self);
@@ -447,7 +525,7 @@ mod tests {
         s.apply(60, 0, edit.as_bytes());
         assert!(s.error && s.status.contains("已停止"));
         s.tun = true;
-        assert!(s.act(60, 0, edit).unwrap_err().contains("TUN"));
+        assert!(s.act(60, 0, edit).unwrap_err().contains("已停止"));
         s.tun = false;
         let (_tx, rx) = std::sync::mpsc::channel();
         s.pending = Some(rx);
@@ -486,11 +564,7 @@ mod tests {
             port
         };
         let mut s = Session::new();
-        s.profile.nodes = mimo_engine::import(&format!(
-            "vless://00000000-0000-4000-a000-000000000001@{local}:{}?encryption=none&type=tcp&security=none",
-            upstream.local_addr().unwrap().port()
-        ))
-        .unwrap();
+        s.profile.nodes = crate::session_tests::loopback_nodes(&upstream);
         s.profile.engine = Selection(Some(Engine::RustLite));
         s.profile.port = port;
         let outbound = s.profile.nodes[0].outbound.clone();
@@ -549,6 +623,7 @@ mod tests {
             groups: vec![],
             manual: "MATCH,DIRECT".into(),
             message: String::new(),
+            keep_draft: false,
         };
         s.restart(launch, Some(change)).unwrap();
         wait(&mut s);

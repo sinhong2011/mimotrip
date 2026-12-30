@@ -1,0 +1,38 @@
+namespace mimotrip
+
+// Capture the switch intent without changing the user's Windows login entry.
+priv fn capture_login(mut s:State,move msg:Msg,move cmds:ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    if move msg is .Run(op) {s.notice="run ${op}"}
+    move cmds
+}
+
+test "Windows sign-in switch shows the registered state and works while connected" {
+    if std.os.target() is .Windows {
+        let scene=ui.Scene.open<Msg>(640,1010.0,696.0)
+        let sh=ui.FakeShell {}
+        let row=ui.key("app").child("main").child("body-3").child("startup").child("login")
+        let action=row.child("toggle").child("action")
+        for lang in [dracula.Locale.ZhHant,dracula.Locale.ZhHans,dracula.Locale.En] {
+            for enabled in [false,true] {
+                let s=State {page:3,lang,live:true,login_start:enabled}
+                scene.invalidate()
+                let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+                let hit=scene.rect_of(action) ?? ui.Rect.zero()
+                let copy=scene.rect_of(row.child("copy")) ?? ui.Rect.zero()
+                assert hit.w==41.0 && hit.h>=40.0 && hit.x>=copy.x+copy.w
+                let spoken=scene.a11y.speak(action)
+                assert spoken.contains("switch") && spoken.contains("checked")==enabled
+                if lang is .En {assert spoken.contains("Launch at sign-in")}
+                assert dracula.testing.click(mut scene,mut s,action,draw,capture_login)
+                assert s.notice=="run 76800" && s.login_start==enabled && s.live
+
+                s.preview=true
+                s.notice=""
+                scene.invalidate()
+                let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+                assert dracula.testing.click(mut scene,mut s,action,draw,capture_login)
+                assert s.notice.is_empty()
+            }
+        }
+    }
+}

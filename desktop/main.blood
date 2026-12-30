@@ -7,19 +7,34 @@ extern service Proxy {
 }
 
 enum Msg {
+    Pac(PacAction)
+    Rail(RailChange)
     Home(u64), HomePeer(str)
-    AppUpdate(u64)
+    Usage(u64)
+    SiteInput(str), SiteCheck(u64), SiteFromRequest(str)
+    AppUpdate(u64), Project(u64)
+    SourceRename(u64), SourceDraft(str), SourceCommit(bool)
+    Dav(u64), DavField(u64,str), DavSecret(bool,ui.FieldChange), FeedTimer(u64)
     Language(u64)
     QuickOpen(u64), QuickField(u64,str), QuickChoice(u64,u64), QuickAdd(bool), QuickCommit, QuickClose
     RuleQR(u64), RuleQRClose, RuleScan, RuleReview(str), RuleLinkCopy
     Config(ConfigAction), ConfigPassword(ui.FieldChange)
     QuickPage(u64), QuickRow(u64,bool), QuickCopy
-    NodeNew, NodeChoice(u64,u64), NodeCheck, NodeStore
+    ExitPage(u64), ExitPick(str,str)
+    NodeOrder(u64), NodeDensity(bool), NodeNew, NodeChoice(u64,u64), NodeCheck, NodeStore
+    NodeHealth(u64), SpeedURL(str)
+    ShowName(bool), CopyName
     NodeInfo(u64), NodeOpen(u64), NodeInput(u64,str), NodeApply(bool), NodeCancel, NodePaste, CopyRules
     DebugMode(u64), DebugInput(u64,str), DebugStart, DebugTab(bool), Certificate, Preset(str)
     LogFilter(u64), LogSearch(str), LogCopy
+    Access(u64), AccessFind(str), AccessCopy(u64)
+    Tool(u64)
+    WatchTab(u64), WatchFind(str), WatchFilter(u64), WatchPause, WatchCopy(str), WatchRule(str)
+    WatchClose(str,str), DnsAction(u64), DnsInput(u64,str)
     Boot, Tray(u64,u64), Mode(u64), Switch(u64), Rules(bool), Go(u64), Select(u64), Run(u64), Edit(str), Page(u64),
-    Paste, Copy, ImportHar, RuleOp(u64,u64), Draft(u64,u64), Location(bool,u64), Tick, Clear, Confirm(u64)
+    Paste, Copy, ImportHar, RuleOp(u64,u64), Draft(u64,u64), Tick, Clear, Confirm(u64)
+    AppEdit(str), AppPage(u64), AppChoice(u64,u64), AppName(str), AppApply(u64)
+    AtlasTab(u64), AtlasApp(str), AtlasAppsPage(u64), AtlasScope(u64), AtlasRegion(str), AtlasQuery(str), AtlasPage(u64), AtlasPause, AtlasOpen(u64)
 }
 struct Item { id: u64, name: str, spec: str, host: str }
 struct NodeEditor {
@@ -54,8 +69,17 @@ struct NodeEditor {
 }
 struct Record { host: str, verb: str, size: str, status: u64, ms: u64 }
 struct State {
+    pac: PacPanel = PacPanel {}
+    system_code: u64 = 12
+    rail:SidebarWidth = SidebarWidth {}
+    dav: DavPanel = DavPanel {}
+    feeds: FeedSchedule = FeedSchedule {}
     home: HomePanel = HomePanel {}
+    history: UsagePanel = UsagePanel {}
+    site: SitePanel = SitePanel {}
     updater: UpdatePanel = UpdatePanel {}
+    platform:str = ""
+    login_start:bool=false
     lang: dracula.Locale = .ZhHant
     quick: QuickEditor = QuickEditor {}
     share: RuleCode = RuleCode {}
@@ -64,11 +88,17 @@ struct State {
     list_count: u64 = 0
     fallback: u64 = 0
     editor: NodeEditor = NodeEditor {}
+    node_order: u64 = 0
+    compact_nodes: bool = false
+    full_name: bool = false
+    health: HealthPanel = HealthPanel {}
     tun: bool = false
     by_app: bool = false
     by_geo: bool = false
     debug_on: bool = false
     debug_tab: bool = true
+    watch: RequestWatch = RequestWatch {}
+    dns: DnsEditor = DnsEditor {}
     debug_url: str = "https://127.0.0.1:8443/ping"
     debug_arg: str = ""
     debug_to: str = ""
@@ -82,8 +112,10 @@ struct State {
     debug_times: Vec<u64> = []
     debug_changed: u64 = 0
     debug_errors: u64 = 0
-    a: u64 = 0
-    b: u64 = 4
+    atlas: RouteAtlas = RouteAtlas {}
+    fire: Firewall = Firewall {}
+    xray_only: bool = false
+    sing_only: bool = false
     observing: bool = false
     target_total: u64 = 0
     targets: Vec<str> = []
@@ -103,12 +135,16 @@ struct State {
     system: bool = false
     metered: bool = true
     measuring: bool = false
+    meter_status: u64 = 0
     mode: u64 = 0
     total: u64 = 0
     rule_count: u64 = 0
     activity: Vec<str> = []
     log: EventLog = EventLog {}
+    access:AccessPanel = AccessPanel {}
     sources: Vec<str> = []
+    source_slot: u64 = 0
+    source_draft: str = ""
     rules: Vec<str> = []
     up: str = ""
     down: str = ""
@@ -128,6 +164,9 @@ struct State {
     port: u64 = 10818
     live: bool = false
     busy: bool = false
+    switching: bool = false
+    checking_switch: bool = false
+    app_overrides: bool = false
     error: bool = false
     saved: bool = false
     unlocked: bool = false
@@ -162,7 +201,8 @@ struct State {
 }
 
 fn read(key: u64, i: u64) -> str needs { Proxy } {
-    dracula.read_utf8(512, 512) { mut out => Proxy.display(key, i, mut out) } ?? ""
+    let cap = if key==10 || key==14 || key==70013 {1024u64} else {512u64}
+    dracula.read_utf8(cap, cap) { mut out => Proxy.display(key, i, mut out) } ?? ""
 }
 
 fn action(op: u64, index: u64, text: str) needs { Proxy } {
@@ -178,12 +218,18 @@ fn load_node(mut s: State, id: u64, staged: bool) needs { Proxy } {
 
 fn refresh(mut s: State) needs { Proxy } {
     s.count = Proxy.number(0)
-    s.selected = Proxy.number(1)
+    let selected = Proxy.number(1)
+    if s.selected!=selected {s.full_name=false}
+    s.selected = selected
     if s.rev != Proxy.number(10) {
+        s.full_name=false
+        dismiss_dav(mut s.dav)
+        s.source_draft = ""
         close_transfer(mut s.transfer)
         s.share = RuleCode {}
         s.quick = QuickEditor {}
         s.editor = NodeEditor {}
+        s.node_order = 0
         s.rev = Proxy.number(10)
         s.offset = 0
         s.page = 0
@@ -206,7 +252,7 @@ fn refresh(mut s: State) needs { Proxy } {
     }
     s.tun = Proxy.number(34) == 1
     s.debug_on = Proxy.number(40) == 1
-    if s.page == 9 {
+    if s.page == 9 && s.watch.tab==3 {
         s.debug_count = Proxy.number(41)
         s.debug_wait = Proxy.number(42)
         s.debug_ready = Proxy.number(43) == 1
@@ -237,7 +283,9 @@ fn refresh(mut s: State) needs { Proxy } {
     }
     s.port = Proxy.number(2)
     s.live = Proxy.number(3) == 1
-    s.busy = Proxy.number(4) == 1
+    s.switching = Proxy.number(76801)==1
+    s.checking_switch = s.switching && Proxy.number(76802)==1
+    s.busy = s.switching || Proxy.number(4) == 1
     s.error = Proxy.number(5) == 1
     if s.quick.applying && !s.busy {
         if s.live && !s.error { s.quick = QuickEditor {} }
@@ -248,12 +296,29 @@ fn refresh(mut s: State) needs { Proxy } {
     s.remote = Proxy.number(8) == 1
     s.ready = Proxy.number(9) == 1
     s.engine = Proxy.number(29)
+    if s.page==8 || s.page==5 {
+        let support=Proxy.number(76701)
+        s.xray_only=support==1
+        s.sing_only=support==2
+    }
     s.core_name = read(37,0)
     s.core_hint = read(38,0)
     s.engines.clear()
     s.engines.push(1u64)
     for n in 30u64..34u64 { s.engines.push(Proxy.number(n)) }
-    if s.page == 3 { refresh_update(mut s.updater) }
+    if s.page==12 {
+        refresh_update(mut s.updater)
+        if s.platform.is_empty() {s.platform=read(77111,0)}
+    }
+    if s.page == 3 {
+        refresh_update(mut s.updater)
+        if std.os.target() is .Windows {s.login_start=Proxy.number(76800)==1}
+    }
+    if s.page==3 || s.page==8 || (s.page==0 && s.confirm==30) {
+        s.dns.custom=Proxy.number(76102)==1
+        s.dns.tracked=Proxy.number(76101)==1
+    }
+    if s.page!=3 && s.dns.open {s.dns=DnsEditor {}}
     if s.page == 3 && s.confirm == 70 {
         s.packages.clear()
         s.downloaded.clear()
@@ -264,17 +329,48 @@ fn refresh(mut s: State) needs { Proxy } {
     }
     s.changed = Proxy.number(11) == 1
     s.mode = Proxy.number(12)
+    s.app_overrides = s.live && s.mode==2 && Proxy.number(76803)==1
+    if s.confirm>=5100 && s.confirm<5164 && !live_rules(s) {s.confirm=0}
     s.rule_count = Proxy.number(13)
     s.lists.clear()
-    if s.page == 0 || s.page == 4 || s.page == 5 {
+    if s.page == 0 || s.page == 4 || s.page == 5 || s.page == 6 {
         s.list_count = Proxy.number(80)
         s.fallback = Proxy.number(81)
     }
     s.system = Proxy.number(14) == 1
+    if (s.page==0 || s.page==1 || s.page==3) && (std.os.target() is .Windows) {
+        s.system_code=Proxy.number(77000)
+    }
+    if s.pac.open {
+        if s.page!=3 || s.hidden {
+            s.pac=PacPanel {}
+            action(77004,0,"")
+        } else if s.busy || s.mode!=s.pac.mode || s.system!=s.pac.active {
+            clear_pac_preview(mut s.pac)
+            if s.system!=s.pac.active && s.pac.inspected {
+                s.pac.inspected=false
+                s.pac.existing=""
+                action(77004,0,"")
+            }
+            s.pac.mode=s.mode
+            s.pac.active=s.system
+        }
+    }
+    if (s.page==1 && !s.editor.active) || s.health.phase!=0 {
+        let previous=s.health.generation
+        read_health(mut s.health)
+        if s.page==1 && !s.editor.active && previous!=s.health.generation && s.node_order>=3 {
+            if s.health.total==0 {s.node_order=0}
+            action(20,s.node_order,s.field)
+        }
+    }
     s.total = Proxy.number(16)
     s.tray = Proxy.number(19) == 1
     s.metered = Proxy.number(20) == 1
     s.measuring = s.live && s.metered && Proxy.number(71001)==1
+    let meter_sample=if s.measuring {Proxy.number(71002)} else {1u64}
+    // A pre-upgrade tray host has no sample-status key.
+    s.meter_status=if meter_sample==0 {1u64} else {meter_sample-1}
     s.app_ratio = Proxy.number(21).to_f32() / 1000.0
     s.up = read(20,0)
     s.down = read(21,0)
@@ -283,6 +379,12 @@ fn refresh(mut s: State) needs { Proxy } {
     s.up_peak = read(24,0)
     s.down_peak = read(25,0)
     s.heat.clear()
+    if s.page==7 && !s.hidden {usage_refresh(mut s.history)}
+    if s.page==6 && !s.hidden {refresh_site(mut s.site)}
+    else if s.site.loaded {
+        action(76500,5,"")
+        s.site=SitePanel {}
+    }
     if s.measuring && s.page == 7 {
         for j in 0u64..160u64 { s.heat.push(Proxy.number(5200+j)) }
     }
@@ -297,7 +399,13 @@ fn refresh(mut s: State) needs { Proxy } {
     s.activity.clear()
     s.sources.clear()
     s.rules.clear()
-    if s.page == 11 { load_log(mut s.log) } else { s.log = EventLog {} }
+    if s.page==11 && !s.hidden && s.access.selected {
+        access_refresh(mut s.access)
+    } else if s.access.selected {
+        if s.access.source>=2 {action(77100,0,"")}
+        s.access=AccessPanel {}
+    }
+    if s.page==11 && !s.access.selected {load_log(mut s.log)} else {s.log=EventLog {}}
     if s.page == 0 || s.page == 6 {
         let logs = Proxy.number(17)
         for j in 0u64..std.num.min(logs,6u64) { s.activity.push(read(8,j)) }
@@ -308,7 +416,7 @@ fn refresh(mut s: State) needs { Proxy } {
     }
     if s.page == 5 || s.page == 0 {
         for i in 0u64..s.list_count {
-            s.lists.push(Item {id:Proxy.number(100+i),name:read(84,i),spec:read(82,i),host:""})
+            s.lists.push(Item {id:Proxy.number(100+i),name:read(84,i),spec:read(82,i),host:read(76302,i)})
         }
     }
     if s.page == 5 {
@@ -320,10 +428,25 @@ fn refresh(mut s: State) needs { Proxy } {
             s.rules.push(read(6,j))
         }
     }
+    let watching=s.page==9 && !s.hidden && s.watch.tab<3
+    if !watching && s.watch.loaded {
+        if s.watch.controller {action(76122,0,"")}
+        action(75004,0,"")
+        s.watch=RequestWatch {tab:s.watch.tab}
+    }
     if s.page == 0 && !s.hidden {refresh_home(mut s.home,s.live,s.confirm==75)}
     else if s.home.visible {
         action(75004,0,"")
-        s.home = HomePanel {}
+        s.home = HomePanel {tab:s.history.feed}
+    }
+    if watching { refresh_watch(mut s.watch,s.live,s.observing) }
+    if s.page==8 && !s.hidden {
+        if s.atlas.tab==4 {refresh_firewall(mut s)}
+        else {refresh_atlas(mut s.atlas,s.live,s.core_name)}
+    } else if s.atlas.tab!=0 {
+        action(76601,0,"")
+        if s.atlas.tab==4 {s.fire=Firewall {};s.quick=QuickEditor {}}
+        s.atlas=RouteAtlas {}
     }
     s.notice = read(0, 0)
     s.memory = read(1, 0)
@@ -339,15 +462,24 @@ fn refresh(mut s: State) needs { Proxy } {
     s.uptime = read(3, 0)
     s.latency = read(4, 0)
     s.title = read(14, s.selected)
+    if !can_show_name(s) {s.full_name=false}
     s.spec = read(11, s.selected)
     s.source = read(5, 0)
     s.usage = read(9,0)
+    refresh_sync(mut s)
     s.items.clear()
+    s.health.labels.clear()
+    s.health.rates.clear()
     if (s.page == 1 && !s.editor.active) || s.page == 0 {
-        if s.page == 1 { s.offset = dracula.Page.at(s.total, 6, s.offset).start }
+        let rows = if s.page == 1 {node_rows(s.compact_nodes)} else {6u64}
+        if s.page == 1 { s.offset = dracula.Page.at(s.total, rows, s.offset).start }
         let start = if s.page == 1 { s.offset } else { s.selected / 3 * 3 }
-        for n in start..std.num.min(s.total, start + 6) {
+        for n in start..std.num.min(s.total, start + rows) {
             let i = Proxy.number(1000+n)
+            if s.page==1 && s.health.total>0 {
+                s.health.labels.push(read(76000,i))
+                s.health.rates.push(read(76001,i))
+            }
             s.items.push(Item { id: i, name: read(10,i), spec: read(11,i), host: read(13,i) })
         }
     }
@@ -357,12 +489,25 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
     let copied = 0u64
     let tick = false
     match move msg {
+        .Pac(event) => {
+            if s.page!=3 || s.preview || s.hidden || s.dns.open {return move cmds}
+            if edit_pac(mut s.pac,event) {return move cmds}
+            copied=handle_pac(mut s,move event)
+        }
+        .Rail(change) => {
+            rail_change(mut s.rail,move change)
+            return move cmds
+        }
         .Boot => {
             action(90,0,"")
             s.lang = ui_locale(Proxy.number(LANGUAGE))
+            s.compact_nodes = Proxy.number(NODE_DENSITY)==1
+            let stored=Proxy.number(SIDEBAR_WIDTH)
+            if stored>=160 && stored<=320 {s.rail.width=stored.to_f32()}
             s.blocked = Proxy.number(92) == 1
             if s.blocked { s.notice = read(0,0); return move cmds }
             s.page = Proxy.number(18)
+            usage_layout(mut s)
             s.preview = s.page != 0 && Proxy.number(93) == 0
             if Proxy.number(93) == 1 {
                 s.rev = Proxy.number(10)
@@ -377,7 +522,20 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                 }
             }
             if s.page == 3 { s.field = "${s.port}" }
+            if s.page == 11 { s.access.selected=Proxy.number(3)==1 }
             s.next_tick = Proxy.number(91) + 900
+        }
+        .Usage(i) => {
+            if s.page==0 && s.confirm==78 && (i<=5 || (i>=10 && i<=14) || (i>=30 && i<=34)) {
+                action(76400,i,"")
+                usage_layout(mut s)
+            } else if s.page==7 {
+                if i==7 || i==30 || i==90 {s.history.span=i;s.history.info.clear();s.history.offset=0}
+                else if i==22 {s.history.expanded=!s.history.expanded;s.history.offset=0;s.history.info.clear()}
+                else if i>=100 && i<190 {s.history.offset=i-100}
+                else if i==20 || (i==21 && s.confirm==79) {action(76400,i,"")}
+                s.confirm=0
+            }
         }
         .HomePeer(text) => {s.home.peer = move text; return move cmds}
         .Home(i) => {
@@ -391,8 +549,12 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             else if i==9 {action(75003,0,"");s.confirm=0}
             else if i==10 {s.confirm=0}
             else if i==11 && s.live && !s.home.testing {action(75001,0,""); s.next_tick=0}
-            else if i==12 {s.debug_tab=s.home.source!=2;cmds.send(.Go(9))}
-            else if i==13 {s.debug_tab=false;cmds.send(.Go(9))}
+            else if i==12 || i==13 || i==14 {
+                let tab=if i==14 {s.home.tab} else {3u64}
+                s.watch=RequestWatch {tab:tab}
+                s.debug_tab=i==12
+                cmds.send(.Go(9))
+            }
             else if i>=20 && i<=22 {s.home.request_source=i-20}
         }
         .Language(i) => {
@@ -400,12 +562,48 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             action(LANGUAGE,i,"")
             s.lang = ui_locale(Proxy.number(LANGUAGE))
         }
-        .Mode(m) => action(13,m,"")
+        .Mode(m) => {
+            if !s.busy && m!=s.mode && m<3 {action(13,m,"")}
+        }
+        .NodeDensity(compact) => {
+            if s.page!=1 || s.editor.active || s.transfer.phase!=0 || compact==s.compact_nodes {return move cmds}
+            // Keep the selected row in view even when sorting has moved it.
+            // Otherwise keep the first visible result as our anchor.
+            for pos in 0u64..s.items.len() {
+                if s.items[pos].id==s.selected {s.offset+=pos; break}
+            }
+            action(NODE_DENSITY,if compact {1} else {0},"")
+            s.compact_nodes=Proxy.number(NODE_DENSITY)==1
+        }
+        .NodeOrder(i) => {
+            if s.page!=1 || s.editor.active || i>4 {return move cmds}
+            // Bit 2 hides failed probes, the lower two bits choose the order.
+            let hidden = s.node_order>=4
+            s.node_order = if i==4 {if hidden {s.node_order-4} else {s.node_order+4}}
+                else if hidden {i+4} else {i}
+            s.offset = 0
+            action(20,s.node_order,s.field)
+        }
+        .SpeedURL(url) => {
+            if s.page==1 && s.confirm==76004 {s.health.url=move url}
+            return move cmds
+        }
+        .NodeHealth(i) => {
+            if s.page!=1 || s.editor.active || s.preview || s.hidden || i>4 {return move cmds}
+            if i==0 || i==2 || i==4 {
+                if s.busy || s.confirm!=76000+i {return move cmds}
+            }
+            if i==4 {action(76004,s.rev,s.health.url)}
+            else {action(76000+i,s.rev,"")}
+            s.confirm=0
+            s.next_tick=0
+        }
         .NodeNew => {
             if s.busy || s.live || s.preview { return move cmds }
             if s.page!=1 {
                 s.page = 1
                 s.field = ""
+                s.node_order = 0
                 s.offset = 0
                 action(96,1,"")
             }
@@ -437,15 +635,28 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                 s.editor = NodeEditor {}
                 s.rev = Proxy.number(10)
                 s.field = ""
+                s.node_order = 0
                 let count = Proxy.number(0)
-                s.offset = dracula.Page.at(count,6,count).start
+                s.offset = dracula.Page.at(count,node_rows(s.compact_nodes),count).start
             }
+        }
+        .ShowName(open) => {
+            s.full_name=open && can_show_name(s)
+            return move cmds
+        }
+        .CopyName => {
+            let name=if can_show_name(s) && s.full_name {s.title.clone()}
+                else if !s.hidden && s.page==1 && (s.transfer.phase==6 || s.transfer.phase==7) {s.transfer.code.name.clone()}
+                else {return move cmds}
+            if name.is_empty() {return move cmds}
+            if ui.engine.host_clipboard_write(s.host,name) {copied=15} else {copied=2}
         }
         .NodeInfo(i) => {
             if s.preview || s.hidden || s.page>1 || s.editor.active || i>=s.count || s.transfer.phase!=0 {return move cmds}
             if s.page==0 {
                 s.page = 1
                 s.field = ""
+                s.node_order = 0
                 s.offset = i
                 action(96,1,"")
             }
@@ -493,11 +704,140 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                 s.editor = NodeEditor {}
                 s.rev = Proxy.number(10)
                 if s.remote {s.field = ""; s.offset = 0}
-                action(20,0,s.field)
+                action(20,s.node_order,s.field)
             }
         }
         .DebugMode(k) => { s.debug_mode = k; s.confirm = 0; s.debug_arg = ""; s.debug_to = "" }
-        .DebugTab(b) => { s.debug_tab = b; s.offset = 0; s.confirm = 0 }
+        .DebugTab(b) => {
+            if s.watch.controller {action(76122,0,"")}
+            if s.watch.loaded {action(75004,0,"")}
+            s.watch=RequestWatch {tab:3}
+            s.debug_tab = b; s.offset = 0; s.confirm = 0
+        }
+        .SiteInput(value) => {
+            if s.page!=6 || s.preview {return move cmds}
+            s.site.field=move value
+            if !s.site.host.is_empty() || s.site.error!=0 {
+                action(76500,4,"")
+                refresh_site(mut s.site)
+            }
+            return move cmds
+        }
+        .SiteCheck(i) => {
+            if s.page!=6 || s.preview || i>5 {return move cmds}
+            if i==5 {s.site=SitePanel {}}
+            action(76500,i,if i<=1 {s.site.field.clone()} else {""})
+            if i==1 || i==2 {s.next_tick=Proxy.number(91)+180}
+        }
+        .SiteFromRequest(host) => {
+            if (s.page!=9 && s.page!=8) || s.preview || host=="-" || host.is_empty() {return move cmds}
+            action(96,6,"")
+            s.page=6
+            s.confirm=0
+            s.offset=0
+            s.field=""
+            s.site=SitePanel {field:move host}
+            action(76500,0,s.site.field)
+        }
+        .Tool(i) => {
+            if (s.page!=6 && (s.page!=8 || i!=3)) || s.preview || i>=4 {return move cmds}
+            if i<=2 {
+                s.watch=RequestWatch {tab:if i==0 {2u64} else {3u64}}
+                s.debug_tab=i==1
+                cmds.send(.Go(9))
+            } else {
+                cmds.send(.Go(3))
+                cmds.send(.Confirm(70))
+            }
+        }
+        .WatchTab(i) => {
+            if i>2 || s.page!=9 {return move cmds}
+            if s.watch.controller {action(76122,0,"")}
+            s.watch=RequestWatch {tab:i}
+            s.offset=0
+            s.confirm=0
+        }
+        .WatchFind(text) => {
+            s.watch.query=move text
+            filter_watch(mut s.watch)
+            return move cmds
+        }
+        .WatchFilter(i) => {
+            if i==9 {s.watch.query="";s.watch.filter=0}
+            else {s.watch.filter=i}
+            filter_watch(mut s.watch)
+            return move cmds
+        }
+        .WatchPause => {
+            s.watch.closing=""
+            s.watch.paused=!s.watch.paused
+        }
+        .WatchClose(id,caption) => {
+            if s.page!=9 || !s.watch.controller || s.watch.tab!=0 {return move cmds}
+            if id.is_empty() {
+                s.watch.closing=""
+                s.watch.paused=false
+            } else if id==s.watch.closing && caption.is_empty() {
+                action(76121,0,id)
+                s.watch.closing=""
+                s.watch.paused=false
+            } else if !caption.is_empty() {
+                s.watch.closing=move id
+                s.watch.caption=move caption
+                s.watch.paused=true
+            }
+        }
+        .DnsInput(i,text) => {
+            if !s.dns.open || s.live || s.busy {return move cmds}
+            if i==0 {s.dns.bootstrap=move text}
+            else if i==1 {s.dns.proxy=move text}
+            else if i==2 {s.dns.direct=move text}
+            else if i==3 {s.dns.suffixes=move text}
+            return move cmds
+        }
+        .DnsAction(i) => {
+            if s.page!=3 && !(s.page==8 && i==4 && s.atlas.tab==2) {return move cmds}
+            if i==0 {
+                s.dns.open=true
+                s.dns.bootstrap=read(76100,0)
+                s.dns.proxy=read(76101,0)
+                s.dns.direct=read(76102,0)
+                s.dns.suffixes=dracula.read_utf8(4096,4096) {mut out=>Proxy.display(76103,0,mut out)} ?? ""
+            }
+            else if i==1 {s.dns=DnsEditor {}}
+            else if s.preview || s.hidden || s.live || s.busy {return move cmds}
+            else if i==2 && s.dns.open {
+                action(76100,0,"${s.dns.bootstrap}\n${s.dns.proxy}\n${s.dns.direct}\n${s.dns.suffixes}")
+                if Proxy.number(5)==0 {s.dns=DnsEditor {}}
+            }
+            else if i==3 && s.dns.open {
+                s.dns.bootstrap="1.1.1.1"
+                s.dns.proxy="1.1.1.1"
+                s.dns.direct="1.1.1.1"
+                s.dns.suffixes=""
+            }
+            else if i==4 && !s.dns.open {action(76101,if s.dns.tracked {0} else {1},"")}
+        }
+        .WatchCopy(text) => {
+            if ui.engine.host_clipboard_write(s.host,text) {copied=13} else {copied=2}
+        }
+        .WatchRule(target) => {
+            if (s.page!=9 && s.page!=8 && (s.page!=6 || s.site.host!=target)) || s.preview || s.busy || target=="-" || target.is_empty() {return move cmds}
+            let n=Proxy.number(80)
+            // Navigation clears the previous list draft. Do it before staging
+            // an editable copy of the host that was actually clicked.
+            action(96,5,"")
+            action(58,0,target)
+            if Proxy.number(5)==0 {
+                s.quick=QuickEditor {active:true,id:n,fallback:Proxy.number(81),
+                    name:dracula.format_text(t(s.lang,"群組 {0}"),["${n+1}"])}
+                load_preview(mut s.quick,0)
+                s.page=5
+                s.confirm=0
+                s.offset=0
+                s.field=""
+            }
+        }
         .DebugInput(k,t) => {
             s.confirm = 0
             if k==0 { s.debug_url = move t }
@@ -515,7 +855,78 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             if !path.is_empty() && ui.engine.host_clipboard_write(s.host,path) { copied = 3 } else { copied = 2 }
         }
         .Preset(t) => { s.field = move t; s.confirm = 0 }
+        .FeedTimer(hours) => {
+            if s.page==2 && s.remote && !s.busy && !s.preview {action(76205,hours,"")}
+        }
+        .Dav(i) => {
+            if !s.preview && !s.hidden && s.page==4 {dav_action(mut s.dav,i)}
+        }
+        .DavField(i,value) => {
+            if s.dav.open && s.dav.status!=1 {
+                if i==0 {s.dav.url=move value} else {s.dav.user=move value}
+                s.dav.confirm=false
+            }
+            return move cmds
+        }
+        .DavSecret(phrase,change) => {
+            if s.dav.open && s.dav.status!=1 {
+                if phrase {edit_transfer_password(mut s.dav.phrase,move change)}
+                else {edit_transfer_password(mut s.dav.password,move change)}
+                s.dav.confirm=false
+            }
+            return move cmds
+        }
+        .SourceRename(i) => {
+            if s.page!=2 || s.busy || i>s.sources.len() {return move cmds}
+            s.source_slot = i
+            s.source_draft = read(76,i)
+            s.confirm = 76
+            action(12,0,"")
+        }
+        .SourceDraft(name) => {
+            if s.page==2 && s.confirm==76 {s.source_draft = move name}
+            return move cmds
+        }
+        .SourceCommit(apply) => {
+            if s.page!=2 || s.confirm!=76 {return move cmds}
+            if apply {
+                if s.busy {return move cmds}
+                action(76,s.source_slot,"${s.rev}\n${s.source_draft}")
+            } else {action(12,0,"")}
+            if !apply || Proxy.number(5)==0 {s.confirm=0; s.source_draft=""}
+        }
         .Switch(i) => action(17,i,"")
+        .Access(i) => {
+            if s.page!=11 || s.hidden || s.preview {return move cmds}
+            s.confirm=0
+            if i==0 {s.access.selected=true}
+            else if i==1 || i==3 {
+                action(77100,0,"")
+                s.access=AccessPanel {selected:i==3}
+            } else if s.access.selected {
+                if i==2 && s.access.source==1 {action(77100,1,"")}
+                else if s.access.source>=2 {
+                    if i==4 {s.access.auto=!s.access.auto}
+                    else if i==5 {s.access.follow=!s.access.follow;s.access.jump=s.access.follow}
+                    else if i==6 {action(77103,0,"")}
+                    else if i==7 {action(77101,0,"")}
+                }
+            }
+        }
+        .AccessFind(text) => {
+            if s.page==11 && s.access.selected && s.access.source>=2 && !s.hidden && !s.preview {
+                s.access.query=move text
+                action(77102,0,s.access.query)
+                access_refresh(mut s.access)
+            }
+            return move cmds
+        }
+        .AccessCopy(i) => {
+            if s.page!=11 || !s.access.selected || s.hidden || s.preview {return move cmds}
+            let content=access_copy(s.access,i)
+            if content.is_empty() {return move cmds}
+            if ui.engine.host_clipboard_write(s.host,content) {copied=if i==512 {11u64} else {13u64}} else {copied=2}
+        }
         .LogFilter(i) => {
             s.log.filter = i
             s.confirm = 0
@@ -582,15 +993,33 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                 let code = s.lists[i].id
                 action(58,(code%100)/10,read_list(81,i))
                 s.quick = QuickEditor {active:true,id:i,fallback:s.fallback,kind:(code%100)/10,route:code%10,
-                    name:read(80,i)}
+                      binding:read(76301,i),outlet:s.lists[i].host.clone(),name:read(80,i)}
                 if Proxy.number(5)==0 {load_preview(mut s.quick,0)} else {s.quick = QuickEditor {}}
             } else {
                 s.quick = QuickEditor {active:true,id:s.list_count,fallback:s.fallback,
                     name:if s.list_count == 0 {"AI"} else {dracula.format_text(t(s.lang,"群組 {0}"), ["${s.list_count+1}"])}}
             }
         }
+        .ExitPage(start) => {
+            if !s.quick.active || s.quick.applying || s.busy {return move cmds}
+            if start>=s.count {close_exits(mut s.quick)}
+            else {load_exits(mut s.quick,start)}
+            return move cmds
+        }
+        .ExitPick(token,label) => {
+            if s.quick.active && !s.quick.applying {
+                s.quick.binding=move token
+                s.quick.outlet=move label
+                close_exits(mut s.quick)
+            }
+            return move cmds
+        }
         .QuickField(k,t) => {
-            if k == 0 {s.quick.name = move t}
+            if k==4 && s.quick.picking {
+                s.quick.exit_query=move t
+                load_exits(mut s.quick,0)
+            }
+            else if k == 0 {s.quick.name = move t}
             else if k == 1 {s.quick.entry = move t}
             else if k == 3 {
                 s.quick.query = move t
@@ -639,20 +1068,31 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
         .QuickCommit => {
             if !s.quick.active || s.busy || s.quick.applying || s.quick.editing || !s.quick.entry.is_empty() || s.quick.count==0 {return move cmds}
             let targets = std.text.join(s.quick.rows,", ")
-            action(if s.live {60} else {46},s.quick.id,"${s.quick.kind},${s.quick.fallback}\n${s.quick.route}\n${s.quick.name}\n${targets}")
+            action(if s.live {60} else {46},s.quick.id,"${s.quick.kind},${s.quick.fallback};${s.quick.binding}\n${s.quick.route}\n${s.quick.name}\n${targets}")
             if Proxy.number(5)==0 {
                 if s.live {s.quick.applying = true}
                 else {s.quick = QuickEditor {}}
             }
         }
         .QuickClose => {s.quick = QuickEditor {}; action(96,5,"")}
+        .Project(i) => {
+            if s.page!=12 || s.hidden || s.preview {return move cmds}
+            if i==3 {
+                let link=read(77110,0)
+                if !link.is_empty() && ui.engine.host_clipboard_write(s.host,link) {copied=13} else {copied=2}
+            } else if i<3 {action(77110,i,"")}
+        }
         .AppUpdate(i) => {
-            if s.page==3 && !s.preview && !update_pending(s.updater) {
+            if (s.page==3 || s.page==12) && !s.preview && !update_pending(s.updater) {
                 action(APP_UPDATE,i,"")
             }
         }
         .RuleOp(op,i) => {
-            action(op,i,"")
+            if op>=LIVE_TOGGLE && op<=LIVE_UP {
+                if group_approved(s,op,i) && s.rev==Proxy.number(10) && Proxy.number(3)==1 && Proxy.number(12)==1 && Proxy.number(4)==0 {
+                    action(op,i,"")
+                }
+            } else {action(op,i,"")}
             if op == 28 && i > 0 && i == s.offset && Proxy.number(5) == 0 { s.offset -= 4 }
             s.confirm = if op == 43 {70} else {0}
         }
@@ -664,10 +1104,89 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             s.page = 5
             action(12,0,"")
         }
-        .Location(first,i) => {
-            if first { s.a = i } else { s.b = i }
+        .AppPage(start) => {
+            if s.page==8 && s.atlas.tab==4 && start<s.fire.rows.len() {s.fire.start=start}
+            return move cmds
+        }
+        .AppName(name) => {
+            if s.page==8 && s.atlas.tab==4 && s.fire.draft && !s.busy {s.fire.name=move name;s.fire.remove=false}
+            return move cmds
+        }
+        .AppChoice(field,i) => {
+            if s.page==8 && s.atlas.tab==4 && !s.busy {
+                if field==1 {s.fire.action=i}
+                if field==2 {s.fire.duration=i}
+                if field==3 {s.fire.remove=i==1}
+            }
+            return move cmds
+        }
+        .AppEdit(name) => {
+            if s.page!=8 || s.busy {return move cmds}
+            if s.atlas.tab==4 {firewall_select(mut s,name)}
+            else if s.atlas.tab==2 && firewall_valid(name) {firewall_open(mut s,name)}
+        }
+        .AppApply(choice) => {
+            if s.page!=8 || s.atlas.tab!=4 || s.busy || s.fire.sending || !firewall_valid(s.fire.name) {return move cmds}
+            if choice==0 && !s.fire.remove {return move cmds}
+            let index=if choice==100 {s.fire.action+10*s.fire.duration} else {choice}
+            let id=if index%10==2 {s.quick.binding.clone()} else {""}
+            action(76700,index,"${s.fire.name}\t${id}")
+            s.fire.sending=Proxy.number(5)==0
+        }
+        .AtlasTab(i) => {
+            if s.page!=8 || i<1 || i>4 || i==s.atlas.tab {return move cmds}
+            if i==4 {firewall_open(mut s,"")}
+            else {
+                if s.atlas.tab==4 {
+                    if s.quick.picking {close_exits(mut s.quick)}
+                    s.quick=QuickEditor {}
+                    s.fire=Firewall {}
+                }
+                s.atlas=RouteAtlas {tab:i}
+            }
+        }
+        .AtlasApp(name) => {
+            if s.page!=8 || s.atlas.tab!=2 {return move cmds}
+            atlas_select_app(mut s.atlas,move name)
+        }
+        .AtlasAppsPage(i) => {
+            if s.page==8 && s.atlas.tab==2 && i<s.atlas.app_count {s.atlas.app_start=i}
+        }
+        .AtlasRegion(code) => {
+            if s.page!=8 {return move cmds}
+            s.atlas.code=if code==s.atlas.code {""} else {move code}
+            s.atlas.start=0
+        }
+        .AtlasScope(i) => {
+            if s.page!=8 || i>3 {return move cmds}
+            s.atlas.scope=i
+            s.atlas.code=""
+            s.atlas.start=0
+        }
+        .AtlasQuery(text) => {
+            if s.page!=8 {return move cmds}
+            s.atlas.query=move text
+            s.atlas.start=0
+            s.atlas.code=""
+        }
+        .AtlasPage(i) => {if s.page==8 {s.atlas.start=i}}
+        .AtlasPause => {
+            if s.page!=8 || !s.live || s.atlas.tab!=2 {return move cmds}
+            s.atlas.paused=!s.atlas.paused
+        }
+        .AtlasOpen(i) => {
+            if s.page!=8 || s.preview || s.busy {return move cmds}
+            if s.atlas.tab==1 && i<s.count {
+                cmds.send(.Go(1))
+                // Go resets the filters. Refresh aligns this exact node to the chosen density.
+                cmds.send(.Page(i))
+            } else if s.atlas.tab==3 && i<16 {
+                cmds.send(.Go(5))
+                cmds.send(.QuickOpen(i))
+            }
         }
         .ImportHar => {
+            s.watch.tab = 3
             s.debug_tab = false
             let clip = ui.engine.host_clipboard_read(s.host) ?? ""
             action(24,0,clip)
@@ -697,6 +1216,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                 close_transfer(mut s.transfer)
                 if s.editor.active { action(40,0,""); s.editor = NodeEditor {} }
                 if s.confirm==75 {s.confirm=0}
+                dismiss_dav(mut s.dav)
                 s.hidden = true
             }
             else if op == 52 {cmds.quit()}
@@ -705,15 +1225,33 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                 s.hidden = false
                 cmds.send(.Go(if op == 54 {1} else if op == 55 {2} else {7}))
             }
-            else if op == 3 { cmds.send(.Select(i)) }
+            // Native tray commands target source IDs, independent of the
+            // current page, node search or any open share preview.
+            else if op == 3 && !s.live && !s.busy { cmds.send(.Select(i)) }
+            else if op==LIVE_TOGGLE {
+                // The tray already confirmed the operation. Preserve open
+                // editors, share sheets and their drafts on the current page.
+                if !s.busy && s.mode==1 && i<Proxy.number(80) {
+                    action(op,i,"")
+                    if s.confirm>=5100 && s.confirm<5164 {s.confirm=0}
+                }
+            }
             else { action(op,i,"") }
         }
         .Go(p) => {
             if s.preview { return move cmds }
+            s.access=AccessPanel {selected:p==11 && s.live && !(s.page==0 && s.home.tab==3)}
+            if s.pac.open {
+                s.pac=PacPanel {}
+                action(77004,0,"")
+            }
+            dismiss_dav(mut s.dav)
+            s.source_draft = ""
             close_transfer(mut s.transfer)
             s.share = RuleCode {}
             s.quick = QuickEditor {}
             s.editor = NodeEditor {}
+            s.node_order = 0
             s.page = p
             s.field = if p == 3 { "${s.port}" } else { "" }
             s.confirm = if p == 3 && !s.ready && !s.preview {70} else {0}
@@ -722,24 +1260,50 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             action(96,p,"")
         }
         .Select(i) => {
-            if (s.live || s.busy) && s.page<=1 && !s.editor.active {
-                cmds.send(.NodeInfo(i))
-                return move cmds
+            if s.busy || s.preview || s.editor.active || i>=s.count {return move cmds}
+            if s.rev==Proxy.number(10) && s.live==(Proxy.number(3)==1) {
+                if s.live {
+                    // Keep the filter, current page and old checkmark until
+                    // the supervisor confirms the replacement or rollback.
+                    if i!=s.selected {action(3,i,"")}
+                } else {
+                    close_transfer(mut s.transfer)
+                    action(3,i,"")
+                    if Proxy.number(5)==0 {s.page=0; action(20,0,""); s.field=""}
+                }
             }
-            close_transfer(mut s.transfer)
-            action(3, i, "")
-            if Proxy.number(5) == 0 && !s.busy && !s.editor.active { s.page = 0; action(20,0,""); s.field = "" }
         }
         .Page(i) => { s.offset = i; s.confirm = 0 }
-        .Confirm(op) => s.confirm = op
+        .Confirm(op) => {
+            if s.page==0 && s.confirm==77120 && op==70 {
+                s.page=3
+                s.field="${s.port}"
+                action(96,3,"")
+            }
+            s.confirm = op
+        }
         .Edit(t) => {
             s.field = move t
             if s.page != 1 && s.page != 9 { return move cmds }
-            action(if s.page == 1 {20} else {25},0,s.field)
+            if s.page == 1 {action(20,s.node_order,s.field)}
+            else {action(25,0,s.field)}
             s.offset = 0
         }
         .Run(op) => {
-            if op==4 || op==5 || op==19 {action(op,0,"")}
+            if op==76900 {
+                if s.checking_switch {action(op,0,"")}
+            }
+            else if op==76800 {
+                if s.preview || s.hidden || s.page!=3 || s.confirm==70 || s.dns.open || s.pac.open {return move cmds}
+                action(op,if s.login_start {0u64} else {1u64},"")
+            }
+            else if op==16 || op==22 || op==27 {
+                if s.preview || s.hidden {return move cmds}
+                // A tray action can turn the system proxy off before the next UI refresh.
+                // Use the host's disable-only operation for an explicit off request.
+                action(op,if op==16 && s.system {1u64} else {0u64},"")
+            }
+            else if op==4 || op==5 || op==19 {action(op,0,"")}
             else {action(op, if op == 14 { 1u64 } else { 0u64 }, s.field)}
             if op == 14 && Proxy.number(5) == 0 {
                 s.field = ""
@@ -748,7 +1312,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             }
             if op == 26 || op == 35 { s.field = ""; s.offset = 0 }
             if op == 1 || op == 6 || op == 7 { s.field = "" }
-            if op!=4 && op!=5 && op!=19 {s.confirm = 0}
+            if op!=4 && op!=5 && op!=19 && op!=76900 {s.confirm = 0}
         }
         .Paste => {
             let clip = ui.engine.host_clipboard_read(s.host) ?? ""
@@ -775,6 +1339,11 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
     }
     let pending = s.busy
     refresh(mut s)
+    if s.confirm!=76004 || s.hidden {s.health.url=""}
+    if s.health.phase==4 && (s.page!=1 || s.hidden || s.editor.active) {
+        action(76001,0,"")
+        read_health(mut s.health)
+    }
     if copied != 0 {
         s.error = copied == 2 || copied == 5
         s.notice = if copied == 1 { t(s.lang,"已複製本機代理位址") }
@@ -784,16 +1353,25 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             else if copied == 7 {dracula.tr(s.lang,"Group code copied","已複製群組分享碼","已复制分组分享码")}
             else if copied == 6 {t(s.lang,"已複製完整清單")}
             else if copied == 12 {dracula.tr(s.lang,"LAN IP copied","已複製內網 IP","已复制内网 IP")}
+            else if copied == 13 {dracula.tr(s.lang,"Copied","已複製","已复制")}
+            else if copied == 15 {dracula.tr(s.lang,"Node name copied","已複製節點名稱","已复制节点名称")}
+            else if copied == 14 {dracula.tr(s.lang,"PAC script copied","已複製 PAC 指令碼","已复制 PAC 脚本")}
             else if copied == 11 {t(s.lang,"已複製篩選後的日誌")}
             else { t(s.lang,"無法寫入剪貼簿") }
     }
     let now = Proxy.number(91)
     if s.transfer.busy {s.next_tick = now+80}
-    else if s.page==3 && update_pending(s.updater) && !s.busy {s.next_tick=now+240}
+    else if s.dav.open && s.dav.status==1 {s.next_tick=now+180}
+    else if (s.page==3 || s.page==12) && update_pending(s.updater) && !s.busy {s.next_tick=now+240}
+    else if s.health.phase!=0 && s.next_tick==0 && !s.busy {s.next_tick=now+350}
     else if s.busy && (!pending || s.next_tick == 0) { s.next_tick = now+80 }
+    else if s.page==8 && s.atlas.tab==4 && s.next_tick==0 {s.next_tick=now+980}
+    else if s.page==8 && s.atlas.tab!=4 && s.atlas.geo==1 {s.next_tick=now+180}
+    else if s.page==6 && s.site.waiting && s.next_tick==0 {s.next_tick=now+250}
     else if s.debug_on && s.next_tick == 0 { s.next_tick = now+350 }
     else if s.page==0 && s.home.testing && s.next_tick==0 {s.next_tick=now+300}
     else if s.live && s.next_tick == 0 { s.next_tick = now+980 }
+    else if s.feeds.armed && s.next_tick==0 {s.next_tick=now+5000}
     else if s.page==0 && !s.hidden && !(std.os.target() is .Windows) && s.next_tick==0 {s.next_tick=now+12000}
     else if (std.os.target() is .Windows) && !s.hidden && (s.page==0 || s.page==3) && s.next_tick==0 {s.next_tick=now+2000}
     if !s.busy && !s.notice.is_empty() && (!tick || pending || !s.live) {
@@ -821,6 +1399,8 @@ pub fn main() -> u8 {
         let s = State { host: win.host_handle() }
         let pump = dracula.Pump.new()
         let frame = TitleFrame {}
+        let rail_cursor=false
+        let rail_id=ui.key("app").child("rail")
         send(mut scene, mut s, .Boot)
         loop {
             // Timers must also run while the host is hidden and no display link is active.
@@ -835,12 +1415,16 @@ pub fn main() -> u8 {
                 action(94,s.page,"")
                 return 0u8
             }
+            let resizing=!s.hidden && (s.rail.live || scene.hovered()==rail_id)
+            if resizing!=rail_cursor && win.set_cursor(if resizing {.ResizeEW} else {.Default}) {
+                rail_cursor=resizing
+            }
             let turn = dracula.Turn {
                 hidden: s.hidden, raise: command / 1024 == 50
                 idle_ms: if s.busy || s.transfer.busy { 45u64 } else { 145u64 }
             }
-            if std.os.target() is .Windows {
-                update_tray_tip(mut frame,mut scene,mut s,now)
+            if (std.os.target() is .Windows) || (s.page==11 && s.access.selected && !turn.hidden) {
+                if std.os.target() is .Windows {update_tray_tip(mut frame,mut scene,mut s,now)}
                 // Register the exact client buttons before the first mouse poll.
                 // The rest of the unified header stays available for dragging.
                 if turn.hidden != frame.hidden || (turn.raise && !turn.hidden) {
@@ -848,6 +1432,10 @@ pub fn main() -> u8 {
                     scene.invalidate()
                 }
                 let kind = scene.step_host_with(s,mut win,draw)
+                if s.access.jump && access_scroll(mut scene,mut s.access) {
+                    scene.invalidate()
+                    kind=scene.step_host_with(s,mut win,draw)
+                }
                 if turn.hidden && !frame.hidden { scene.trim() }
                 frame.hidden = turn.hidden
                 if !turn.hidden && !(kind is .Idle) { sync_caption(mut frame,s.host,scene) }

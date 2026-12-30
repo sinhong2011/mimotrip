@@ -1,0 +1,148 @@
+namespace mimotrip
+
+test "map labels fit small and large desktops with neighbouring regional exits" {
+    let data="H\t2\t2\t2\t27\t18\t8\t1\t6\t1\t7\t0\nP\tJP\t日本\t31970\t12570\t9\t1\nP\tUS\t美國\t8160\t12800\t6\t1\nP\tHK\t香港\t29420\t11230\t5\t2\nP\tGB\t英國\t17800\t14300\t3\t2\nP\tSG\t新加坡\t28380\t9130\t2\t1\nP\tTW\t台灣\t30100\t11360\t1\t1\nR\t0\t1\tJP\t日本\tGeoIP\tapi.example.org\tTokyo 01\t×9  ↓ 23 MB  ↑ 312 KB\nR\t0\t1\tUS\t美國\tGeoIP\tmedia.example.org\tSeattle 02\t×6  ↓ 18 MB  ↑ 105 KB\nR\t0\t2\tHK\t香港\tGeoIP\tnews.example.org\t—\t×5  ↓ 6 MB  ↑ 57 KB\nR\t0\t2\tGB\t英國\tGeoIP\tassets.example.org\t—\t×3  ↓ 4 MB  ↑ 85 KB\nR\t0\t1\tSG\t新加坡\t節點名稱\tsite.example.org\tSingapore 01\t×2  ↓ 2 MB  ↑ 54 KB\nR\t0\t1\tTW\t台灣\tGeoIP\tdocs.example.org\tTaipei 02\t×1  ↓ 1 MB  ↑ 17 KB\n"
+    let root=ui.key("app").child("main").child("body-8")
+    for width in [1010.0f32,1160.0f32,1512.0f32] {
+        let scene=ui.Scene.open<Msg>(576,width,748.0)
+        let sh=ui.FakeShell {}
+        for lang in [dracula.Locale.En,dracula.Locale.ZhHant,dracula.Locale.ZhHans] {
+            let s=State {lang,page:8,live:true,core_name:"mihomo"}
+            atlas_parse(mut s.atlas,data)
+            assert s.atlas.items.len()==6 && s.atlas.pins.len()==6 && s.atlas.tab==2
+            assert s.atlas.items[0].title=="api.example.org" && s.atlas.unknown==1
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let map=scene.rect_of(root.child("world")) ?? ui.Rect.zero()
+            assert map.w>760.0 && map.x+map.w<=width
+            let previous:Vec<ui.Rect>=[]
+            for i in 0u64..6u64 {
+                let box=scene.rect_of(root.child("world").index(i).child("label")) ?? ui.Rect.zero()
+                assert box.w>=80.0 && box.h>=26.0
+                assert box.x>=map.x && box.x+box.w<=map.x+map.w
+                assert box.y>=map.y && box.y+box.h<=map.y+map.h
+                for other in previous {
+                    assert box.x+box.w<=other.x || other.x+other.w<=box.x || box.y+box.h<=other.y || other.y+other.h<=box.y
+                }
+                previous.push(box)
+            }
+            let list=root.child("entries")
+            let rule=scene.rect_of(list.index(0).child("rule")) ?? ui.Rect.zero()
+            let search=scene.rect_of(list.child("filters").child("find")) ?? ui.Rect.zero()
+            assert rule.w>0.0 && rule.x+rule.w<=map.x+map.w
+            assert search.w>140.0
+        }
+    }
+}
+
+test "pinning another region keeps the live node origin and suppresses inactive routes" {
+    let a=RouteAtlas {code:"HK"}
+    atlas_parse(mut a,"H\t1\t0\t0\t2\t1\t0\t0\t2\t0\t1\t0\nP\tHK\t香港\t29420\t11230\t1\t4\t1 個節點\nP\tJP\t日本\t31970\t12570\t1\t1\t1 個節點\n")
+    assert a.pins[0].summary=="1 個節點" && atlas_has_path(a,true,0)
+    assert !atlas_has_path(a,false,0) && !atlas_has_path(a,true,2)
+}
+
+test "live maps identify the actual engine rather than assuming mihomo" {
+    for engine in ["Rust Lite","sing-box","mihomo"] {
+        let a=RouteAtlas {tab:2,status:2,total:4,engine:engine.clone()}
+        for lang in [dracula.Locale.ZhHant,dracula.Locale.En,dracula.Locale.ZhHans] {
+            assert atlas_source(a,lang).contains(engine)
+        }
+    }
+}
+
+test "map offers domain diagnostics only for hostnames" {
+    assert atlas_diagnosable("api.example.org")
+    assert !atlas_diagnosable("192.0.2.1")
+    assert !atlas_diagnosable("2001:db8::1")
+    assert !atlas_diagnosable("localhost")
+}
+
+test "map label clicks filter nodes without selecting them or revealing credentials" {
+    provide { Proxy, ui.WindowHost } {
+        action(10,0,"")
+        defer action(10,0,"")
+        let scheme="trojan"
+        action(1,0,"${scheme}://test-credential@one.example:443#JP-01\n${scheme}://test-credential@two.example:443#HK-02")
+        let until=Proxy.number(91)+5000
+        while Proxy.number(4)==1 && Proxy.number(91)<until {action(0,0,"")}
+        let s=State {}
+        let scene=ui.Scene.open<Msg>(576,1010.0,748.0)
+        let sh=ui.FakeShell {}
+        refresh(mut s)
+        send(mut scene,mut s,.Go(8))
+        assert s.atlas.total==2 && s.atlas.regions==2 && s.atlas.tab==1
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let label=ui.key("app").child("main").child("body-8").child("world").index(1).child("label")
+        assert dracula.testing.click(mut scene,mut s,label,draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        assert s.atlas.code=="HK" && s.atlas.found==1 && s.atlas.items[0].title=="HK-02"
+        send(mut scene,mut s,.AtlasQuery("JP"))
+        assert s.atlas.code.is_empty() && s.atlas.items[0].code=="JP"
+        send(mut scene,mut s,.AtlasOpen(0))
+        assert s.page==1 && s.selected==0 && !s.live && s.transfer.phase==0
+        assert s.atlas.items.is_empty() && s.atlas.pins.is_empty()
+        send(mut scene,mut s,.Go(8))
+        send(mut scene,mut s,.AtlasTab(2))
+        assert s.atlas.status==0 && s.atlas.pins.is_empty()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let toggle=ui.key("app").child("main").child("body-8").child("world").child("empty").child("message").child("actions").child("toggle")
+        assert dracula.testing.click(mut scene,mut s,toggle,draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        if s.atlas.engine=="Xray-core" {
+            assert s.observing && !s.live && !s.dns.tracked
+            send(mut scene,mut s,.Run(27))
+        } else {
+            assert s.dns.tracked && !s.live && !s.observing
+            send(mut scene,mut s,.DnsAction(4))
+        }
+        assert !s.dns.tracked && !s.live && !s.observing
+        send(mut scene,mut s,.SiteFromRequest("example.org"))
+        assert s.page==6 && s.site.host=="example.org" && !s.site.waiting && !s.live
+    }
+}
+
+
+test "app sidebar keeps four programs, map and detail actions in bounds" {
+    let data="H\t2\t2\t2\t6\t6\t0\t0\t2\t0\t1\t0\nS\t6\t0\t440\t330\nV\t6\t440 B\t330 B\nA\tAn extremely long client program.exe\t1\t200\t0\nB\t200 B\t0 B\nA\tMail\t1\t100\t100\nB\t100 B\t100 B\nA\tFinder\t1\t0\t70\nB\t0 B\t70 B\nA\t—\t3\t140\t160\nB\t140 B\t160 B\nP\tHK\t香港\t29410\t11245\t1\t1\nP\tJP\t日本\t31844\t12614\t5\t1\nR\t0\t1\tJP\t日本\tGeoIP\tapi.example.org\tTokyo 01\t×1  ↓ 200 B  ↑ 0 B\nD\tMail\tDomain\n"
+    let root=ui.key("app").child("main").child("body-8")
+    for width in [1010.0f32,1160.0f32,1512.0f32] {
+        let scene=ui.Scene.open<Msg>(576,width,748.0)
+        let sh=ui.FakeShell {}
+        for lang in [dracula.Locale.En,dracula.Locale.ZhHant,dracula.Locale.ZhHans] {
+            let s=State {lang,page:8,live:true,core_name:"Rust Lite"}
+            atlas_parse(mut s.atlas,data)
+            assert s.atlas.details[0].app=="Mail" && s.atlas.programs.len()==4
+            assert s.atlas.visible==6 && s.atlas.app_count==6
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let app=root.child("split").child("programs")
+            let panel=scene.rect_of(app) ?? ui.Rect.zero()
+            let map=scene.rect_of(root.child("split").child("world")) ?? ui.Rect.zero()
+            let bottom=scene.rect_of(app.index(3)) ?? ui.Rect.zero()
+            assert map.w>=500.0 && map.x+map.w<=panel.x
+            assert panel.w>=235.0 && panel.x+panel.w<=width && panel.h==map.h
+            assert bottom.h>40.0 && bottom.y+bottom.h<=panel.y+panel.h
+            let rule=scene.rect_of(root.child("entries").index(0).child("rule")) ?? ui.Rect.zero()
+            assert rule.w>0.0 && rule.x+rule.w<=panel.x+panel.w
+            assert dracula.testing.click(mut scene,mut s,app.index(1),draw,
+                |mut state,move msg,move cmds| atlas_click(mut state,move msg,move cmds))
+            assert s.atlas.app=="Mail"
+            assert dracula.testing.click(mut scene,mut s,app.child("all"),draw,
+                |mut state,move msg,move cmds| atlas_click(mut state,move msg,move cmds))
+            assert s.atlas.app.is_empty()
+            atlas_parse(mut s.atlas,"H\t2\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\n")
+            assert s.atlas.programs.is_empty() && s.atlas.details.is_empty() && s.atlas.app_count==0
+        }
+    }
+}
+
+
+// Keep the injected frame during the pointer test instead of polling a real core.
+priv fn atlas_click(mut s:State,move msg:Msg,move cmds:ui.Cmds<Msg>)->ui.Cmds<Msg> {
+    match move msg {
+        .AtlasApp(name)=>{atlas_select_app(mut s.atlas,move name)}
+        _=>{}
+    }
+    move cmds
+}

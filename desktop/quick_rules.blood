@@ -1,6 +1,13 @@
 namespace mimotrip
 
 struct QuickEditor {
+    binding:str=""
+    outlet:str=""
+    picking:bool=false
+    choices:Vec<Item>=[]
+    exit_start:u64=0
+    exit_count:u64=0
+    exit_query:str=""
     active: bool = false
     applying: bool = false
     id: u64 = 0
@@ -73,6 +80,7 @@ fn quick_columns(w:f32) -> u64 {
 }
 
 fn quick_form(mut v:ui.View<Msg>,s:State,w:f32) {
+    if s.quick.picking {exit_picker(mut v,s,w);return}
     if s.quick.applying {
         v.col("reconnecting",block(mut v)) {mut v =>
             heading(mut v,"refresh",t(s.lang,"正在套用分流並重新連線"),t(s.lang,"若啟動失敗，會嘗試恢復原有連線並保留草稿。"))
@@ -82,11 +90,10 @@ fn quick_form(mut v:ui.View<Msg>,s:State,w:f32) {
     let ready = !s.quick.editing && s.quick.entry.is_empty()
     let found = s.quick.matches.len()
     let columns = quick_columns(w)
-    let page = dracula.Page.at(found,quick_capacity(v.height())*columns,s.quick.start)
+    let show_exit=s.quick.route==2 && (s.count>0 || !s.quick.binding.is_empty())
+    let page = dracula.Page.at(found,quick_capacity(if show_exit {v.height()-44.0} else {v.height()})*columns,s.quick.start)
     let changing = s.quick.fallback!=s.fallback
-    let locked = s.live && (s.system || s.tun)
-    let hint = if locked {t(s.lang,"請先停止本機代理，再套用群組。")}
-        else if s.live && changing {t(s.lang,"將更改共用分流，重連時會短暫中斷。")}
+    let hint = if s.live && changing {t(s.lang,"將更改共用分流，重連時會短暫中斷。")}
         else if s.live {t(s.lang,"套用時會短暫中斷連線並切換至規則模式。")}
         else if changing {t(s.lang,"套用會同時更改所有群組共用的「其餘連線」")}
         else {t(s.lang,"套用後將切換至規則模式")}
@@ -95,10 +102,10 @@ fn quick_form(mut v:ui.View<Msg>,s:State,w:f32) {
     v.col("quick-form",ui.Box {gap:12.0}) {mut v =>
         v.row("head",ui.Box {gap:12.0,align:.Center,h:.Fixed(44.0)}) {mut v =>
             txt(mut v,"heading",if s.quick.id<s.list_count {t(s.lang,"編輯群組")} else {t(s.lang,"新增群組")},17.0,WHITE,true)
-            txt(mut v,"hint",hint,13.0,if locked {0xf6c894} else if changing {LILAC} else {SOFT},false)
+            txt(mut v,"hint",hint,13.0,if s.live {0xf6c894} else if changing {LILAC} else {SOFT},false)
             v.space()
             button(mut v,"cancel","",t(s.lang,"取消"),false,.QuickClose)
-            if ready && s.quick.count>0 && !locked && !s.busy {
+            if ready && s.quick.count>0 && !s.busy {
                 button(mut v,"commit",if s.live {"refresh"} else {"check"},if s.live {t(s.lang,"套用並重連")} else if changing {t(s.lang,"套用群組及分流")} else {t(s.lang,"套用群組")},true,.QuickCommit)
             }
         }
@@ -133,13 +140,24 @@ fn quick_form(mut v:ui.View<Msg>,s:State,w:f32) {
                 }
             }
             v.row("explain",ui.Box {align:.Center}) {mut v =>
-                txt(mut v,"scope",if s.quick.kind == 2 {t(s.lang,"以程式名稱比對，需 mihomo 或 Xray-core。")}
+                txt(mut v,"scope",if s.quick.kind == 2 {app_rule_hint(s)}
                     else if s.quick.kind == 1 {t(s.lang,"含子網域會同時比對 example.com 和 api.example.com。")}
                     else {t(s.lang,"只比對相同網域，亦可加入 IP 或 CIDR。")},12.5,MUTED,false)
                 v.space()
                 let hints: [str;4] = [t(s.lang,"本機及內網直連，其餘走代理。"),t(s.lang,"所有未命中的連線使用本機出口 IP。"),
                     t(s.lang,"未命中的連線都走代理，包括內網。"),t(s.lang,"未命中的連線都會封鎖，包括內網。")]
                 txt(mut v,"help",hints[s.quick.fallback],12.5,if changing {LILAC} else {MUTED},false)
+            }
+            if show_exit {
+                v.row("exit",ui.Box {align:.Center,gap:10.0}) {mut v =>
+                    txt(mut v,"label",dracula.tr(s.lang,"Proxy node","代理出口","代理出口"),13.0,SOFT,true)
+                    let dynamic=s.quick.binding.is_empty()
+                    let title=if dynamic {dracula.tr(s.lang,"Follow selected node","跟隨所選節點","跟随所选节点")} else {s.quick.outlet.clone()}
+                    home_fit(mut v,"choice",title,w-437.0,13.5,LILAC,true)
+                    v.space()
+                    if !dynamic {button(mut v,"follow","",dracula.tr(s.lang,"Use default","跟隨所選節點","跟随所选节点"),false,.ExitPick("",""))}
+                    if s.count>0 {button(mut v,"pick","nodes",t(s.lang,"選擇節點"),false,.ExitPage(0))}
+                }
             }
         }
         v.col("preview",ui.Box {pad:ui.Insets.xy(16.0,12.0),gap:8.0,style:panel(mut v)}) {mut v =>
@@ -215,7 +233,53 @@ fn quick_form(mut v:ui.View<Msg>,s:State,w:f32) {
     }
 }
 
-fn quick_rules(mut v:ui.View<Msg>,s:State) {
+fn app_rule_hint(s:State)->str {
+    if s.xray_only {t(s.lang,"此版 macOS 的程式規則需 Xray-core，並須關閉 TUN。")}
+    else if s.sing_only && s.by_geo {dracula.tr(s.lang,"Linux cannot combine app rules and Geo rules.","Linux 無法同時使用程式與 Geo 規則。","Linux 无法同时使用程序与 Geo 规则。")}
+    else if s.sing_only {dracula.tr(s.lang,"Linux app rules require sing-box.","Linux 程式規則需 sing-box。","Linux 程序规则需要 sing-box。")}
+    else if s.by_geo && s.tun {t(s.lang,"TUN 的 Geo 規則使用 mihomo")}
+    else if s.by_geo {t(s.lang,"Geo 規則需 mihomo 或 Xray-core。")}
+    else if s.tun {t(s.lang,"TUN 程式規則需 mihomo 或 sing-box。")}
+    else {t(s.lang,"程式名稱需完全相同。支援 mihomo、Xray-core 和 sing-box。")}
+}
+
+// Keep foreground confirmations distinct from the stopped-mode prompts.
+// Each operation has its own 16 slots, one per possible group.
+const LIVE_TOGGLE:u64=76901
+const LIVE_REMOVE:u64=76902
+const LIVE_FALLBACK:u64=76903
+const LIVE_UP:u64=76904
+
+fn group_prompt(op:u64,i:u64)->u64 {
+    5100+(op-LIVE_TOGGLE)*16+i
+}
+
+fn live_rules(s:State)->bool {
+    s.live && !s.busy && s.mode==1 && !s.preview
+}
+
+fn group_approved(s:State,op:u64,i:u64)->bool {
+    if !live_rules(s) || s.page!=5 || s.quick.active || s.share.active {return false}
+    if op<LIVE_TOGGLE || op>LIVE_UP || i>=16 || s.confirm!=group_prompt(op,i) {return false}
+    if op==LIVE_FALLBACK {return i<4 && i!=s.fallback}
+    i<s.lists.len() && (op!=LIVE_UP || i>0)
+}
+
+priv fn group_review(mut v:ui.View<Msg>,s:State,op:u64,i:u64,w:f32) {
+    let label=if op==LIVE_REMOVE {dracula.tr(s.lang,"Delete & reconnect","刪除並重連","删除并重连")}
+        else if op==LIVE_UP {dracula.tr(s.lang,"Move up & reconnect","上移並重連","上移并重连")}
+        else if s.lists[i].id>=100 {dracula.tr(s.lang,"Disable & reconnect","停用並重連","停用并重连")}
+        else {dracula.tr(s.lang,"Enable & reconnect","啟用並重連","启用并重连")}
+    v.col("review",ui.Box {w:.Fill,gap:5.0}) {mut v =>
+        home_fit(mut v,"name",s.lists[i].name,w-400.0,14.5,WHITE,true)
+        txt(mut v,"warning",dracula.tr(s.lang,"Active connections will briefly drop.","使用中的連線會短暫中斷。","正在使用的连接会短暂中断。"),12.5,0xf6c894,false)
+    }
+    button(mut v,"cancel","",t(s.lang,"取消"),false,.Confirm(0))
+    button(mut v,"apply","refresh",label,true,.RuleOp(op,i))
+}
+
+fn quick_rules(mut v:ui.View<Msg>,s:State,w:f32) {
+    let live=live_rules(s)
     v.col("lists",block(mut v)) {mut v =>
         v.row("head",ui.Box {gap:10.0,align:.Center}) {mut v =>
             caption(mut v,"rules",dracula.format_text(t(s.lang,"分流群組  ·  {0}"), ["${s.list_count}"]))
@@ -229,27 +293,40 @@ fn quick_rules(mut v:ui.View<Msg>,s:State) {
         }
         for i in 0u64..s.lists.len() {
             let enabled = s.lists[i].id >= 100
+            let review=if group_approved(s,LIVE_TOGGLE,i) {LIVE_TOGGLE}
+                else if group_approved(s,LIVE_REMOVE,i) {LIVE_REMOVE}
+                else if group_approved(s,LIVE_UP,i) {LIVE_UP} else {0u64}
+            if review!=0 {
+                v.row_ix(i,ui.Box {gap:10.0,align:.Center}) {mut v =>
+                    dot(mut v,if enabled {GREEN} else {MUTED})
+                    group_review(mut v,s,review,i,w)
+                }
+                continue
+            }
             v.row_ix(i,ui.Box {gap:10.0,align:.Center}) {mut v =>
                 dot(mut v,if enabled {GREEN} else {MUTED})
                 v.col("copy",ui.Box {w:.Fill,gap:5.0}) {mut v =>
-                    txt(mut v,"name",s.lists[i].name,14.5,if enabled {WHITE} else {MUTED},true)
-                    txt(mut v,"summary",s.lists[i].spec,12.5,SOFT,false)
+                    let title=if s.lists[i].host.is_empty() {s.lists[i].name.clone()} else {"${s.lists[i].name}  →  ${s.lists[i].host}"}
+                    let width=if s.busy || (s.live && !live) {w-405.0} else {w-550.0}
+                    home_fit(mut v,"name",title,width,14.5,if enabled {WHITE} else {MUTED},true)
+                    home_fit(mut v,"summary",s.lists[i].spec,width,12.5,SOFT,false)
                 }
                 if !s.busy {dracula.activate(mut v,dracula.format_text(t(s.lang,"編輯 {0}"), ["${s.lists[i].name}"]),.QuickOpen(i))}
                 if (s.lists[i].id%100)/10<2 && s.confirm!=5000+i {
                     button(mut v,"share","qr",dracula.tr(s.lang,"Share","分享","分享"),false,.RuleQR(i))
                 }
-                if s.live || s.busy {
+                if s.busy || (s.live && !live) {
                     if !s.busy {button(mut v,"edit","pencil",t(s.lang,"編輯"),false,.QuickOpen(i))}
                     txt(mut v,"state",if enabled {t(s.lang,"已啟用")} else {t(s.lang,"已停用")},13.0,SOFT,true)
-                } else if s.confirm == 5000+i {
+                } else if !s.live && s.confirm == 5000+i {
                     button(mut v,"cancel","",t(s.lang,"取消"),false,.Confirm(0))
                     button(mut v,"remove","",t(s.lang,"確認刪除群組"),false,.RuleOp(48,i))
                 } else {
-                    if i>0 {button(mut v,"up","",t(s.lang,"上移"),false,.RuleOp(57,i))}
+                    if i>0 {button(mut v,"up","",t(s.lang,"上移"),false,if live {.Confirm(group_prompt(LIVE_UP,i))} else {.RuleOp(57,i)})}
                     button(mut v,"edit","",t(s.lang,"編輯"),false,.QuickOpen(i))
-                    button(mut v,"delete","",t(s.lang,"移除"),false,.Confirm(5000+i))
-                    button(mut v,"toggle",if enabled {"check"} else {""},if enabled {t(s.lang,"已啟用")} else {t(s.lang,"已停用")},enabled,.RuleOp(47,i))
+                    button(mut v,"delete","",t(s.lang,"移除"),false,.Confirm(if live {group_prompt(LIVE_REMOVE,i)} else {5000+i}))
+                    button(mut v,"toggle",if enabled {"check"} else {""},if enabled {t(s.lang,"已啟用")} else {t(s.lang,"已停用")},enabled,
+                        if live {.Confirm(group_prompt(LIVE_TOGGLE,i))} else {.RuleOp(47,i)})
                 }
             }
         }
@@ -259,18 +336,21 @@ fn quick_rules(mut v:ui.View<Msg>,s:State) {
             v.space()
             let choices: [str;4] = [t(s.lang,"自動"),t(s.lang,"直連"),t(s.lang,"代理"),t(s.lang,"封鎖")]
             for i in 0u64..4u64 {
-                rule_choice(mut v,choices[i],i,s.fallback,.Confirm(if s.live || s.busy || s.fallback==i {0} else {80+i}))
+                let intent=if s.busy || s.fallback==i {0u64} else if live {group_prompt(LIVE_FALLBACK,i)} else if s.live {0u64} else {80+i}
+                rule_choice(mut v,choices[i],i,s.fallback,.Confirm(intent))
             }
         }
         let hints: [str;4] = [t(s.lang,"自動模式會直連本機及內網，其餘流量走代理。"),t(s.lang,"未命中的連線將直連，使用本機出口 IP。"),
             t(s.lang,"未命中的連線都走代理，可能影響內網服務。"),t(s.lang,"未命中的連線都會封鎖，部分服務可能無法使用。")]
-        if s.confirm>=80 && s.confirm<=83 {
-            let next = s.confirm-80
+        let target=group_prompt(LIVE_FALLBACK,0)
+        if (!s.live && !s.busy && s.confirm>=80 && s.confirm<=83) ||
+            (live && s.confirm>=target && s.confirm<target+4 && s.confirm!=target+s.fallback) {
+            let next = if live {s.confirm-target} else {s.confirm-80}
             v.row("confirm",ui.Box {gap:10.0,align:.Center}) {mut v =>
                 txt(mut v,"warning",hints[next],13.0,LILAC,true)
                 v.space()
                 button(mut v,"back","",t(s.lang,"取消"),false,.Confirm(0))
-                button(mut v,"apply","",t(s.lang,"確認切換"),true,.RuleOp(49,next))
+                button(mut v,"apply","",if live {t(s.lang,"套用並重連")} else {t(s.lang,"確認切換")},true,.RuleOp(if live {LIVE_FALLBACK} else {49},next))
             }
         } else {
             txt(mut v,"priority",dracula.format_text(t(s.lang,"手動規則 → 啟用群組 → 其餘連線   ·   {0}"), ["${hints[s.fallback]}"]),12.5,SOFT,false)

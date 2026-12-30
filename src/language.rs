@@ -1,10 +1,7 @@
 //! Desktop UI language. The IPC values match desktop/language.blood.
 //! Only the supervisor writes the preference. No profile or credentials are stored.
-use std::{
-    fs,
-    io::{self, Write},
-    path::Path,
-};
+use crate::preferences;
+use std::{io, path::Path};
 
 pub(crate) const LANGUAGE: u64 = 99001;
 
@@ -28,12 +25,12 @@ impl Language {
     }
 
     fn read(file: &Path) -> Self {
-        let Ok(bytes) = fs::read(file) else {
+        let Some(tag) = preferences::read(file) else {
             return Self::default();
         };
         [Self::Hant, Self::Hans, Self::En]
             .into_iter()
-            .find(|lang| bytes == lang.tag().as_bytes())
+            .find(|lang| tag == lang.tag())
             .unwrap_or_default()
     }
 
@@ -44,11 +41,7 @@ impl Language {
     }
 
     fn write(self, file: &Path) -> io::Result<()> {
-        let mut pending =
-            tempfile::NamedTempFile::new_in(file.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
-        pending.write_all(self.tag().as_bytes())?;
-        pending.persist(file)?;
-        Ok(())
+        preferences::write(file, self.tag())
     }
 
     pub(crate) fn save(self) -> Result<(), String> {
@@ -104,6 +97,8 @@ impl Language {
             subs: self.pick("管理訂閱…", "管理订阅…", "Manage subscriptions…"),
             hide: if cfg!(target_os = "macos") {
                 self.pick("收至選單列", "收至菜单栏", "Hide to menu bar")
+            } else if cfg!(windows) {
+                self.pick("收至系統匣", "收至系统托盘", "Hide to tray")
             } else {
                 self.pick("隱藏主視窗", "隐藏主窗口", "Hide window")
             },
@@ -182,7 +177,7 @@ mod tests {
                 }
             }
         }
-        fs::write(&file, b"unknown").unwrap();
+        std::fs::write(&file, b"unknown").unwrap();
         assert_eq!(Language::read(&file), Language::Hant);
         assert!(Language::from_index(3).is_none());
     }

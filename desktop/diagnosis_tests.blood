@@ -1,0 +1,69 @@
+namespace mimotrip
+
+test "website preview can start from a DNS row and open an unapplied rule without networking" {
+    provide { Proxy, ui.WindowHost } {
+        action(10,0,"")
+        defer action(10,0,"")
+        let s=State {}
+        let scene=ui.Scene.open<Msg>(512,1010.0,696.0)
+        let sh=ui.FakeShell {}
+        let main=ui.key("app").child("main")
+        let site=main.child("body-6").child("site")
+        refresh(mut s)
+        send(mut scene,mut s,.Go(6))
+        send(mut scene,mut s,.SiteInput("Claude.COM."))
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert dracula.testing.click(mut scene,mut s,site.child("input").child("preview"),draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        assert s.site.host=="claude.com" && !s.site.waiting && s.site.status==0 && !s.live
+        let scheme="https"
+        send(mut scene,mut s,.SiteInput("${scheme}://user@example.org/private"))
+        assert s.site.host.is_empty()
+        send(mut scene,mut s,.SiteCheck(0))
+        assert s.site.error==1 && !s.site.waiting
+        send(mut scene,mut s,.SiteCheck(5))
+        assert s.site.field.is_empty() && s.site.error==0
+        let entry="{\"request\":{\"url\":\"${scheme}://docs.example.org/private?key=abc\"},\"timings\":{\"dns\":12}}"
+        action(24,0,"{\"log\":{\"entries\":[${entry}]}}")
+        send(mut scene,mut s,.Go(9))
+        send(mut scene,mut s,.WatchTab(2))
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let check=main.child("body-9").child("watch").child("rows-2-0").index(0).child("diagnose")
+        assert dracula.testing.click(mut scene,mut s,check,draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        assert s.page==6 && s.site.field=="docs.example.org" && s.site.host==s.site.field
+        assert !s.live && !s.site.waiting && s.site.address_state==0 && s.site.status==0
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert dracula.testing.click(mut scene,mut s,site.child("prediction").child("group"),draw,
+            |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+        assert s.page==5 && s.quick.active && s.quick.rows.len()==1
+        assert s.quick.rows[0]=="docs.example.org" && s.list_count==0 && !s.site.loaded
+        send(mut scene,mut s,.Go(0))
+    }
+}
+
+test "website and IP checks fit together at minimum width across locales" {
+    let scene=ui.Scene.open<Msg>(512,1010.0,696.0)
+    let sh=ui.FakeShell {}
+    let root=ui.key("app").child("main").child("body-6").child("site")
+    let web=root.child("split").child("web")
+    let ip=root.child("split").child("ip")
+    for lang in [dracula.Locale.En,dracula.Locale.ZhHant,dracula.Locale.ZhHans] {
+        let s=State {lang,page:6,live:true,core_name:"Rust Lite"}
+        s.site=SitePanel {loaded:true,field:"claude.com",host:"claude.com",status:3,code:403,
+            response:"HTTP 403 · 117 ms",action:"Proxy",rule:"#1 DOMAIN-SUFFIX · Group · AI",
+            exit:"Tokyo",address:"203.0.•• · 37 ms",address_state:2,family:4,address_action:"Direct"}
+        scene.invalidate()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let left=scene.rect_of(web) ?? ui.Rect.zero()
+        let right=scene.rect_of(ip) ?? ui.Rect.zero()
+        let show=scene.rect_of(ip.child("actions").child("reveal")) ?? ui.Rect.zero()
+        let test_button=scene.rect_of(web.child("test")) ?? ui.Rect.zero()
+        let hint=scene.rect_of(root.child("scope")) ?? ui.Rect.zero()
+        assert left.w>260.0 && left.w==right.w && left.h==right.h && left.y==right.y
+        assert left.x+left.w<right.x && right.x+right.w<1010.0
+        assert show.w>0.0 && show.x+show.w<=right.x+right.w && show.y+show.h<=right.y+right.h
+        assert test_button.h>0.0 && test_button.y==show.y && test_button.h==show.h
+        assert hint.w>0.0 && hint.y+hint.h<696.0
+    }
+}

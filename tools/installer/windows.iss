@@ -51,3 +51,17 @@ Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 [Icons]
 Name: "{userprograms}\MimoTrip"; Filename: "{app}\MimoTrip.exe"; WorkingDir: "{app}"
 Name: "{userdesktop}\MimoTrip"; Filename: "{app}\MimoTrip.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+
+[Code]
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Key, Command: String;
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    Key := 'Software\Microsoft\Windows\CurrentVersion\Run';
+    if RegQueryStringValue(HKCU, Key, 'MimoTrip', Command) and
+       (Command = ExpandConstant('"{app}\MimoTrip.exe" --tray')) then
+      RegDeleteValue(HKCU, Key, 'MimoTrip');
+  end;
+end;

@@ -1,0 +1,239 @@
+namespace mimotrip
+
+// Tab 0 is the local listener, 1 is Xray access and 2 is resolver history.
+// Tab 3 delegates to the existing HTTPS and HAR workspaces.
+struct WatchRow { name:str, detail:str, result:str, target:str, cid:str="", app:str="", route:str="" }
+struct RequestWatch {
+    tab:u64=0
+    loaded:bool=false
+    paused:bool=false
+    client_state:u64=0
+    controller:bool=false
+    closing:str=""
+    caption:str=""
+    live:bool=false
+    observing:bool=false
+    query:str=""
+    filter:u64=0
+    rows:Vec<WatchRow>=[]
+    matches:Vec<u64>=[]
+}
+
+fn filter_watch(mut watch:RequestWatch) {
+    let query=std.text.lower(watch.query.trim())
+    watch.matches.clear()
+    for i in 0u64..watch.rows.len() {
+        let r=watch.rows[i]
+        let f=watch.filter
+        let matches=f==0 || (watch.tab==1 && ((f==1 && (r.result=="proxy" || r.result.starts_with("mimo-group-"))) || (f==2 && r.result=="direct") ||
+            (f==3 && (r.result=="block" || r.result=="reject")))) ||
+            (watch.tab==2 && ((f==1 && r.detail=="Xray") || (f==2 && r.detail=="HAR") ||
+                (f==3 && (r.result.contains("Empty") || r.result.contains("Error")))))
+        if matches && (query.is_empty() || std.text.lower(r.name).contains(query) ||
+            std.text.lower(r.detail).contains(query) || std.text.lower(r.result).contains(query) ||
+            std.text.lower(r.app).contains(query) || std.text.lower(r.route).contains(query)) {
+            watch.matches.push(i)
+        }
+    }
+}
+
+fn parse_watch(mut watch:RequestWatch,data:str) {
+    watch.rows.clear()
+    for line in data.split("\n") {
+        let parts=line.split("\t")
+        if parts.len()==7 && watch.controller {
+            watch.rows.push(WatchRow {name:parts[0].clone(),detail:parts[1].clone(),result:parts[2].clone(),target:"-",
+                cid:parts[4].clone(),app:parts[5].clone(),route:parts[6].clone()})
+        } else if parts.len()==4 && !watch.controller {
+            watch.rows.push(WatchRow {name:parts[0].clone(),detail:parts[1].clone(),result:parts[2].clone(),target:parts[3].clone()})
+        }
+    }
+    filter_watch(mut watch)
+}
+
+fn refresh_watch(mut watch:RequestWatch,live:bool,observing:bool) needs { Proxy } {
+    // Pause only the visible snapshot. Never retain it through a core stop.
+    let control=if live && watch.tab==0 {Proxy.number(76120)} else {0u64}
+    if watch.loaded && watch.paused && watch.live==live && watch.observing==observing && watch.controller==(control>0) {return}
+    watch.loaded=true
+    watch.live=live
+    watch.observing=observing
+    watch.paused=false
+    watch.controller=control>0
+    watch.closing=""
+    watch.caption=""
+    if watch.controller {
+        action(76120,0,"")
+        watch.client_state=Proxy.number(76120)
+        let rows=dracula.read_utf8(65536,65536) {mut out=>Proxy.display(76120,0,mut out)} ?? ""
+        parse_watch(mut watch,rows)
+        return
+    }
+    action(75000,if watch.tab==0 {1} else if watch.tab==1 {3} else {2},"")
+    watch.client_state=Proxy.number(75006)
+    let source=if watch.tab==2 {4u64} else {watch.tab}
+    let data=dracula.read_utf8(65536,65536) {mut out=>Proxy.display(75041,source,mut out)} ?? ""
+    parse_watch(mut watch,data)
+}
+
+fn inspector_tabs(mut v:ui.View<Msg>,s:State) {
+    let tab=if s.watch.tab<3 {s.watch.tab} else if s.debug_tab {3u64} else {4u64}
+    v.row("tabs",ui.Box {align:.Center,gap:7.0}) {mut v =>
+        rule_choice(mut v,dracula.tr(s.lang,"Connections","即時連線","实时连接"),0,tab,.WatchTab(0))
+        rule_choice(mut v,dracula.tr(s.lang,"Requests","近期請求","近期请求"),1,tab,.WatchTab(1))
+        rule_choice(mut v,"DNS",2,tab,.WatchTab(2))
+        rule_choice(mut v,t(s.lang,"即時 HTTPS"),3,tab,.DebugTab(true))
+        rule_choice(mut v,t(s.lang,"HAR 摘要"),4,tab,.DebugTab(false))
+        v.space()
+        if s.debug_on {dot(mut v,GREEN);txt(mut v,"state",t(s.lang,"埠 18089"),13.0,GREEN,true)}
+    }
+}
+
+fn managed_connections(mut v:ui.View<Msg>,s:State,w:f32) {
+    let data=s.watch
+    let closing=!data.closing.is_empty()
+    if closing {
+        v.row("confirm",ui.Box {align:.Center,gap:10.0,pad:ui.Insets.all(10.0),style:fill(mut v,0x342738,10.0)}) {mut v=>
+            txt(mut v,"title",dracula.tr(s.lang,"Disconnect?","中斷此連線？","断开此连接？"),14.0,0xffaaa8,true)
+            home_fit(mut v,"target",data.caption,w-390.0,13.0,WHITE,false)
+            v.space()
+            button(mut v,"cancel","",t(s.lang,"取消"),false,.WatchClose("",""))
+            button(mut v,"accept","",dracula.tr(s.lang,"Disconnect","中斷連線","断开连接"),true,.WatchClose(data.closing.clone(),""))
+        }
+    }
+    if data.matches.is_empty() || data.client_state==4 {
+        let message=if data.client_state==1 {dracula.tr(s.lang,"Reading connections…","正在讀取連線…","正在读取连接…")}
+            else if data.client_state==3 {dracula.tr(s.lang,"Cannot refresh ${s.core_name}. Retrying…","無法更新 ${s.core_name} 連線，正在重試…","无法更新 ${s.core_name} 连接，正在重试…")}
+            else if data.client_state==4 {dracula.tr(s.lang,"Disconnecting…","正在中斷連線…","正在断开连接…")}
+            else if data.rows.is_empty() {dracula.tr(s.lang,"No active connections","暫時沒有連線","暂无连接")}
+            else {dracula.tr(s.lang,"No matching connections","沒有符合的連線","没有匹配的连接")}
+        txt(mut v,"message",message,14.0,SOFT,false)
+        return
+    }
+    let left=(w-178.0)*0.48
+    let right=w-178.0-left
+    v.row("columns",ui.Box {h:.Fixed(30.0),gap:10.0,align:.Center,pad:ui.Insets.xy(10.0,0.0),style:fill(mut v,0x292a38,8.0)}) {mut v =>
+        v.row("a",ui.Box {w:.Fixed(left)}) {mut v=>txt(mut v,"name",if s.core_name=="Rust Lite" {dracula.tr(s.lang,"Destination · Port","目的地 · 連接埠","目标 · 端口")} else {dracula.tr(s.lang,"Destination · Process","目的地 · 程式","目标 · 进程")},12.0,SOFT,true)}
+        txt(mut v,"b",dracula.tr(s.lang,"Traffic · Rule → Outbound","流量 · 規則 → 出口","流量 · 规则 → 出口"),12.0,SOFT,true)
+    }
+    v.scroll("managed",ui.Box {h:.Fill,gap:3.0}) {mut v =>
+        for i in data.matches {
+            let row=data.rows[i]
+            let source=if row.app=="—" {row.detail.clone()} else {"${row.app} · ${row.detail}"}
+            v.row_ix(i,ui.Box {h:.Fixed(57.0),gap:10.0,align:.Center,pad:ui.Insets.xy(10.0,0.0),style:fill(mut v,if i%2==0 {0x232430} else {SURFACE},8.0)}) {mut v =>
+                v.col("a",ui.Box {w:.Fixed(left),gap:3.0}) {mut v=>
+                    home_fit(mut v,"host",row.name,left-4.0,13.0,WHITE,true)
+                    home_fit(mut v,"process",source,left-4.0,12.0,SOFT,false)
+                }
+                v.col("b",ui.Box {w:.Fixed(right),gap:3.0}) {mut v=>
+                    home_fit(mut v,"traffic",row.result,right-4.0,13.0,GREEN,true)
+                    home_fit(mut v,"outbound",row.route,right-4.0,12.0,SOFT,false)
+                }
+                v.space()
+                quick_icon(mut v,"copy","copy",t(s.lang,"複製"),.WatchCopy(row.name.clone()))
+                if !closing && !s.busy {
+                    button(mut v,"close","",dracula.tr(s.lang,"Close","中斷","断开"),false,.WatchClose(row.cid.clone(),"${row.name} · ${row.detail}"))
+                }
+            }
+        }
+    }
+}
+
+fn watch_empty(mut v:ui.View<Msg>,s:State) {
+    let clients=s.watch.tab==0
+    let dns=s.watch.tab==2
+    let filtered=!s.watch.rows.is_empty()
+    let hint=if filtered {t(s.lang,"沒有符合的請求")}
+        else if clients && !s.live {dracula.tr(s.lang,"Start the proxy to see connected apps","啟動代理後，這裏會顯示連線中的程式","启动代理后，这里会显示连接中的程序")}
+        else if clients && s.watch.client_state==3 {dracula.tr(s.lang,"Process information unavailable","未能讀取程式資料","无法读取进程信息")}
+        else if clients {dracula.tr(s.lang,"Waiting for local TCP clients","等待程式連到本機代理","等待程序连接到本地代理")}
+        else if !s.observing {dracula.tr(s.lang,"Enable Destination hosts in Settings before starting Xray","啟動 Xray 前，請在偏好設定開啟「目的地主機」","启动 Xray 前，请在偏好设置开启「目标主机」")}
+        else if !s.live {t(s.lang,"等待啟動代理")}
+        else if dns {dracula.tr(s.lang,"No Xray resolver results or HAR timings yet","未有 Xray 解析結果或 HAR 耗時","暂无 Xray 解析结果或 HAR 耗时")}
+        else {dracula.tr(s.lang,"No requests observed by Xray","未有 Xray 觀察到的請求","暂无 Xray 观察到的请求")}
+    v.col("empty",ui.Box {h:.Fill,align:.Center,justify:.Center,gap:14.0}) {mut v =>
+        mark(mut v,if clients {"link"} else {"target"},0x302c4c,LILAC)
+        txt(mut v,"hint",hint,14.0,SOFT,true)
+        v.row("actions",ui.Box {w:.Hug,gap:8.0,align:.Center}) {mut v =>
+            if filtered {
+                button(mut v,"reset","",dracula.tr(s.lang,"Reset filters","清除篩選","清除筛选"),false,.WatchFilter(9))
+            } else if clients && !s.live {
+                button(mut v,"home","home",t(s.lang,"回到總覽"),false,.Go(0))
+            } else if !clients {
+                if !s.observing {button(mut v,"settings","settings",t(s.lang,"偏好設定"),false,.Go(3))}
+                button(mut v,"har","sub",t(s.lang,"HAR 摘要"),false,.DebugTab(false))
+            }
+        }
+    }
+}
+
+fn watch_view(mut v:ui.View<Msg>,s:State,w:f32) {
+    let data=s.watch
+    let clients=data.tab==0
+    let dns=data.tab==2
+    let total=data.rows.len()
+    let found=data.matches.len()
+    let hint=if data.controller {dracula.tr(s.lang,"${s.core_name} · up to 100 connections","${s.core_name} · 最多顯示 100 筆連線","${s.core_name} · 最多显示 100 条连接")}
+        else if clients {dracula.tr(s.lang,"Local TCP clients only · up to 100","只顯示連到本機代理的 TCP 程式，最多 100 筆","仅显示连接本地代理的 TCP 程序，最多 100 条")}
+        else if dns {dracula.tr(s.lang,"64 Xray results and 32 imported HAR timings at most","最多顯示 64 筆 Xray 解析結果及 32 筆 HAR 耗時","最多显示 64 条 Xray 解析结果及 32 条 HAR 耗时")}
+        else {dracula.tr(s.lang,"Last 64 requests accepted by Xray · responses unknown","Xray 最近接收的 64 筆請求，未確認網站回應","Xray 最近接收的 64 条请求，未确认网站响应")}
+    let first=if clients {dracula.tr(s.lang,"Process","程式","程序")} else {dracula.tr(s.lang,"Host","主機","主机")}
+    let mid=if clients {dracula.tr(s.lang,"Local client","本機來源","本地来源")} else if dns {dracula.tr(s.lang,"Source","來源","来源")} else {dracula.tr(s.lang,"Type · Port","類型 · 來源埠","类型 · 来源端口")}
+    let last=if clients {dracula.tr(s.lang,"Type","類型","类型")} else if dns {dracula.tr(s.lang,"Answer · Time","回應 · 耗時","响应 · 耗时")} else {dracula.tr(s.lang,"Outbound","出口","出口")}
+    let middle=if clients {172.0f32} else if dns {80.0f32} else {127.0f32}
+    let end=if dns {153.0f32} else {94.0f32}
+    let name=w-(if clients {167.0} else {209.0})-middle-end
+    v.col("watch",ui.Box {h:.Fill,gap:11.0,pad:ui.Insets.all(18.0),style:panel(mut v)}) {mut v =>
+        v.row("head",ui.Box {h:.Fixed(BUTTON_HEIGHT),gap:10.0,align:.Center}) {mut v =>
+            dot(mut v,if data.paused {0xf6c894} else if total>0 {GREEN} else {MUTED})
+            txt(mut v,"count","${found} / ${total}",14.0,WHITE,true)
+            home_fit(mut v,"scope",hint,w-254.0,12.5,SOFT,false)
+            v.space()
+            if (total>0 || data.paused) && data.closing.is_empty() {
+                button(mut v,"pause","",if data.paused {dracula.tr(s.lang,"Resume","繼續更新","继续更新")} else {dracula.tr(s.lang,"Pause","暫停更新","暂停更新")},data.paused,.WatchPause)
+            }
+        }
+        v.row("filters",ui.Box {gap:7.0,align:.Center}) {mut v =>
+            if !clients {
+                let labels=if dns {[t(s.lang,"全部"),"Xray","HAR",dracula.tr(s.lang,"No answer","無回應","无响应")]}
+                    else {[t(s.lang,"全部"),t(s.lang,"代理"),t(s.lang,"直連"),t(s.lang,"封鎖")]}
+                for k in 0u64..4u64 {rule_choice(mut v,labels[k],k,data.filter,.WatchFilter(k))}
+            }
+            let spec=input_spec(mut v)
+            spec.h=.Fixed(BUTTON_HEIGHT)
+            let prompt=if data.controller {dracula.tr(s.lang,"Search process, host, rule or outbound","搜尋程式、主機、規則或出口","搜索进程、主机、规则或出口")}
+                else if clients {dracula.tr(s.lang,"Search process or local port","搜尋程式或本機埠","搜索进程或本地端口")} else {dracula.tr(s.lang,"Search host or result","搜尋主機或結果","搜索主机或结果")}
+            v.field("query",prompt,data.query,spec) {move text=>.WatchFind(move text)}
+            if !data.query.is_empty() {button(mut v,"clear","",t(s.lang,"清除"),false,.WatchFind(""))}
+        }
+        if data.controller {managed_connections(mut v,s,w);return}
+        v.row("columns",ui.Box {h:.Fixed(30.0),gap:10.0,align:.Center,pad:ui.Insets.xy(10.0,0.0),style:fill(mut v,0x292a38,8.0)}) {mut v =>
+            v.row("a",ui.Box {w:.Fixed(name)}) {mut v=>txt(mut v,"name",first,12.0,SOFT,true)}
+            v.row("b",ui.Box {w:.Fixed(middle)}) {mut v=>txt(mut v,"source",mid,12.0,SOFT,true)}
+            txt(mut v,"c",last,12.0,SOFT,true)
+        }
+        if found==0 {watch_empty(mut v,s)}
+        else {
+            v.scroll("rows-${data.tab}-${data.filter}",ui.Box {h:.Fill,gap:3.0}) {mut v =>
+                for i in data.matches {
+                    let row=data.rows[i]
+                    let tint=if row.result=="block" || row.result=="reject" || row.result.contains("Error") || row.result=="Empty" {0xffaaa8u32}
+                        else if row.result=="direct" || clients {GREEN} else {LILAC}
+                    v.row_ix(i,ui.Box {h:.Fixed(40.0),gap:10.0,align:.Center,pad:ui.Insets.xy(10.0,0.0),style:fill(mut v,if i%2==0 {0x232430} else {SURFACE},8.0)}) {mut v =>
+                        v.row("a",ui.Box {w:.Fixed(name)}) {mut v=>home_fit(mut v,"name",row.name,name-4.0,13.0,WHITE,true)}
+                        v.row("b",ui.Box {w:.Fixed(middle)}) {mut v=>home_fit(mut v,"detail",row.detail,middle-2.0,12.5,SOFT,false)}
+                        home_fit(mut v,"result",row.result,end,12.5,tint,true)
+                        v.space()
+                        quick_icon(mut v,"copy","copy",t(s.lang,"複製"),.WatchCopy(row.name.clone()))
+                        if row.target!="-" && !s.busy {
+                            if !clients && !row.target.contains(":") {
+                                quick_icon(mut v,"diagnose","pulse",dracula.tr(s.lang,"Preview route","預覽分流","预览分流"),.SiteFromRequest(row.target.clone()))
+                            }
+                            quick_icon(mut v,"rule","rules",t(s.lang,"新增群組"),.WatchRule(row.target.clone()))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

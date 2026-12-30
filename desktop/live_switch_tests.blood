@@ -1,0 +1,189 @@
+namespace mimotrip
+
+// Capture the messages emitted by the real controls. No proxy or network
+// actions are executed while exercising the live, TUN and system states.
+priv fn capture_live_action(mut s:State,move msg:Msg,move cmds:ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Select(i) => s.notice="select ${i}"
+        .NodeInfo(i) => s.notice="info ${i}"
+        .Mode(m) => s.notice="mode ${m}"
+        .Run(op) => s.notice="run ${op}"
+        .QuickCommit => s.notice="apply"
+        .Confirm(i) => s.confirm=i
+        .RuleOp(op,i) => s.notice="rule ${op} ${i}"
+        _ => s.notice="unexpected"
+    }
+    move cmds
+}
+
+test "live routing changes require a matching reconnect confirmation" {
+    let scene=ui.Scene.open<Msg>(640,1010.0,696.0)
+    let sh=ui.FakeShell {}
+    let panel=ui.key("app").child("main").child("body-5").child("lists")
+    let row=panel.index(1)
+    for lang in [dracula.Locale.En,dracula.Locale.ZhHant,dracula.Locale.ZhHans] {
+        let s=State {lang,live:true,mode:1,page:5,list_count:2,system:true}
+        s.lists.push(Item {id:102,name:"First",spec:"Proxy · 42",host:""})
+        s.lists.push(Item {id:102,name:"Second",spec:"Proxy · 32",host:""})
+        for op in [LIVE_TOGGLE,LIVE_REMOVE,LIVE_UP,LIVE_FALLBACK] {
+            let index=if op==LIVE_FALLBACK {3u64} else {1u64}
+            let trigger=if op==LIVE_FALLBACK {panel.child("fallback").index(index)}
+                else if op==LIVE_UP {row.child("up")}
+                else if op==LIVE_REMOVE {row.child("delete")}
+                else {row.child("toggle")}
+            let review=if op==LIVE_FALLBACK {panel.child("confirm")} else {row}
+            s.notice=""
+            s.confirm=0
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert !group_approved(s,op,index)
+            assert dracula.testing.click(mut scene,mut s,trigger,draw,capture_live_action)
+            assert s.notice.is_empty() && group_approved(s,op,index) && !group_approved(s,op,0)
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let apply=scene.rect_of(review.child("apply")) ?? ui.Rect.zero()
+            assert apply.h==BUTTON_HEIGHT && apply.x+apply.w<=1010.0
+            assert dracula.testing.click(mut scene,mut s,review.child("apply"),draw,capture_live_action)
+            assert s.notice=="rule ${op} ${index}"
+            s.busy=true
+            assert !group_approved(s,op,index)
+            s.busy=false
+            s.mode=2
+            assert !group_approved(s,op,index)
+            s.mode=1
+            assert dracula.testing.click(mut scene,mut s,review.child(if op==LIVE_FALLBACK {"back"} else {"cancel"}),draw,capture_live_action)
+            assert s.confirm==0
+        }
+    }
+}
+
+test "live Rules alone offers group switches and stopped controls keep legacy behavior" {
+    let scene=ui.Scene.open<Msg>(640,1010.0,696.0)
+    let sh=ui.FakeShell {}
+    let panel=ui.key("app").child("main").child("body-5").child("lists")
+    let row=panel.index(0)
+    let s=State {page:5,live:true,tun:true,list_count:1}
+    s.lists.push(Item {id:2,name:"Example",spec:"Proxy · 32",host:""})
+    for mode in [0u64,2u64,1u64] {
+        s.mode=mode
+        s.busy=mode==1
+        scene.invalidate()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert scene.rect_of(row.child("share")) is .Some(_)
+        assert scene.rect_of(row.child("toggle")) is .None
+        assert scene.rect_of(row.child("delete")) is .None
+    }
+    s.busy=false
+    scene.invalidate()
+    let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+    assert dracula.testing.click(mut scene,mut s,row.child("toggle"),draw,capture_live_action)
+    assert group_approved(s,LIVE_TOGGLE,0) && s.notice.is_empty()
+    s.live=false
+    assert !group_approved(s,LIVE_TOGGLE,0)
+    scene.invalidate()
+    let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+    assert scene.rect_of(row.child("apply")) is .None
+    assert dracula.testing.click(mut scene,mut s,row.child("toggle"),draw,capture_live_action)
+    assert s.notice=="rule 47 0"
+}
+
+test "live node rows preserve sharing and switch only by explicit source id" {
+    let scene=ui.Scene.open<Msg>(640,1010.0,696.0)
+    let sh=ui.FakeShell {}
+    let list=ui.key("app").child("main").child("body-1").child("list")
+    let row=list.index(11)
+    for compact in [false,true] {
+        for lang in [dracula.Locale.En,dracula.Locale.ZhHant,dracula.Locale.ZhHans] {
+            let s=State {page:1,lang,compact_nodes:compact,live:true,selected:4,count:13,total:2,field:"edge"}
+            s.items.push(Item {id:11,name:"Edge 11",host:"edge11.test:443",spec:"VLESS · REALITY"})
+            s.items.push(Item {id:4,name:"Edge 4",host:"edge4.test:443",spec:"VLESS · REALITY"})
+            s.health.downloads=1
+            s.health.labels.push("123 ms")
+            s.health.rates.push("86.46 Mbps")
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            let share=scene.rect_of(row.child("share")) ?? ui.Rect.zero()
+            let change=scene.rect_of(row.child("switch")) ?? ui.Rect.zero()
+            assert share.w>0.0 && share.x+share.w<change.x && change.x+change.w<=1010.0
+            assert scene.rect_of(row.child("edit")) is .None
+            assert dracula.testing.click(mut scene,mut s,list.index(4).child("switch"),draw,capture_live_action)
+            assert s.notice.is_empty()
+            assert dracula.testing.click(mut scene,mut s,row.child("select"),draw,capture_live_action)
+            assert s.notice=="info 11"
+            assert dracula.testing.click(mut scene,mut s,row.child("switch"),draw,capture_live_action)
+            assert s.notice=="select 11" && s.selected==4 && s.field=="edge"
+            s.busy=true
+            scene.invalidate()
+            let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert scene.rect_of(row.child("switch")) is .None
+            assert dracula.testing.click(mut scene,mut s,row.child("share"),draw,capture_live_action)
+            assert s.notice=="info 11"
+        }
+    }
+}
+
+test "dashboard live switch guards mode and offers cancel only during checks" {
+    let scene=ui.Scene.open<Msg>(640,1160.0,850.0)
+    let sh=ui.FakeShell {}
+    let main=ui.key("app").child("main")
+    let mode=main.child("controls").child("modes").index(1)
+    let cancel=main.child("top").child("cancel-switch")
+    let row=main.child("bottom").child("policy").child("nodes").index(11)
+    let s=State {live:true,selected:4,count:13,total:13,mode:2,tray:true}
+    s.home.pane=1
+    s.items.push(Item {id:11,name:"Edge 11",host:"edge11.test:443",spec:"VLESS"})
+    let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+    assert dracula.testing.click(mut scene,mut s,row.child("select"),draw,capture_live_action)
+    assert s.notice=="info 11"
+    assert dracula.testing.click(mut scene,mut s,row.child("switch"),draw,capture_live_action)
+    assert s.notice=="select 11" && s.mode==2
+    assert dracula.testing.click(mut scene,mut s,mode,draw,capture_live_action)
+    assert s.notice=="mode 1" && s.mode==2
+    s.busy=true
+    s.switching=true
+    s.checking_switch=true
+    s.notice=""
+    scene.invalidate()
+    let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+    assert scene.rect_of(row.child("switch")) is .None
+    assert dracula.testing.click(mut scene,mut s,mode,draw,capture_live_action)
+    assert s.notice.is_empty()
+    assert dracula.testing.click(mut scene,mut s,cancel,draw,capture_live_action)
+    assert s.notice=="run 76900"
+    s.checking_switch=false
+    scene.invalidate()
+    let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+    assert scene.rect_of(cancel) is .None
+}
+
+test "Direct mode explains whether picking a node needs an outbound check" {
+    for lang in [dracula.Locale.En,dracula.Locale.ZhHant,dracula.Locale.ZhHans] {
+        let s=State {lang,live:true,mode:2,page:1}
+        assert !switching_hint(s).contains("www.gstatic.com")
+        s.app_overrides=true
+        assert switching_hint(s).contains("www.gstatic.com")
+        s.app_overrides=false
+        s.page=0
+        assert switching_hint(s).contains("www.gstatic.com")
+    }
+}
+
+test "live group apply stays explicit for system and TUN and cannot run twice" {
+    let scene=ui.Scene.open<Msg>(640,1010.0,696.0)
+    let sh=ui.FakeShell {}
+    let head=ui.key("app").child("main").child("body-5").child("quick-form").child("head")
+    for tun in [false,true] {
+        let s=State {page:5,live:true,system:!tun,tun,lang:dracula.Locale.En}
+        s.quick=QuickEditor {active:true,name:"Example",count:1,rows:["example.test"],matches:[0u64]}
+        scene.invalidate()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let commit=scene.rect_of(head.child("commit")) ?? ui.Rect.zero()
+        assert commit.h==BUTTON_HEIGHT && commit.x+commit.w<=1010.0
+        assert dracula.testing.click(mut scene,mut s,head.child("commit"),draw,capture_live_action)
+        assert s.notice=="apply"
+        s.busy=true
+        scene.invalidate()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert scene.rect_of(head.child("commit")) is .None
+    }
+}

@@ -1,5 +1,78 @@
 namespace mimotrip
 
+// Being connected and having a meter do not mean a sample has arrived.
+// Never turn an unavailable sample into a measured zero.
+@derive(Copy, Eq)
+enum TrafficState { Off, Stopped, Missing, Starting, Failed, Idle, Active }
+
+fn traffic_state(s:State) -> TrafficState {
+    if !s.metered {return .Off}
+    if !s.live {return .Stopped}
+    if !s.measuring {return .Missing}
+    if s.meter_status==0 {return .Starting}
+    if s.meter_status!=1 {return .Failed}
+    if s.up_total=="0 B" && s.down_total=="0 B" {return .Idle}
+    .Active
+}
+
+fn traffic_label(l:dracula.Locale,state:TrafficState) -> str {
+    match state {
+        .Off => t(l,"流量統計未開啟")
+        .Stopped => t(l,"未連線")
+        .Missing => t(l,"統計暫不可用")
+        .Starting => dracula.tr(l,"First sample pending","等候首次讀數","等待首次读数")
+        .Failed => dracula.tr(l,"Sampling failed","讀取流量失敗","读取流量失败")
+        .Idle => dracula.tr(l,"Waiting for traffic","等候代理流量","等待代理流量")
+        .Active => dracula.tr(l,"Live traffic","即時流量","实时流量")
+    }
+}
+
+fn traffic_hint(s:State,state:TrafficState) -> str {
+    let l=s.lang
+    match state {
+        .Off => if s.live {dracula.tr(l,"Stop the proxy before enabling traffic stats.","請先停止代理，再開啟流量統計。","请先停止代理，再开启流量统计。")}
+            else {dracula.tr(l,"Enable traffic stats in Preferences to see live charts.","在偏好設定開啟流量統計，即可查看即時圖表。","在偏好设置开启流量统计，即可查看实时图表。")}
+        .Stopped => dracula.tr(l,"Start the proxy to see live traffic.","啟動代理後即可查看即時流量。","启动代理后即可查看实时流量。")
+        .Missing => dracula.tr(l,"No traffic meter is available for this session.","本次連線未能啟動流量統計。","本次连接未能启动流量统计。")
+        .Starting => dracula.tr(l,"Waiting for a reading from the running core.","正在等候核心傳回首筆流量數據。","正在等待核心返回首笔流量数据。")
+        .Failed => dracula.tr(l,"Retrying automatically. Rates are unavailable until the next reading.","正在自動重試，收到新讀數後會恢復顯示速率。","正在自动重试，收到新读数后会恢复显示速率。")
+        .Idle => if !s.system && !s.tun {
+            let address="127.0.0.1:${s.port}"
+            dracula.tr(l,"Set your app’s HTTP or SOCKS5 proxy to ${address}.","請在應用程式將 HTTP 或 SOCKS5 代理設為 ${address}。","请在应用程序将 HTTP 或 SOCKS5 代理设为 ${address}。")
+        } else {dracula.tr(l,"No traffic has passed through the proxy yet.","尚未有流量通過代理。","尚未有流量通过代理。")}
+        .Active => ""
+    }
+}
+
+fn traffic_quiet(s:State) -> bool {
+    if traffic_state(s)!=.Active || s.up_plot.len()!=32 || s.down_plot.len()!=32 {return false}
+    for value in s.up_plot {if value>0 {return false}}
+    for value in s.down_plot {if value>0 {return false}}
+    true
+}
+
+fn traffic_header(mut v:ui.View<Msg>,s:State,state:TrafficState) {
+    let quiet=traffic_quiet(s)
+    let tint=if quiet {SOFT} else if state==.Active {GREEN} else if state==.Failed || state==.Missing {0xffaaaa} else {LILAC}
+    v.row("status",ui.Box {align:.Center,gap:12.0}) {mut v =>
+        v.col("copy",ui.Box {w:.Fill,gap:5.0}) {mut v =>
+            v.row("title",ui.Box {align:.Center,gap:8.0}) {mut v =>
+                dot(mut v,tint)
+                let label=if quiet {dracula.tr(s.lang,"No traffic in the last ~32s","最近約 32 秒沒有流量","最近约 32 秒没有流量")} else {traffic_label(s.lang,state)}
+                txt(mut v,"state",label,15.0,WHITE,true)
+                if s.live {txt(mut v,"engine",s.core_name,13.0,SOFT,false)}
+            }
+            if state!=.Active {
+                let st=v.style(ui.Style {color:.Some(rgb(SOFT)),font:ui.Font.sized(13.0,ui.FACE_REGULAR)})
+                v.text_box("hint",traffic_hint(s,state),.Fill,.Hug,st)
+            }
+        }
+        if state==.Idle && !s.system && !s.tun {
+            button(mut v,"address","copy",t(s.lang,"複製位址"),false,.Copy)
+        } else {button(mut v,"open","settings",t(s.lang,"統計設定"),false,.Go(3))}
+    }
+}
+
 fn summary_metric(mut v:ui.View<Msg>, key:str, title:str, value:str, accent:u32) {
     v.col(key,ui.Box {gap:6.0}) {mut v =>
         txt(mut v,"caption",title,12.5,SOFT,false)
@@ -8,8 +81,10 @@ fn summary_metric(mut v:ui.View<Msg>, key:str, title:str, value:str, accent:u32)
 }
 
 fn trends(mut v: ui.View<Msg>,s: State,w:f32) {
-    let active = s.measuring
+    let state=traffic_state(s)
+    let active=state==.Active || state==.Idle
     v.col("chart",block(mut v)) {mut v =>
+        traffic_header(mut v,s,state)
         v.row("stats",ui.Box {gap:10.0}) {mut v =>
             summary_metric(mut v,"up",t(s.lang,"↑  上傳速率"),if active {"${s.up}/s"} else {"—"},LILAC)
             summary_metric(mut v,"down",t(s.lang,"↓  下載速率"),if active {"${s.down}/s"} else {"—"},GREEN)
@@ -18,9 +93,8 @@ fn trends(mut v: ui.View<Msg>,s: State,w:f32) {
         }
         divider(mut v,"line")
         let span = w-52.0
-        let colors = dracula.BarColors { upper: rgb(LILAC), lower: rgb(GREEN), track: rgb(0x272935), axis: rgb(SURFACE) }
-        dracula.mirrored_bars(mut v, "mirror", ui.Size { w: span, h: 175.0 },
-            s.up_plot.view_of(), s.down_plot.view_of(), colors, 32, active)
+        traffic_bars(mut v, "mirror", ui.Size { w: span, h: 175.0 },
+            s.up_plot.view_of(), s.down_plot.view_of(), 32, active)
         v.row("axis",ui.Box {gap:14.0,align:.Center}) {mut v =>
             txt(mut v,"past",t(s.lang,"約 32 秒前"),12.5,MUTED,false)
             v.space()
@@ -28,11 +102,13 @@ fn trends(mut v: ui.View<Msg>,s: State,w:f32) {
                 txt(mut v,"peaks",t(s.lang,"本次峰值"),12.5,SOFT,false)
                 txt(mut v,"a","↑ ${s.up_peak}/s",13.0,LILAC,true)
                 txt(mut v,"b","↓ ${s.down_peak}/s",13.0,GREEN,true)
-            } else {txt(mut v,"waiting",t(s.lang,"等待流量統計"),13.0,SOFT,false)}
+            }
             v.space()
             txt(mut v,"now",t(s.lang,"現在"),12.5,MUTED,false)
         }
     }
+    usage_card(mut v,s,w)
+    if !active {return}
     v.col("intensity",block(mut v)) {mut v =>
         v.row("title",ui.Box {gap:12.0,align:.Center}) {mut v =>
             caption(mut v,"bars",t(s.lang,"活動熱度"))
@@ -55,63 +131,12 @@ fn trends(mut v: ui.View<Msg>,s: State,w:f32) {
                 c.line(pt(x+7.0,y),pt(x+dx-7.0,y),ui.canvas.StrokeStyle {width:11.0,ink:rgb(color),caps:ui.CAP_ROUND})
             }
         }
-        v.row("legend",ui.Box {gap:10.0,align:.Center}) {mut v =>
-            let hint = if !s.metered {t(s.lang,"流量統計未開啟")}
-                else if active {t(s.lang,"最近約 160 秒，由左至右，最新一筆在右下角。")}
-                else if s.live && s.core_name=="Xray-core" {t(s.lang,"統計暫不可用")}
-                else {t(s.lang,"使用 Xray-core 時開始統計，其他核心不提供流量資料。")}
-            txt(mut v,"info",hint,13.0,SOFT,false)
-            v.space()
-            button(mut v,"open","settings",t(s.lang,"統計設定"),false,.Go(3))
-        }
-    }
-}
-
-fn location(mut v:ui.View<Msg>,lang:dracula.Locale,first:bool,selected:u64) {
-    let codes:[str;12] = ["TW","HK","JP","SG","US","GB","DE","AU","IN","CA","CN","KR"]
-    v.row(if first {"origin"} else {"exit"},ui.Box {align:.Center,gap:6.0}) {mut v =>
-        let tint = if first {LILAC} else {GREEN}
-        dot(mut v,tint)
-        txt(mut v,"label",if first {t(lang,"起點   ")} else {t(lang,"終點   ")},13.0,WHITE,true)
-        for i in 0u64..12u64 {
-            let active = selected==i
-            let style = v.style(ui.Style {radius:9.0,bg:.Some(rgb(if active {tint} else {0x292b38})),hover_bg:.Some(rgb(if active {tint} else {0x41425a}))})
-            v.row_ix(i,ui.Box {h:.Fixed(35.0),align:.Center,justify:.Center,style}) {mut v =>
-                txt(mut v,"code",codes[i],13.0,if active {INK} else {SOFT},true)
-            }
-            dracula.activate(mut v, codes[i], .Location(first,i), .Radio(active))
-        }
-    }
-}
-
-fn routes(mut v:ui.View<Msg>,s:State,w:f32) {
-    let codes:[str;12] = ["TW","HK","JP","SG","US","GB","DE","AU","IN","CA","CN","KR"]
-    let cities:[str;12] = [t(s.lang,"台北"),t(s.lang,"香港"),t(s.lang,"東京"),t(s.lang,"新加坡"),t(s.lang,"舊金山"),t(s.lang,"倫敦"),t(s.lang,"法蘭克福"),t(s.lang,"雪梨"),t(s.lang,"孟買"),t(s.lang,"多倫多"),t(s.lang,"上海"),t(s.lang,"首爾")]
-    world(mut v,w,codes[s.a],codes[s.b])
-    v.col("pins",block(mut v)) {mut v =>
-        v.row("top",ui.Box {gap:12.0,align:.Center}) {mut v =>
-            caption(mut v,"map","${cities[s.a]}   →   ${cities[s.b]}")
-            v.space()
-            txt(mut v,"hint",t(s.lang,"手動路線示意，未查詢 IP 位置，不會改變代理節點。"),12.5,SOFT,false)
-        }
-        location(mut v,s.lang,true,s.a)
-        location(mut v,s.lang,false,s.b)
-    }
-    v.row("metrics",ui.Box {align:.Center,pad:ui.Insets.xy(20.0,10.0),style:panel(mut v)}) {mut v =>
-        txt(mut v,"proxy",if s.count>0 {dracula.format_text(t(s.lang,"實際節點   {0}"), ["${s.title}"])} else {t(s.lang,"尚未選取節點")},14.0,WHITE,true)
-        v.space()
-        if s.count>0 {button(mut v,"test","pulse",s.latency,false,.Run(5))}
-        button(mut v,"node","nodes",t(s.lang,"選擇節點"),false,.Go(1))
+        txt(mut v,"info",t(s.lang,"最近約 160 秒，由左至右，最新一筆在右下角。"),13.0,SOFT,false)
     }
 }
 
 fn inspector(mut v:ui.View<Msg>,s:State) {
-    v.row("tabs",ui.Box {align:.Center,gap:10.0}) {mut v =>
-        button(mut v,"live","pulse",t(s.lang,"即時 HTTPS"),s.debug_tab,.DebugTab(true))
-        button(mut v,"har","sub",t(s.lang,"HAR 摘要"),!s.debug_tab,.DebugTab(false))
-        v.space()
-        if s.debug_on { dot(mut v,GREEN); txt(mut v,"state",t(s.lang,"埠 18089"),13.0,GREEN,true) }
-    }
+    inspector_tabs(mut v,s)
     if s.debug_tab {live_inspector(mut v,s);return}
     v.col("intro",block(mut v)) {mut v =>
         v.row("read",ui.Box {gap:10.0,align:.Center}) {mut v =>

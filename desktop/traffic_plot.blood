@@ -1,0 +1,57 @@
+namespace mimotrip
+
+// A round line cap extends past both endpoints by half its width. Build
+// each bar *inside* its measured rectangle, rounding only the outer edge.
+// The 4 pt space at the axis belongs to neither direction.
+fn traffic_rect(size:ui.Size,count:u64,index:u64,ratio:f32,upper:bool) -> ui.Rect {
+    if index>=count || size.w<=0.0 || size.h<=12.0 {return ui.Rect.zero()}
+    let step=size.w/count.to_f32()
+    let width=std.f32.min(28.0,step*0.6)
+    let mid=size.h*0.5
+    let length=(mid-6.0)*ui.clamp01(ratio)
+    let y=if upper {mid-2.0-length} else {mid+2.0}
+    ui.Rect.new((index.to_f32()+0.5)*step-width*0.5,y,width,length)
+}
+
+fn traffic_column(mut c:ui.canvas.Ctx,r:ui.Rect,ink:ui.Color,top:bool,bottom:bool) {
+    if r.h<=0.0 || r.w<=0.0 {return}
+    let radius=std.f32.min(5.0,std.f32.min(r.w*0.3,r.h*0.5))
+    let x=r.x+r.w*0.5
+    let y0=if top {r.y+radius} else {r.y}
+    let y1=if bottom {r.y+r.h-radius} else {r.y+r.h}
+    // A subpixel value may round both endpoints to one coordinate.
+    if y1>y0 {c.line(pt(x,y0),pt(x,y1),ui.canvas.StrokeStyle {width:r.w,ink})}
+    let cap=ui.canvas.StrokeStyle {width:radius*2.0,ink,caps:ui.CAP_ROUND}
+    let left=r.x+radius
+    let right=r.x+r.w-radius
+    if top {c.line(pt(left,y0),pt(right,y0),cap)}
+    if bottom {c.line(pt(left,y1),pt(right,y1),cap)}
+}
+
+fn paint_traffic(mut c:ui.canvas.Ctx,up:[u64],down:[u64],count:u64,active:bool) {
+    // Three guide strokes and up to two per direction, plus the axis.
+    if count==0 || count>(ui.canvas.CTX_STROKES-1)/7 {return}
+    let size=ui.Size {w:c.bounds.w,h:c.bounds.h}
+    if size.w<=0.0 || size.h<=12.0 {return}
+    let ready=active && up.len==count && down.len==count
+    let peak=1u64
+    if ready {
+        for value in up {if value>peak {peak=value}}
+        for value in down {if value>peak {peak=value}}
+    }
+    for i in 0u64..count {
+        let guide=traffic_rect(size,count,i,1.0,true)
+        traffic_column(mut c,ui.Rect.new(guide.x,guide.y,guide.w,size.h-2.0*guide.y),rgb(0x292b38),true,true)
+        if !ready {continue}
+        let upper=traffic_rect(size,count,i,up[i].to_f32()/peak.to_f32(),true)
+        let lower=traffic_rect(size,count,i,down[i].to_f32()/peak.to_f32(),false)
+        traffic_column(mut c,upper,rgb(LILAC),true,false)
+        traffic_column(mut c,lower,rgb(GREEN),false,true)
+    }
+    let mid=size.h*0.5
+    c.line(pt(0.0,mid),pt(size.w,mid),ui.canvas.StrokeStyle {width:4.0,ink:rgb(SURFACE)})
+}
+
+fn traffic_bars(mut v:ui.View<Msg>,key:str,size:ui.Size,up:[u64],down:[u64],count:u64,active:bool) {
+    v.canvas_static(key,size) {mut c => paint_traffic(mut c,up,down,count,active)}
+}

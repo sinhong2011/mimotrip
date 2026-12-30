@@ -1,0 +1,50 @@
+namespace mimotrip
+
+test "node ordering spans pages and locate restores the actual selection" {
+    provide { Proxy, ui.WindowHost } {
+        let scene = ui.Scene.open<Msg>(256,1010.0,696.0)
+        let sh = ui.FakeShell {}
+        action(10,0,"")
+        defer action(10,0,"")
+        let vless="vless"
+        let trojan="trojan"
+        action(1,0,"${vless}://sample@one.test:443#Zulu\n${trojan}://sample@two.test:443?sni=edge.test#beta\n${vless}://sample@three.test:443#Delta\n${vless}://sample@four.test:443#Echo\n${vless}://sample@five.test:443#Foxtrot\n${vless}://sample@six.test:443#Golf\n${trojan}://sample@seven.test:443?sni=edge.test#alpha")
+        let deadline = Proxy.number(91)+5000
+        while Proxy.number(4)==1 && Proxy.number(91)<deadline {action(0,0,"")}
+        let body = ui.key("app").child("main").child("body-1")
+        let filters = body.child("filters")
+        for lang in [dracula.Locale.En,dracula.Locale.ZhHant,dracula.Locale.ZhHans] {
+            let s = State {lang}
+            refresh(mut s)
+            send(mut scene,mut s,.Go(1))
+            assert s.selected==0 && s.total==7 && s.items[0].id==0
+            scene.invalidate()
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert dracula.testing.click(mut scene,mut s,filters.index(1),draw,
+                |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+            assert s.node_order==1 && s.items[0].id==6 && s.items[1].id==1 && s.selected==0
+            send(mut scene,mut s,.Page(6))
+            assert s.items.len()==1 && s.items[0].id==0
+            send(mut scene,mut s,.Edit("TLS"))
+            assert s.offset==0 && s.total==2 && s.items[0].id==6 && s.selected==0
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert dracula.testing.click(mut scene,mut s,filters.index(2),draw,
+                |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+            assert s.node_order==2 && s.items[0].id==1 && s.items[1].id==6
+            send(mut scene,mut s,.Edit("not-found"))
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert s.items.len()==0 && scene.rect_of(body.child("list").child("empty")) is .Some(_)
+            let field = scene.rect_of(filters.child("query")) ?? ui.Rect.zero()
+            let protocol = scene.rect_of(filters.index(2)) ?? ui.Rect.zero()
+            assert field.w>=200.0 && protocol.x+protocol.w<=1010.0
+            assert dracula.testing.click(mut scene,mut s,filters.child("clear"),draw,
+                |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+            assert s.field.is_empty() && s.total==7 && s.items[0].id==1 && s.node_order==2
+            send(mut scene,mut s,.NodeOrder(1))
+            let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert dracula.testing.click(mut scene,mut s,body.child("list").child("caption").child("locate"),draw,
+                |mut state,move msg,move cmds| on(mut state,move msg,move cmds))
+            assert s.page==1 && s.node_order==0 && s.selected==0 && s.items[0].id==0 && s.total==7
+        }
+    }
+}

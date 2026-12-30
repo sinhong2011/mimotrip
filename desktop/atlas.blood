@@ -1,0 +1,331 @@
+namespace mimotrip
+
+struct AtlasPin {
+    code:str
+    name:str
+    lon:f32
+    lat:f32
+    count:u64
+    tint:u64
+    summary:str=""
+}
+struct AtlasItem {
+    id:u64
+    action:u64
+    code:str
+    place:str
+    via:str
+    title:str
+    exit:str
+    info:str
+}
+struct AtlasProgram {
+    name:str
+    count:u64
+    down:u64
+    up:u64
+    received:str
+    sent:str
+}
+struct AtlasDetail {
+    app:str
+    rule:str
+}
+struct RouteAtlas {
+    programs:Vec<AtlasProgram>=[]
+    details:Vec<AtlasDetail>=[]
+    app_count:u64=0
+    app_start:u64=0
+    app:str=""
+    visible:u64=0
+    received:str=""
+    sent:str=""
+    tab:u64=0
+    status:u64=0
+    geo:u64=0
+    total:u64=0
+    proxy:u64=0
+    direct:u64=0
+    denied:u64=0
+    regions:u64=0
+    unknown:u64=0
+    found:u64=0
+    start:u64=0
+    scope:u64=0
+    query:str=""
+    code:str=""
+    engine:str=""
+    paused:bool=false
+    pins:Vec<AtlasPin>=[]
+    items:Vec<AtlasItem>=[]
+}
+
+fn atlas_num(value:str) -> u64 {
+    (try std.num.parse_u64(value)).ok() ?? 0
+}
+
+fn atlas_diagnosable(host:str) -> bool {
+    if host.contains(":") || !host.contains(".") {return false}
+    let parts=host.split(".")
+    if (try std.num.parse_u64(parts[parts.len()-1])).ok() is .Some(_) {return false}
+    return true
+}
+
+fn atlas_parse(mut a:RouteAtlas,text:str) {
+    a.pins.clear()
+    a.items.clear()
+    a.details.clear()
+    a.programs.clear()
+    a.app_count=0
+    a.visible=0
+    a.received=""
+    a.sent=""
+    let name=""
+    let count=0u64
+    let down=0u64
+    let up=0u64
+    for line in text.split("\n") {
+        let f=line.split("\t")
+        if f.len()==12 && f[0]=="H" {
+            a.tab=atlas_num(f[1])
+            a.status=atlas_num(f[2])
+            a.geo=atlas_num(f[3])
+            a.total=atlas_num(f[4])
+            a.proxy=atlas_num(f[5])
+            a.direct=atlas_num(f[6])
+            a.denied=atlas_num(f[7])
+            a.regions=atlas_num(f[8])
+            a.unknown=atlas_num(f[9])
+            a.found=atlas_num(f[10])
+            a.start=atlas_num(f[11])
+        } else if f.len()==5 && f[0]=="S" {
+            a.app_count=atlas_num(f[1])
+            a.app_start=atlas_num(f[2])
+        } else if f.len()==4 && f[0]=="V" {
+            a.visible=atlas_num(f[1])
+            a.received=f[2].clone()
+            a.sent=f[3].clone()
+        } else if f.len()==5 && f[0]=="A" {
+            name=f[1].clone()
+            count=atlas_num(f[2])
+            down=atlas_num(f[3])
+            up=atlas_num(f[4])
+        } else if f.len()==3 && f[0]=="B" && !name.is_empty() && a.programs.len()<4 {
+            a.programs.push(AtlasProgram {name:name.clone(),count,down,up,received:f[1].clone(),sent:f[2].clone()})
+            name=""
+        } else if f.len()==3 && f[0]=="D" && a.details.len()<a.items.len() {
+            a.details.push(AtlasDetail {app:f[1].clone(),rule:f[2].clone()})
+        } else if (f.len()==8 || f.len()==7) && f[0]=="P" && a.pins.len()<12 {
+            a.pins.push(AtlasPin {code:f[1].clone(),name:f[2].clone(),
+                lon:atlas_num(f[3]).to_f32()/100.0-180.0,lat:atlas_num(f[4]).to_f32()/100.0-90.0,
+                count:atlas_num(f[5]),tint:atlas_num(f[6]),summary:if f.len()==8 {f[7].clone()} else {""}})
+        } else if f.len()==9 && f[0]=="R" && a.items.len()<6 {
+            a.items.push(AtlasItem {id:atlas_num(f[1]),action:atlas_num(f[2]),code:f[3].clone(),
+                place:f[4].clone(),via:f[5].clone(),title:f[6].clone(),exit:f[7].clone(),info:f[8].clone()})
+        }
+    }
+}
+
+fn refresh_atlas(mut a:RouteAtlas,live:bool,engine:str) needs { Proxy } {
+    if !live || engine!=a.engine {
+        a.paused=false
+        a.app=""
+        a.app_start=0
+    }
+    a.engine=engine.clone()
+    let query=a.query.replace("\t"," ")
+    action(76600,if a.paused {4} else {a.tab},"${a.scope}\t${a.start}\t${a.code}\t${query}\t${a.app}\t${a.app_start}")
+    let data=dracula.read_utf8(24576,24576) {mut out => Proxy.display(76600,0,mut out)} ?? ""
+    atlas_parse(mut a,data)
+    if !live && a.tab==2 {a.engine=read(76602,0)}
+}
+
+fn atlas_color(kind:u64)->u32 {
+    if kind==1 {0xb2a7ff} else if kind==2 {GREEN} else if kind==3 {0xff9588} else if kind==4 {0x8dbdff} else if kind==6 {0xffc583} else {MUTED}
+}
+
+fn atlas_action(lang:dracula.Locale,kind:u64,tab:u64)->str {
+    if tab==1 {
+        if kind==1 {dracula.tr(lang,"Selected","已選擇","已选择")} else {dracula.tr(lang,"Node","節點","节点")}
+    } else if kind==1 {t(lang,"代理")} else if kind==2 {t(lang,"直連")} else if kind==3 {t(lang,"封鎖")}
+    else if kind==5 {dracula.tr(lang,"Disabled","已停用","已停用")} else {dracula.tr(lang,"Unknown","未確認","未确认")}
+}
+
+fn atlas_source(a:RouteAtlas,l:dracula.Locale) -> str {
+    if a.tab==1 {dracula.tr(l,"Node locations · ${a.total} nodes","節點位置 · 共 ${a.total} 個","节点位置 · 共 ${a.total} 个")}
+    else if a.tab==3 {dracula.tr(l,"Group settings · ${a.total} groups","群組設定 · 共 ${a.total} 組","分组设置 · 共 ${a.total} 组")}
+    else if a.paused {dracula.tr(l,"Snapshot paused","已暫停更新","已暂停更新")}
+    else if a.status==1 {dracula.tr(l,"Xray · Last ${a.total} requests","Xray · 最近 ${a.total} 筆請求","Xray · 最近 ${a.total} 个请求")}
+    else if a.status==2 {dracula.tr(l,"${a.engine} · ${a.total} connections","${a.engine} · ${a.total} 條連線","${a.engine} · ${a.total} 条连接")}
+    else {dracula.tr(l,"No observations","未有連線資料","暂无连接数据")}
+}
+
+fn atlas_reason(a:RouteAtlas,l:dracula.Locale)->str {
+    if !a.app.is_empty() || !a.query.is_empty() || a.scope!=0 {dracula.tr(l,"No matching results","找不到符合條件的項目","找不到匹配项")}
+    else if a.tab==1 {dracula.tr(l,"Import nodes to see their regions","匯入節點後即可查看地區分佈","导入节点后即可查看地区分布")}
+    else if a.tab==3 {dracula.tr(l,"No routing groups yet","尚未建立分流群組","尚未建立分流组")}
+    else if a.status==3 {dracula.tr(l,"Enable Destinations before starting Xray","啟動 Xray 前，先開啟「目的地主機」","启动 Xray 前，先开启「目标主机」")}
+    else if a.status==4 {dracula.tr(l,"Stop ${a.engine} to enable connection tracking","停止 ${a.engine} 後可開啟連線管理","停止 ${a.engine} 后可开启连接管理")}
+    else if a.status==6 {dracula.tr(l,"Cannot refresh ${a.engine} connections","無法更新 ${a.engine} 連線","无法更新 ${a.engine} 连接")}
+    else if a.status==0 {dracula.tr(l,"View connections on the map","在地圖上查看連線","在地图上查看连接")}
+    else {dracula.tr(l,"Waiting for proxy traffic","正在等候代理流量","正在等待代理流量")}
+}
+
+fn atlas_empty(mut v:ui.View<Msg>,s:State) {
+    let a=s.atlas
+    let l=s.lang
+    v.col("empty",ui.Box {w:.Fill,h:.Fill,align:.Center,justify:.Center}) {mut v =>
+        v.col("message",ui.Box {w:.Hug,align:.Center,gap:12.0,pad:ui.Insets.xy(23.0,16.0),style:fill(mut v,0x1c1e30,16.0)}) {mut v =>
+            txt(mut v,"title",atlas_reason(a,l),15.0,WHITE,true)
+            if !a.query.is_empty() || a.scope!=0 {button(mut v,"reset","",dracula.tr(l,"Reset filters","重設篩選","重置筛选"),false,if a.tab==2 {.AtlasApp("")} else {.AtlasTab(a.tab)})}
+            else if !a.app.is_empty() {button(mut v,"reset","",dracula.tr(l,"All apps","所有程式","全部应用"),false,.AtlasApp(""))}
+            else if a.tab==1 {button(mut v,"nodes","plus",t(l,"匯入節點"),true,.Go(1))}
+            else if a.tab==3 {button(mut v,"groups","rules",t(l,"規則分流"),true,.Go(5))}
+            else if a.status==0 && !s.live && !s.preview && !s.busy {
+                let xray=a.engine=="Xray-core" || s.observing
+                let enabled=if xray {s.observing} else {s.dns.tracked}
+                let note=if xray {dracula.tr(l,"Xray keeps the last 64 requests in memory.","Xray 在記憶體保留最近 64 筆請求。","Xray 在内存保留最近 64 条请求。")}
+                    else if !a.engine.is_empty() {dracula.tr(l,"Up to 100 active connections with exits and traffic","顯示最多 100 條即時連線的出口和流量","显示最多 100 条实时连接的出口和流量")}
+                    else {dracula.tr(l,"Rust Lite, sing-box and mihomo · up to 100 active connections","Rust Lite、sing-box、mihomo · 最多 100 條即時連線","Rust Lite、sing-box、mihomo · 最多 100 条实时连接")}
+                if !a.engine.is_empty() && !xray {
+                    txt(mut v,"engine",dracula.tr(l,"Next start · ${a.engine}","下次啟動 · ${a.engine}","下次启动 · ${a.engine}"),13.0,GREEN,true)
+                }
+                txt(mut v,"explain",note,13.0,SOFT,false)
+                if !xray {
+                    txt(mut v,"privacy",dracula.tr(l,"Session only · private pipe or authenticated local API","僅本次使用 · 私人管道或需驗證的本機 API","仅本次使用 · 私有管道或需验证的本地 API"),12.0,MUTED,false)
+                }
+                v.row("actions",ui.Box {w:.Hug,gap:10.0,align:.Center}) {mut v =>
+                    let title=if enabled {dracula.tr(l,"Turn off","關閉觀察","关闭观察")}
+                        else if xray {dracula.tr(l,"Enable destinations","開啟目的地主機","开启目标主机")}
+                        else {dracula.tr(l,"Enable tracking","開啟連線管理","开启连接管理")}
+                    button(mut v,"toggle",if enabled {"check"} else {"pulse"},title,!enabled,if xray {.Run(27)} else {.DnsAction(4)})
+                    if enabled {button(mut v,"home","home",t(l,"回到總覽"),true,.Go(0))}
+                }
+            }
+            else if a.status==3 || a.status==4 || a.status==6 {
+                button(mut v,"feed","settings",dracula.tr(l,"Connection settings","連線設定","连接设置"),false,.Go(3))
+            }
+        }
+    }
+}
+
+fn atlas_list(mut v:ui.View<Msg>,s:State,w:f32){
+    let a=s.atlas
+    let l=s.lang
+    v.col("entries",ui.Box {gap:7.0,pad:ui.Insets.all(14.0),style:panel(mut v)}) {mut v =>
+        v.row("filters",ui.Box {align:.Center,gap:6.0}) {mut v =>
+            let spec=input_spec(mut v)
+            spec.h=.Fixed(34.0)
+            let placeholder=if a.tab==2 {dracula.tr(l,"Search app, host, node or rule","搜尋程式、主機、節點或規則","搜索应用、主机、节点或规则")}
+                else if a.tab==3 {dracula.tr(l,"Find a group or node","搜尋群組或節點","搜索分组或节点")}
+                else {dracula.tr(l,"Find a node or protocol","搜尋節點或協議","搜索节点或协议")}
+            v.field("find",placeholder,a.query,spec) {move value=>.AtlasQuery(move value)}
+            if !a.query.is_empty() {quick_icon(mut v,"clear","trash",t(l,"清除"),.AtlasQuery(""))}
+            if !a.code.is_empty() {
+                let place=if a.code=="-" {dracula.tr(l,"Unmapped","未定位","未定位")} else {a.code.clone()}
+                button(mut v,"reset","","${place}  ×",false,.AtlasRegion(""))
+            }
+            if a.tab!=1 {
+                rule_choice(mut v,dracula.tr(l,"All","全部","全部"),0,a.scope,.AtlasScope(0))
+                rule_choice(mut v,"${atlas_action(l,1,2)} ${a.proxy}",1,a.scope,.AtlasScope(1))
+                rule_choice(mut v,"${atlas_action(l,2,2)} ${a.direct}",2,a.scope,.AtlasScope(2))
+                rule_choice(mut v,"${atlas_action(l,3,2)} ${a.denied}",3,a.scope,.AtlasScope(3))
+            }
+            if a.unknown>0 && a.code!="-" {
+                rule_choice(mut v,dracula.tr(l,"Unmapped ${a.unknown}","未定位 ${a.unknown}","未定位 ${a.unknown}"),4,9,.AtlasRegion("-"))
+            }
+        }
+        if a.found==0 {
+            txt(mut v,"none",dracula.tr(l,"No matching rows","此篩選沒有結果","此筛选没有结果"),13.0,SOFT,false)
+        }
+        for i in 0u64..a.items.len() {
+            let r=a.items[i]
+            let tint=atlas_color(r.action)
+            let col=if a.tab==2 {(w-504.0)*0.5} else {(w-412.0)*0.5}
+            v.row_ix(i,ui.Box {h:.Fixed(43.0),gap:8.0,pad:ui.Insets.xy(8.0,0.0),align:.Center,
+                style:fill(mut v,if i%2==0 {0x232430} else {SURFACE},9.0)}) {mut v =>
+                v.row("target",ui.Box {w:.Fixed(col),gap:8.0,align:.Center}) {mut v =>
+                    dot(mut v,tint)
+                    if a.tab==2 && i<a.details.len() {
+                        let who=atlas_app_label(a.details[i].app,l)
+                        v.col("identity",ui.Box {gap:1.0}) {mut v =>
+                            home_fit(mut v,"title",r.title,col-17.0,13.0,WHITE,true)
+                            home_fit(mut v,"app",who,col-17.0,11.5,LILAC,true)
+                        }
+                    } else {home_fit(mut v,"title",r.title,col-17.0,13.5,WHITE,true)}
+                }
+                if a.tab==2 && i<a.details.len() {dracula.activate(mut v,atlas_app_label(a.details[i].app,l),.AtlasApp(a.details[i].app.clone()))}
+                v.col("action",ui.Box {w:.Fixed(74.0),gap:1.5}) {mut v =>
+                    txt(mut v,"kind",atlas_action(l,r.action,a.tab),12.5,tint,true)
+                    if a.tab==2 && i<a.details.len() && !a.details[i].rule.is_empty() {home_fit(mut v,"matched",a.details[i].rule,73.0,11.0,SOFT,false)}
+                }
+                v.row("via",ui.Box {w:.Fixed(col)}) {mut v =>
+                    home_fit(mut v,"node",r.exit,col-4.0,12.5,SOFT,false)
+                }
+                v.col("place",ui.Box {w:.Fixed(108.0),gap:1.0}) {mut v =>
+                    home_fit(mut v,"region",r.place,106.0,12.5,WHITE,true)
+                    if r.code!="-" {txt(mut v,"basis",r.via,11.0,SOFT,false)}
+                }
+                if r.code!="-" {dracula.activate(mut v,r.place,.AtlasRegion(r.code.clone()))}
+                v.space()
+                if !r.info.is_empty() {home_fit(mut v,"info",r.info,if a.tab==2 {152.0} else {85.0},12.0,SOFT,false)}
+                if a.tab==2 {
+                    if atlas_diagnosable(r.title) {quick_icon(mut v,"diag","pulse",tools_title(l),.SiteFromRequest(r.title.clone()))}
+                    if !s.busy {quick_icon(mut v,"rule","rules",t(l,"新增群組"),.WatchRule(r.title.clone()))}
+                } else if !s.busy {quick_icon(mut v,"open","arrow",r.title,.AtlasOpen(r.id))}
+            }
+        }
+        if a.found>6 {
+            v.row("pager",ui.Box {align:.Center,gap:9.0}) {mut v =>
+                if a.start>=6 {button(mut v,"previous","",t(l,"上一頁"),false,.AtlasPage(a.start-6))}
+                v.space()
+                txt(mut v,"page","${a.start/6+1} / ${(a.found+5)/6}",13.0,SOFT,true)
+                if a.start+6<a.found {button(mut v,"next","",t(l,"下一頁"),false,.AtlasPage(a.start+6))}
+            }
+        }
+    }
+}
+
+fn routes(mut v:ui.View<Msg>,s:State,w:f32) {
+    let a=s.atlas
+    let l=s.lang
+    v.row("atlas-tabs",ui.Box {align:.Center,gap:6.0}) {mut v =>
+        rule_choice(mut v,dracula.tr(l,"Nodes","節點分佈","节点分布"),1,a.tab,.AtlasTab(1))
+        rule_choice(mut v,dracula.tr(l,"Connections","連線路線","连接线路"),2,a.tab,.AtlasTab(2))
+        rule_choice(mut v,dracula.tr(l,"Group exits","群組出口","分组出口"),3,a.tab,.AtlasTab(3))
+        rule_choice(mut v,firewall_title(l),4,a.tab,.AtlasTab(4))
+        v.space()
+        if a.tab==2 && (a.status==1 || a.status==2) {dot(mut v,if a.paused {MUTED} else {GREEN})}
+        if a.tab!=4 {home_fit(mut v,"source",atlas_source(a,l),w-568.0,12.5,SOFT,true)}
+        else if s.live {dot(mut v,GREEN);txt(mut v,"engine",s.core_name,13.0,SOFT,true)}
+        if a.tab==2 && (a.status==1 || a.status==2) {
+            button(mut v,"pause","",if a.paused {dracula.tr(l,"Resume","繼續","继续")} else {dracula.tr(l,"Pause","暫停","暂停")},false,.AtlasPause)
+        }
+    }
+    if a.tab==4 {firewall_screen(mut v,s,w);return}
+    if a.tab==2 && (a.status==1 || a.status==2) && (a.app_count>0 || !a.app.is_empty()) {
+        let side=std.num.min<f32>(320.0,std.num.max<f32>(236.0,w*0.282))
+        v.row("split",ui.Box {w:.Fixed(w),h:.Fixed(328.0),gap:12.0}) {mut v =>
+            world(mut v,w-side-12.0,s)
+            atlas_apps(mut v,s,side)
+        }
+    } else {world(mut v,w,s)}
+    v.row("note",ui.Box {gap:8.0,align:.Center}) {mut v =>
+        let note=if !a.app.is_empty() && (a.status==1 || a.status==2) {
+                let who=atlas_app_label(a.app,l)
+                if a.status==1 {dracula.tr(l,"${who} · ${a.visible} requests","${who} · ${a.visible} 筆請求","${who} · ${a.visible} 个请求")}
+                else {"${who}    ·    ×${a.visible}     ↓ ${a.received}    ↑ ${a.sent}"}
+            } else if a.geo==1 {dracula.tr(l,"Reading local GeoIP…","正在讀取本機 GeoIP…","正在读取本地 GeoIP…")}
+            else if a.geo==3 {dracula.tr(l,"Offline GeoIP is missing or unreadable.","本機 GeoIP 缺失或無法讀取。","本地 GeoIP 缺失或无法读取。")}
+            else if a.tab==2 {dracula.tr(l,"Proxy pins mark node regions. Direct pins use destination IPs.","代理顯示節點地區，直連按目的地 IP 定位。","代理显示节点地区，直连按目的地 IP 定位。")}
+            else if a.tab==3 {dracula.tr(l,"Configured exits only. Disabled groups have no route.","僅顯示群組設定，已停用的群組不會畫線。","仅显示分组设置，已停用的分组不会画线。")}
+            else {dracula.tr(l,"Region estimates from local GeoIP or node names. No DNS lookups.","地區按本機 GeoIP 或節點名稱估算，不查詢 DNS。","地区按本地 GeoIP 或节点名称估算，不查询 DNS。")}
+        home_fit(mut v,"text",note,w-193.0,12.5,SOFT,false)
+        v.space()
+        if a.tab==2 && firewall_valid(a.app) {
+            button(mut v,"policy","rules",dracula.tr(l,"Set app rule","設定程式規則","设置程序规则"),true,.AppEdit(a.app.clone()))
+        } else if a.geo==3 {button(mut v,"geo","chip",t(l,"下載元件"),false,.Tool(3))}
+        else {button(mut v,"diagnose","pulse",dracula.tr(l,"Check a domain","查詢網域分流","查询域名分流"),false,.Go(6))}
+    }
+    if a.total>0 || !a.app.is_empty() || !a.query.is_empty() || a.scope!=0 || !a.code.is_empty(){atlas_list(mut v,s,w)}
+}

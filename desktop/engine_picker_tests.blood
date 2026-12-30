@@ -1,0 +1,59 @@
+namespace mimotrip
+
+// Record intentions only. The picker test must never restart the running
+// engine, install a component or initiate a network request.
+priv fn capture_engine_choice(mut s:State,move msg:Msg,move cmds:ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Confirm(i) => s.notice="confirm ${i}"
+        .Run(op) => s.notice="run ${op}"
+        .RuleOp(op,i) => s.notice="select ${op} ${i}"
+        _ => s.notice="unexpected"
+    }
+    move cmds
+}
+
+test "engine picker separates discovery from setup in a narrow preferences window" {
+    let scene=ui.Scene.open<Msg>(640,1010.0,820.0)
+    let sh=ui.FakeShell {}
+    let card=ui.key("app").child("main").child("body-3").child("core")
+    let head=card.child("head")
+    let row=card.child("picker")
+    for lang in [dracula.Locale.En,dracula.Locale.ZhHant,dracula.Locale.ZhHans] {
+        let s=State {page:3,lang,live:true,engine:4,
+            core_hint:dracula.tr(lang,"Available engines 2/4  ·  Switching interrupts current connections","可用核心 2/4  ·  切換會中斷現有連線","可用核心 2/4  ·  切换会中断现有连接")}
+        s.rail.width=320.0
+        for bit in [1u64,1u64,0u64,0u64,1u64] {s.engines.push(bit)}
+        scene.invalidate()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        let count=scene.rect_of(head.child("copy").child("title").child("count")) ?? ui.Rect.zero()
+        let hint=scene.rect_of(head.child("copy").child("hint")) ?? ui.Rect.zero()
+        let action=scene.rect_of(head.child("packages")) ?? ui.Rect.zero()
+        assert count.w>0.0 && count.x+count.w<=action.x && count.y+count.h<=hint.y
+        for i in 0u64..5u64 {
+            let item=scene.rect_of(row.index(i)) ?? ui.Rect.zero()
+            let status=scene.rect_of(row.index(i).child("status")) ?? ui.Rect.zero()
+            assert status.w>0.0 && status.x>=item.x && status.x+status.w<=item.x+item.w
+            assert status.y+status.h<=item.y+item.h
+            assert dracula.testing.click(mut scene,mut s,row.index(i),draw,capture_engine_choice)
+            if i==2 || i==3 {assert s.notice=="confirm 70"}
+            else {assert s.notice=="select 29 ${i}"}
+            assert s.live && s.engine==4
+        }
+        s.engines[4]=0
+        scene.invalidate()
+        let _=scene.step_with(s,mut sh,ui.OutlineText {},draw)
+        assert dracula.testing.click(mut scene,mut s,row.index(4),draw,capture_engine_choice)
+        assert s.notice=="run 11"
+    }
+}
+
+test "engine restrictions do not label an installed core as missing" {
+    let s=State {lang:.En,tun:true}
+    assert engine_status(s,1,true)=="Turn off TUN"
+    assert engine_status(s,2,true)=="Detected"
+    assert engine_status(s,3,false).contains("Setup")
+    s.tun=false
+    s.observing=true
+    assert engine_status(s,3,true)=="Xray required"
+    assert engine_status(s,4,false).contains("Reinstall")
+}

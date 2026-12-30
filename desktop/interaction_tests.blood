@@ -78,7 +78,7 @@ test "filtered row editor preserves selection and credentials, including narrow 
     }
 }
 
-test "navigation, region buttons and HAR draft work through the native scene" {
+test "navigation, map tabs and HAR draft work through the native scene" {
     provide { Proxy, ui.WindowHost } {
         let s = State {}
         let scene = ui.Scene.open<Msg>(256,1160.0,748.0)
@@ -87,13 +87,13 @@ test "navigation, region buttons and HAR draft work through the native scene" {
         let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
         let side = ui.key("app").child("side")
         let main = ui.key("app").child("main")
-        let origin = main.child("body-8").child("pins").child("origin").index(1)
-        for id in [side.index(8), origin, side.index(9)] {
+        let groups = main.child("body-8").child("atlas-tabs").index(3)
+        for id in [side.index(8), groups, side.index(9)] {
             assert dracula.testing.click(mut scene, mut s, id, draw,
                 |mut state, move msg, move cmds| on(mut state, move msg, move cmds))
             let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
             if id == side.index(8) { assert s.page == 8 }
-            if id == origin { assert s.a == 1 }
+            if id == groups { assert s.atlas.tab == 3 }
         }
         assert s.page == 9
         let entry = "{\"request\":{\"url\":\"https://one.example.org/\",\"method\":\"GET\"},\"response\":{\"status\":200},\"time\":10}"

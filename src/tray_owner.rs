@@ -1,6 +1,8 @@
 //! Style only the tray's TrackPopupMenu, leaving input and commands to USER32 and muda.
 use windows_sys::Win32::{
-    Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
+    Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+    Graphics::Gdi::{GetDC, InvalidateRect, MapWindowPoints, ReleaseDC, WindowFromDC},
+    System::Threading::GetCurrentThreadId,
     UI::{
         Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
         Controls::{
@@ -27,7 +29,11 @@ pub(super) struct Row<'a> {
 pub(super) fn install(hwnd: HWND, root: HMENU) {
     if !hwnd.is_null() && !root.is_null() {
         // Both handles belong to the tray thread. On failure no items are changed.
-        unsafe { SetWindowSubclass(hwnd, Some(menu_proc), 1, root as usize) };
+        let _installed = unsafe { SetWindowSubclass(hwnd, Some(menu_proc), 1, root as usize) };
+        #[cfg(test)]
+        if _installed != 0 {
+            TEST_ROOT.set(root);
+        }
     }
 }
 
@@ -46,11 +52,21 @@ fn custom_enabled() -> bool {
 // when the popup opens, then keep measurement and drawing on the same scale
 // even if the mouse moves. The hidden tray owner may be on another monitor.
 thread_local! {
+    #[cfg(test)]
+    static TEST_ROOT: std::cell::Cell<HMENU> = const { std::cell::Cell::new(std::ptr::null_mut()) };
+    #[cfg(test)]
+    static TEST_DPI: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    #[cfg(test)]
+    static TEST_DARK: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
     static POPUP_DPI: std::cell::Cell<u32> = const { std::cell::Cell::new(96) };
     static POPUP_DARK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 fn popup_dpi(owner: HWND) -> u32 {
+    #[cfg(test)]
+    if TEST_DPI.get() != 0 {
+        return TEST_DPI.get();
+    }
     let mut pt = POINT::default();
     unsafe {
         if GetCursorPos(&mut pt) != 0 {
@@ -82,7 +98,7 @@ fn prefix(root: HMENU, menu: HMENU) -> Option<usize> {
 fn item(menu: HMENU, index: u32) -> Option<MENUITEMINFOW> {
     let mut info = MENUITEMINFOW {
         cbSize: size_of::<MENUITEMINFOW>() as u32,
-        fMask: MIIM_DATA | MIIM_FTYPE | MIIM_STATE,
+        fMask: MIIM_DATA | MIIM_FTYPE | MIIM_STATE | MIIM_BITMAP,
         ..Default::default()
     };
     (unsafe { GetMenuItemInfoW(menu, index, 1, &mut info) } != 0).then_some(info)
@@ -113,6 +129,7 @@ fn prepare(root: HMENU, menu: HMENU, enable: bool) {
     if count > 256 {
         return;
     }
+    super::paint::frame(menu, enable.then(|| POPUP_DARK.get()));
     for pos in 0..count {
         let Some(mut info) = item(menu, pos as u32) else {
             continue;
@@ -121,6 +138,7 @@ fn prepare(root: HMENU, menu: HMENU, enable: bool) {
         // when its old position no longer matches, never a foreign payload.
         let owned = info.dwItemData & !255 == base && info.fType & MFT_OWNERDRAW != 0;
         if enable
+            && info.hbmpItem.is_null()
             && (owned || (info.dwItemData == 0 && info.fType & (MFT_OWNERDRAW | MFT_BITMAP) == 0))
         {
             info.fType |= MFT_OWNERDRAW;
@@ -131,7 +149,9 @@ fn prepare(root: HMENU, menu: HMENU, enable: bool) {
         } else {
             continue;
         }
-        info.fMask = MIIM_DATA | MIIM_FTYPE;
+        // Reapply the (empty) bitmap field to invalidate USER32's cached
+        // measurement when this HMENU reopens on a different DPI monitor.
+        info.fMask = MIIM_DATA | MIIM_FTYPE | MIIM_BITMAP;
         unsafe { SetMenuItemInfoW(menu, pos as u32, 1, &info) };
     }
 }
@@ -192,6 +212,115 @@ fn shortcut(root: HMENU, menu: HMENU, key: WPARAM) -> Option<LRESULT> {
     Some(((code << 16) | pos as u32) as LRESULT)
 }
 
+// USER32 paints its own black arrow *after* WM_DRAWITEM. Repaint just the
+// arrow column on the tray queue. Discard messages for closed popups.
+const ARROW: u32 = WM_APP + 0x39;
+
+fn owns_popup(popup: HWND, menu: HMENU) -> bool {
+    let mut bar = MENUBARINFO {
+        cbSize: size_of::<MENUBARINFO>() as _,
+        ..Default::default()
+    };
+    // SAFETY: a queued message may arrive after the menu has been closed.
+    unsafe {
+        !popup.is_null()
+            && GetWindowThreadProcessId(popup, std::ptr::null_mut()) == GetCurrentThreadId()
+            && GetMenuBarInfo(popup, OBJID_CLIENT, 0, &mut bar) != 0
+            && bar.hMenu == menu
+    }
+}
+
+const REFRESH: usize = 0x4d54_0180;
+
+// Only the open root popup needs a clock. Leave its native measures, commands
+// and hover state alone while refreshing the header and (optional) chart.
+fn refresh(popup: HWND, menu: HMENU) {
+    if !owns_popup(popup, menu) || item(menu, 0).is_none_or(|row| row.dwItemData != TAG) {
+        return;
+    }
+    if !super::dispatch::refresh() {
+        // A core restart or scope change invalidates the displayed actions.
+        unsafe { EndMenu() };
+        return;
+    }
+    for index in [0, 9] {
+        if index == 9 && !super::info::CURRENT.with_borrow(|info| info.traffic.is_some()) {
+            continue;
+        }
+        let mut bounds = RECT::default();
+        // SAFETY: HWND and HMENU belong to this thread and the live popup.
+        unsafe {
+            if GetMenuItemRect(std::ptr::null_mut(), menu, index, &mut bounds) != 0 {
+                MapWindowPoints(std::ptr::null_mut(), popup, (&raw mut bounds).cast(), 2);
+                InvalidateRect(popup, &bounds, 0);
+            }
+        }
+    }
+}
+
+// USER32 may repaint its outline independently, e.g. after a child menu
+// closes. Subclass just the verified popup on our own thread for its lifetime.
+unsafe extern "system" fn popup_proc(
+    popup: HWND,
+    msg: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+    id: usize,
+    data: usize,
+) -> LRESULT {
+    // SAFETY: no Rust pointers in the subclass data. The menu must still
+    // have a live owner-drawn row after forwarding to the system.
+    unsafe {
+        if msg == WM_TIMER && wp == REFRESH {
+            refresh(popup, data as HMENU);
+            return 0;
+        }
+        if msg == WM_NCDESTROY || (msg == WM_SHOWWINDOW && wp == 0) {
+            KillTimer(popup, REFRESH);
+            RemoveWindowSubclass(popup, Some(popup_proc), id);
+        }
+        let result = DefSubclassProc(popup, msg, wp, lp);
+        if msg == WM_NCPAINT
+            && owns_popup(popup, data as HMENU)
+            && item(data as HMENU, 0).is_some_and(|row| {
+                row.fType & MFT_OWNERDRAW != 0 && row.dwItemData & !0xffff == TAG
+            })
+        {
+            super::paint::blend_frame(popup, POPUP_DARK.get());
+        }
+        result
+    }
+}
+
+fn arrow(root: HMENU, popup: HWND, index: usize) {
+    if !(5..=7).contains(&index) {
+        return;
+    }
+    // SAFETY: verify both the popup and its association with the live menu
+    // on our thread. The posted parameters never contain Rust pointers.
+    unsafe {
+        let mut bounds = RECT::default();
+        if !owns_popup(popup, root)
+            || GetSubMenu(root, index as i32).is_null()
+            || GetMenuItemRect(std::ptr::null_mut(), root, index as u32, &mut bounds) == 0
+        {
+            return;
+        }
+        let Some(row) = item(root, index as u32) else {
+            return;
+        };
+        if row.dwItemData != (TAG | index) || row.fType & MFT_OWNERDRAW == 0 {
+            return;
+        }
+        MapWindowPoints(std::ptr::null_mut(), popup, (&raw mut bounds).cast(), 2);
+        let dc = GetDC(popup);
+        if !dc.is_null() {
+            super::paint::arrow(dc, bounds, row.fState, POPUP_DPI.get(), POPUP_DARK.get());
+            ReleaseDC(popup, dc);
+        }
+    }
+}
+
 unsafe extern "system" fn menu_proc(
     hwnd: HWND,
     msg: u32,
@@ -209,7 +338,10 @@ unsafe extern "system" fn menu_proc(
                 let result = DefSubclassProc(hwnd, msg, wp, lp);
                 if msg == WM_INITMENUPOPUP && wp as HMENU == root {
                     POPUP_DPI.set(popup_dpi(hwnd));
-                    POPUP_DARK.set(super::paint::dark_mode());
+                    let dark = super::paint::dark_mode();
+                    #[cfg(test)]
+                    let dark = TEST_DARK.get().unwrap_or(dark);
+                    POPUP_DARK.set(dark);
                 }
                 prepare(
                     root,
@@ -236,6 +368,23 @@ unsafe extern "system" fn menu_proc(
                     && d.hwndItem == menu
                 {
                     let text = label(menu, index as u32);
+                    if index == 0 {
+                        let popup = WindowFromDC(d.hDC);
+                        if owns_popup(popup, menu) {
+                            if SetWindowSubclass(popup, Some(popup_proc), 1, menu as usize) != 0
+                                && menu == root
+                                && super::paint::RUNNING.get()
+                            {
+                                SetTimer(popup, REFRESH, 1000, None);
+                            }
+                            super::paint::blend_frame(popup, POPUP_DARK.get());
+                        }
+                    } else if menu == root && (5..=7).contains(&index) {
+                        let popup = WindowFromDC(d.hDC);
+                        if !popup.is_null() {
+                            PostMessageW(hwnd, ARROW, popup as usize, index as isize);
+                        }
+                    }
                     super::paint::draw(
                         d.hDC,
                         d.rcItem,
@@ -254,6 +403,10 @@ unsafe extern "system" fn menu_proc(
                     return 1;
                 }
             }
+            ARROW => {
+                arrow(root, wp as HWND, lp as usize);
+                return 0;
+            }
             WM_MENUCHAR => {
                 if let Some(action) = shortcut(root, lp as HMENU, wp) {
                     return action;
@@ -267,6 +420,13 @@ unsafe extern "system" fn menu_proc(
         DefSubclassProc(hwnd, msg, wp, lp)
     }
 }
+
+#[cfg(test)]
+#[path = "tray_capture_tests.rs"]
+mod capture;
+#[cfg(test)]
+#[path = "tray_popup_tests.rs"]
+mod popup_tests;
 
 #[cfg(test)]
 #[test]
@@ -294,6 +454,13 @@ fn native_popup_round_trip() {
         let tag = item(sub, 1).unwrap().dwItemData;
         assert_eq!(resolve(menu, root_tag), Some((menu, 0, false)));
         assert_eq!(resolve(menu, tag), Some((sub, 1, false)));
+        assert_eq!(
+            shortcut(menu, menu, 'n' as usize),
+            Some((MNC_EXECUTE << 16) as isize)
+        );
+        EnableMenuItem(menu, 0, MF_BYPOSITION | MF_GRAYED);
+        assert_eq!(shortcut(menu, menu, 'n' as usize), None);
+        EnableMenuItem(menu, 0, MF_BYPOSITION | MF_ENABLED);
         assert_eq!(label(sub, 1), "Alpha\t已選取");
         assert_eq!(shortcut(menu, sub, 'b' as usize), None);
         assert_eq!(

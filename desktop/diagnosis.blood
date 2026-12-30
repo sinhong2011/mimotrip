@@ -1,0 +1,140 @@
+namespace mimotrip
+
+struct SitePanel {
+    loaded:bool=false
+    field:str=""
+    host:str=""
+    action:str=""
+    rule:str=""
+    exit:str=""
+    error:u64=0
+    status:u64=0
+    code:u64=0
+    response:str=""
+    address_state:u64=0
+    address:str=""
+    family:u64=0
+    revealed:bool=false
+    address_action:str=""
+    address_exit:str=""
+    waiting:bool=false
+}
+
+fn refresh_site(mut d:SitePanel) needs { Proxy } {
+    d.loaded=true
+    d.error=Proxy.number(76500)
+    d.status=Proxy.number(76501)
+    d.address_state=Proxy.number(76502)
+    d.family=Proxy.number(76503)
+    d.revealed=Proxy.number(76504)==1
+    d.code=Proxy.number(76505)
+    d.waiting=Proxy.number(76506)==1 || Proxy.number(76507)==1
+    d.host=read(76500,0)
+    d.action=read(76500,1)
+    d.rule=read(76500,2)
+    d.exit=read(76500,3)
+    d.response=read(76500,4)
+    d.address=read(76500,5)
+    d.address_action=read(76500,6)
+    d.address_exit=read(76500,8)
+}
+
+fn site_tint(state:u64)->u32 {
+    if state==2 {GREEN} else if state==3 {0xffc17d} else if state==4 {0xffaaaa} else {LILAC}
+}
+
+fn site_hint(d:SitePanel,l:dracula.Locale)->str {
+    if d.code==403 {dracula.tr(l,"The site refused this request.","網站已回應，拒絕這次請求。","网站已响应，拒绝此次请求。")}
+    else if d.code==405 || d.code==501 {dracula.tr(l,"HEAD unavailable. Try a browser.","網站不支援 HEAD，可用瀏覽器再試。","网站不支持 HEAD，可用浏览器再试。")}
+    else if d.code>=300 && d.code<400 {dracula.tr(l,"Redirect not followed","收到重新導向，未跟隨","收到重定向，未跟随")}
+    else if d.code>=400 {dracula.tr(l,"Site responded with an error.","網站已回應，但傳回錯誤。","网站已响应，但返回错误。")}
+    else if d.status==4 {dracula.tr(l,"Check DNS, TLS and the selected node.","請檢查 DNS、TLS 和節點。","请检查 DNS、TLS 和节点。")}
+    else if d.status==2 {dracula.tr(l,"HTTPS responded to HEAD /","已收到 HEAD / 的 HTTPS 回應","已收到 HEAD / 的 HTTPS 响应")}
+    else if d.status==1 {dracula.tr(l,"Waiting for HTTPS…","等候 HTTPS 回應…","等待 HTTPS 响应…")}
+    else {dracula.tr(l,"HEAD / via the current core","透過目前核心發送 HEAD /","通过当前内核发送 HEAD /")}
+}
+
+fn site_panel(mut v:ui.View<Msg>,s:State,w:f32) {
+    let d=s.site
+    let l=s.lang
+    let col=(w-52.0)*0.5
+    let span=col-30.0
+    let ready=!d.host.is_empty()
+    let active=s.live && !s.busy && !s.preview
+    v.col("site",ui.Box {gap:12.0,pad:ui.Insets.all(19.0),style:panel(mut v)}) {mut v =>
+        v.row("top",ui.Box {align:.Center,gap:10.0,h:.Fixed(32.0)}) {mut v =>
+            caption(mut v,"rules",dracula.tr(l,"Route diagnostics","網站分流診斷","网站分流诊断"))
+            txt(mut v,"note",dracula.tr(l,"Preview runs offline","預覽只讀取本機規則","预览仅读取本机规则"),12.0,SOFT,false)
+            v.space()
+            if !d.field.is_empty() || d.address_state!=0 {
+                quick_icon(mut v,"clear","trash",dracula.tr(l,"Clear diagnostics","清除診斷結果","清除诊断结果"),.SiteCheck(5))
+            }
+            if s.live {dot(mut v,GREEN);txt(mut v,"engine",s.core_name,13.0,GREEN,true)}
+            else {txt(mut v,"offline",dracula.tr(l,"Proxy stopped","代理已停止","代理已停止"),12.5,MUTED,true)}
+        }
+        v.row("input",ui.Box {align:.Center,gap:9.0}) {mut v =>
+            let spec=input_spec(mut v)
+            spec.h=.Fixed(BUTTON_HEIGHT)
+            v.field("host",dracula.tr(l,"Domain, e.g. claude.com","輸入網域，例如 claude.com","输入域名，例如 claude.com"),d.field,spec) {move value=>.SiteInput(move value)}
+            button(mut v,"preview","search",dracula.tr(l,"Preview route","預覽分流","预览分流"),true,.SiteCheck(0))
+        }
+        if d.error!=0 {
+            let message=if d.error==1 {dracula.tr(l,"Enter a public domain without a scheme, port, path or login.","請只輸入公開網域，省略協定、埠、路徑及登入資料。","请只输入公共域名，省略协议、端口、路径及登录信息。")}
+                else if d.error==2 {dracula.tr(l,"Start the proxy before testing.","請先啟動代理，再進行測試。","请先启动代理，再进行测试。")}
+                else {dracula.tr(l,"Wait for the last check to finish.","請等候上次測試完成。","请等待上次测试完成。")}
+            txt(mut v,"error",message,13.0,0xffaaa8,true)
+            v.describe_live_polite()
+        }
+        if ready {
+            v.row("prediction",ui.Box {align:.Center,gap:10.0,h:.Fixed(38.0),pad:ui.Insets.xy(12.0,0.0),style:fill(mut v,0x2b2842,10.0)}) {mut v =>
+                txt(mut v,"label",dracula.tr(l,"Expected","預期","预计"),12.5,SOFT,false)
+                txt(mut v,"action",d.action,14.0,LILAC,true)
+                home_fit(mut v,"rule",d.rule,(w-246.0)*0.60,12.5,WHITE,true)
+                v.space()
+                home_fit(mut v,"exit",d.exit,(w-246.0)*0.40,13.0,LILAC,true)
+                if !s.busy && s.list_count<16 {quick_icon(mut v,"group","plus",t(l,"新增群組"),.WatchRule(d.host.clone()))}
+            }
+        }
+        v.row("split",ui.Box {gap:12.0}) {mut v =>
+            v.col("web",ui.Box {w:.Fixed(col),h:.Fixed(160.0),gap:7.0,pad:ui.Insets.all(14.0),style:fill(mut v,0x242532,13.0)}) {mut v =>
+                v.row("heading",ui.Box {align:.Center,gap:8.0}) {mut v =>
+                    dot(mut v,site_tint(d.status))
+                    home_fit(mut v,"host",if ready {d.host.clone()} else {dracula.tr(l,"Target website","目標網站","目标网站")},span-22.0,13.0,SOFT,true)
+                }
+                let web=if d.response.is_empty() {dracula.tr(l,"No request sent","尚未發送請求","尚未发送请求")} else {d.response.clone()}
+                home_fit(mut v,"value",web,span,18.0,if d.status==0 {WHITE} else {site_tint(d.status)},true)
+                let hint=if ready {site_hint(d,l)} else {dracula.tr(l,"Preview a domain to see its rule.","預覽網域，查看命中的規則。","预览域名，查看命中的规则。")}
+                home_fit(mut v,"hint",hint,span,12.5,SOFT,false)
+                v.space()
+                if !s.live {button(mut v,"home","home",t(l,"回總覽啟動代理"),false,.Go(0))}
+                else if ready && active && d.status!=1 {button(mut v,"test","pulse",t(l,"測試 HTTPS"),false,.SiteCheck(1))}
+                else if !ready {button(mut v,"rules","rules",t(l,"規則分流"),false,.Go(5))}
+            }
+            v.col("ip",ui.Box {w:.Fixed(col),h:.Fixed(160.0),gap:7.0,pad:ui.Insets.all(14.0),style:fill(mut v,0x202e34,13.0)}) {mut v =>
+                v.row("heading",ui.Box {align:.Center,gap:8.0}) {mut v =>
+                    dot(mut v,if d.address_state==0 {MUTED} else {site_tint(d.address_state)})
+                    txt(mut v,"id","api64.ipify.org",13.0,SOFT,true)
+                    v.space()
+                    if d.family>0 {txt(mut v,"type","IPv${d.family}",12.0,GREEN,true)}
+                }
+                let ip=if d.address.is_empty() {dracula.tr(l,"Exit IP","出口 IP","出口 IP")} else {d.address.clone()}
+                home_fit(mut v,"value",ip,span,if d.family==6 && d.revealed {12.5} else {18.0},if d.address_state==0 {WHITE} else {site_tint(d.address_state)},true)
+                let expected=dracula.tr(l,"Expected","預期","预计")
+                let hint=if d.address_action.is_empty() {dracula.tr(l,"Only queried when you click below.","只會在按下查詢時連線。","仅在点击查询时联网。")}
+                    else {"${expected}  ·  ${d.address_action}  ·  ${d.address_exit}"}
+                home_fit(mut v,"hint",hint,span,12.5,SOFT,false)
+                v.space()
+                if active && d.address_state!=1 {
+                    v.row("actions",ui.Box {gap:7.0,align:.Center}) {mut v =>
+                        button(mut v,"query","map",dracula.tr(l,"Check IP","查出口 IP","查出口 IP"),false,.SiteCheck(2))
+                        if d.family>0 {
+                            let text=if d.revealed {dracula.tr(l,"Hide","隱藏","隐藏")} else {dracula.tr(l,"Show 20s","顯示 20 秒","显示 20 秒")}
+                            button(mut v,"reveal","",text,false,.SiteCheck(3))
+                        }
+                    }
+                } else if !s.live {txt(mut v,"wait",dracula.tr(l,"Start proxy to check","啟動代理後可查詢","启动代理后可查询"),12.5,SOFT,false)}
+            }
+        }
+        home_fit(mut v,"scope",dracula.tr(l,"The IP is for ipify only. A website may match a different rule.","出口 IP 只代表 ipify 看到的位址，目標網站可能走另一條規則。","出口 IP 只代表 ipify 看到的地址，目标网站可能走另一条规则。"),w-42.0,12.5,SOFT,false)
+    }
+}

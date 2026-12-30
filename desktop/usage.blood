@@ -1,0 +1,264 @@
+namespace mimotrip
+
+struct DailyTotal {
+    date:str
+    up:str
+    down:str
+    total:str
+}
+
+struct UsagePanel {
+    layout:u64=0
+    services:Vec<u64>=[]
+    feed:u64=0
+    span:u64=7
+    active:bool=false
+    failed:bool=false
+    saved:bool=false
+    version:u64=0
+    info:Vec<str>=[]
+    up:Vec<u64>=[]
+    down:Vec<u64>=[]
+    expanded:bool=false
+    offset:u64=0
+    days:Vec<DailyTotal>=[]
+}
+
+fn usage_layout(mut s:State) needs { Proxy } {
+    s.history.layout=Proxy.number(76400)
+    s.history.services.clear()
+    for i in 0u64..3u64 {s.history.services.push(Proxy.number(75011+i))}
+    s.history.feed=Proxy.number(76401)
+    s.home.tab=s.history.feed
+    s.home.request_source=3
+}
+
+fn usage_refresh(mut u:UsagePanel) needs { Proxy } {
+    let revision=Proxy.number(76403)
+    u.failed=Proxy.number(76405)==1
+    if revision==u.version && u.info.len()==6 {return}
+    u.version=revision
+    u.active=Proxy.number(76402)==1
+    u.saved=Proxy.number(76404)>0
+    u.info.clear()
+    u.up.clear()
+    u.down.clear()
+    u.days.clear()
+    if u.expanded && u.saved {
+        let daily=dracula.read_utf8(8192,8192) {mut out => Proxy.display(76401,u.span,mut out)} ?? ""
+        for line in daily.split("\n") {
+            let cells=line.split("\t")
+            if cells.len()==4 {
+                u.days.push(DailyTotal {date:cells[0].clone(),up:cells[1].clone(),down:cells[2].clone(),total:cells[3].clone()})
+            }
+        }
+    }
+    let data=dracula.read_utf8(8192,8192) {mut out => Proxy.display(76400,u.span,mut out)} ?? ""
+    for line in data.split("\n") {
+        let fields=line.split("\t")
+        if fields.len()==6 {
+            for i in 0u64..6u64 {u.info.push(fields[i].clone())}
+        } else if fields.len()==2 {
+            if (try std.num.parse_u64(fields[0])).ok() is .Some(up) && (try std.num.parse_u64(fields[1])).ok() is .Some(down) {
+                u.up.push(up)
+                u.down.push(down)
+            }
+        }
+    }
+}
+
+fn show_tile(s:State,bit:u64) -> bool {
+    s.history.layout/bit%2==0 || (bit==1 && s.home.minutes>0)
+}
+
+fn tile_count(s:State)->u64 {
+    let n=0u64
+    if show_tile(s,1) {n+=1}
+    if show_tile(s,2) {n+=1}
+    if show_tile(s,4) {n+=1}
+    if show_tile(s,8) {n+=1}
+    n
+}
+
+fn service_slot(s:State,i:u64)->u64 {
+    if i<s.history.services.len() {s.history.services[i]} else {i}
+}
+
+fn service_move(mut v:ui.View<Msg>,s:State,name:str,i:u64,up:bool) {
+    let enabled=if up {i>0} else {i<2}
+    let shift=if up {dracula.tr(s.lang,"Move up","上移","上移")} else {dracula.tr(s.lang,"Move down","下移","下移")}
+    let base=if enabled {0x303143u32} else {0x262735u32}
+    let st=v.style(ui.Style {radius:8.0,bg:.Some(rgb(base)),hover_bg:.Some(rgb(if enabled {0x46455d} else {base}))})
+    v.row(if up {"up"} else {"down"},ui.Box {w:.Fixed(34.0),h:.Fixed(30.0),align:.Center,justify:.Center,style:st}) {mut v=>
+        txt(mut v,"arrow",if up {"↑"} else {"↓"},16.0,if enabled {LILAC} else {0x575866},true)
+    }
+    if enabled {dracula.activate(mut v,"${shift} ${name}",.Usage(if up {32+i} else {33+i}))}
+}
+
+fn service_editor(mut v:ui.View<Msg>,s:State) {
+    let names=["Google","GitHub","Claude"]
+    let hosts=["www.gstatic.com","github.com","claude.com"]
+    let l=s.lang
+    v.col("service-order",ui.Box {gap:5.0}) {mut v=>
+        v.row("head",ui.Box {align:.Center,gap:10.0}) {mut v=>
+            txt(mut v,"title",dracula.tr(l,"Service order","服務順序","服务顺序"),13.0,SOFT,true)
+            v.space()
+            txt(mut v,"hint",dracula.tr(l,"Dashboard tests run in order and skip disabled sites.","總覽按下列順序測試，略過已停用的網站。","总览按下列顺序测试，跳过已停用的网站。"),12.5,SOFT,false)
+        }
+        for i in 0u64..3u64 {
+            let slot=service_slot(s,i)
+            let id=slot%4
+            let enabled=slot<4
+            v.row_ix(i,ui.Box {h:.Fixed(38.0),align:.Center,pad:ui.Insets.xy(10.0,0.0),gap:8.0,style:fill(mut v,0x242533,10.0)}) {mut v=>
+                txt(mut v,"rank","${i+1}",12.5,MUTED,true)
+                txt(mut v,"name",names[id],13.0,if enabled {WHITE} else {MUTED},true)
+                txt(mut v,"host",hosts[id],12.5,SOFT,false)
+                v.space()
+                service_move(mut v,s,names[id],i,true)
+                service_move(mut v,s,names[id],i,false)
+                dracula.toggle(mut v,"enable",names[id],enabled,.Usage(30+id),dracula.ToggleSpec {on:rgb(LILAC),off:rgb(0x414151),hit_height:34.0})
+            }
+        }
+    }
+}
+
+fn layout_editor(mut v:ui.View<Msg>,s:State) {
+    let l=s.lang
+    v.col("customize",ui.Box {pad:ui.Insets.all(19.0),gap:12.0,style:panel(mut v)}) {mut v =>
+        v.row("controls",ui.Box {align:.Center,gap:9.0}) {mut v =>
+            caption(mut v,"pencil",dracula.tr(l,"Customize dashboard","自訂總覽","自定义总览"))
+            v.space()
+            button(mut v,"defaults","",dracula.tr(l,"Reset layout","還原佈局","重置布局"),false,.Usage(14))
+            button(mut v,"done","check",dracula.tr(l,"Done","完成","完成"),true,.Confirm(0))
+        }
+        divider(mut v,"line")
+        txt(mut v,"tiles",dracula.tr(l,"Visible cards","顯示卡片","显示卡片"),13.0,SOFT,true)
+        v.row("one",ui.Box {gap:10.0}) {mut v =>
+            toggle(mut v,"lan",dracula.tr(l,"LAN IP","內網 IP","内网 IP"),s.history.layout%2==0,.Usage(0))
+            toggle(mut v,"profile",dracula.tr(l,"Profile","目前設定","当前配置"),show_tile(s,2),.Usage(1))
+            toggle(mut v,"service",dracula.tr(l,"Services","服務狀態","服务状态"),show_tile(s,4),.Usage(2))
+        }
+        v.row("two",ui.Box {gap:10.0}) {mut v =>
+            toggle(mut v,"ram",t(l,"記憶體"),show_tile(s,8),.Usage(3))
+            toggle(mut v,"policy",dracula.tr(l,"Policy groups","策略群組","策略组"),show_tile(s,16),.Usage(4))
+            toggle(mut v,"order",dracula.tr(l,"Download first","先顯示下載","先显示下载"),!show_tile(s,32),.Usage(5))
+        }
+        if s.home.minutes>0 {txt(mut v,"safe",dracula.tr(l,"LAN IP stays visible while sharing.","分享期間會保留內網 IP 卡片。","共享期间会保留内网 IP 卡片。"),12.5,SOFT,false)}
+        divider(mut v,"more")
+        v.row("startup",ui.Box {align:.Center,gap:7.0}) {mut v =>
+            txt(mut v,"start",dracula.tr(l,"Default tab","預設分頁","默认标签页"),13.0,SOFT,true)
+            v.space()
+            rule_choice(mut v,dracula.tr(l,"Live","連線","连接"),0,s.history.feed,.Usage(10))
+            rule_choice(mut v,dracula.tr(l,"Requests","請求","请求"),1,s.history.feed,.Usage(11))
+            rule_choice(mut v,"DNS",2,s.history.feed,.Usage(12))
+            rule_choice(mut v,dracula.tr(l,"Log","日誌","日志"),3,s.history.feed,.Usage(13))
+        }
+        if show_tile(s,4) {service_editor(mut v,s)}
+    }
+}
+
+fn usage_has_traffic(u:UsagePanel) -> bool {
+    for value in u.up {if value>0 {return true}}
+    for value in u.down {if value>0 {return true}}
+    false
+}
+
+fn usage_card(mut v:ui.View<Msg>,s:State,w:f32) {
+    let l=s.lang
+    let u=s.history
+    v.col("usage",block(mut v)) {mut v =>
+        v.row("head",ui.Box {align:.Center,gap:8.0}) {mut v =>
+            caption(mut v,"bars",dracula.tr(l,"Traffic history","歷史流量","历史流量"))
+            v.space()
+            if s.confirm==79 {
+                button(mut v,"cancel","",t(l,"取消"),false,.Confirm(0))
+                button(mut v,"erase","trash",dracula.tr(l,"Clear all days","清除所有紀錄","清除所有记录"),true,.Usage(21))
+            } else {
+                if u.saved {quick_icon(mut v,"clear","trash",dracula.tr(l,"Clear history","清除紀錄","清除记录"),.Confirm(79))}
+                let label=if u.active {dracula.tr(l,"Pause history","暫停記錄","暂停记录")} else {dracula.tr(l,"Enable history","開啟記錄","开启记录")}
+                button(mut v,"record","",label,!u.active,.Usage(20))
+            }
+        }
+        if u.failed {txt(mut v,"fail",dracula.tr(l,"Could not save history","無法儲存紀錄","无法保存记录"),13.0,0xffaaaa,true)}
+        let privacy=if !u.active && !u.saved {
+            dracula.tr(l,"History is off. Live charts work without saving. Enable history to keep daily totals on this device for 90 days.",
+                "未開啟記錄，仍可查看即時圖表。開啟後，本機會保留最近 90 天的每日流量總數。","未开启记录，仍可查看实时图表。开启后，本机会保留最近 90 天的每日流量总数。")
+        } else {
+            dracula.tr(l,"Last 90 days  ·  Daily totals on this device across all cores, no destinations",
+                "本機保留所有核心最近 90 天的每日流量總數，不記錄目的地。","本机保留所有核心最近 90 天的每日流量总数，不记录目的地。")
+        }
+        let st=v.style(ui.Style {color:.Some(rgb(SOFT)),font:ui.Font.sized(12.5,ui.FACE_REGULAR)})
+        v.text_box("privacy",privacy,.Fill,.Hug,st)
+        if u.active || u.saved {
+            v.row("period",ui.Box {align:.Center,gap:6.0}) {mut v =>
+                rule_choice(mut v,dracula.tr(l,"7 days","7 天","7 天"),7,u.span,.Usage(7))
+                rule_choice(mut v,dracula.tr(l,"30 days","30 天","30 天"),30,u.span,.Usage(30))
+                rule_choice(mut v,dracula.tr(l,"90 days","90 天","90 天"),90,u.span,.Usage(90))
+                v.space()
+                let live=traffic_state(s)
+                let state=if !u.active {dracula.tr(l,"Paused","已暫停","已暂停")}
+                    else if live==.Active {dracula.tr(l,"Recording","記錄中","记录中")}
+                    else {traffic_label(l,live)}
+                let tint=if u.active && live==.Active {GREEN} else {SOFT}
+                dot(mut v,tint)
+                txt(mut v,"state",state,12.5,tint,true)
+            }
+            if !usage_has_traffic(u) {
+                let empty=if u.saved {dracula.tr(l,"No recorded traffic in this range.","此期間沒有已記錄的流量。","此期间没有已记录的流量。")}
+                    else {dracula.tr(l,"Recording starts with the next transfer. Earlier traffic is excluded.","從下一筆流量開始記錄，不會補記之前的流量。","从下一笔流量开始记录，不会补记之前的流量。")}
+                txt(mut v,"empty-range",empty,13.0,SOFT,false)
+            } else if u.info.len()==6 {
+                v.row("totals",ui.Box {gap:10.0}) {mut v =>
+                    summary_metric(mut v,"up",t(l,"上傳總量"),u.info[0],LILAC)
+                    summary_metric(mut v,"down",t(l,"下載總量"),u.info[1],GREEN)
+                    summary_metric(mut v,"peak",dracula.tr(l,"Peak day","最高單日流量","最高单日流量"),u.info[2],WHITE)
+                    summary_metric(mut v,"date",dracula.tr(l,"Peak date","最高流量日期","最高流量日期"),u.info[3],WHITE)
+                }
+                let count=if u.span==7 {7u64} else {30u64}
+                traffic_bars(mut v,"history",ui.Size {w:w-52.0,h:130.0},u.up.view_of(),u.down.view_of(),count,u.saved)
+                v.row("dates",ui.Box {w:.Fixed(w-52.0),align:.Center,gap:8.0}) {mut v =>
+                    txt(mut v,"first",u.info[4],12.5,SOFT,false)
+                    v.space()
+                    let upload=t(l,"上傳")
+                    let download=t(l,"下載")
+                    txt(mut v,"upper","↑ ${upload}",12.5,LILAC,true)
+                    txt(mut v,"lower","↓ ${download}",12.5,GREEN,true)
+                    let interval=if u.span==90 {dracula.tr(l,"3 days per bar","每格 3 天","每格 3 天")} else {dracula.tr(l,"Daily","每天","每天")}
+                    txt(mut v,"unit","${interval}  ·  UTC",12.5,MUTED,false)
+                    v.space()
+                    txt(mut v,"last",u.info[5],12.5,SOFT,false)
+                }
+            }
+            if u.saved {usage_daily(mut v,s)}
+        }
+    }
+}
+
+fn usage_daily(mut v:ui.View<Msg>,s:State) {
+    let u=s.history
+    let l=s.lang
+    let page=dracula.Page.at(u.days.len(),7,u.offset)
+    v.row("daily-actions",ui.Box {align:.Center,gap:8.0}) {mut v =>
+        let details=if u.expanded {dracula.tr(l,"Hide daily totals","收起每日明細","收起每日明细")} else {dracula.tr(l,"Show daily totals","查看每日明細","查看每日明细")}
+        button(mut v,"details","",details,false,.Usage(22))
+        v.space()
+        if page.previous is .Some(prev) {button(mut v,"prev","",t(l,"上一頁"),false,.Usage(100+prev))}
+        if u.expanded && page.count>1 {txt(mut v,"pages","${page.number} / ${page.count}",13.0,SOFT,true)}
+        if page.next is .Some(next) {button(mut v,"next","",t(l,"下一頁"),false,.Usage(100+next))}
+    }
+    if !u.expanded {return}
+    if u.days.is_empty() {txt(mut v,"empty",dracula.tr(l,"No recorded days in this range","此期間沒有紀錄","此期间没有记录"),13.0,SOFT,false);return}
+    for i in page.start..page.end {
+        let day=u.days[i]
+        v.row_ix(i,ui.Box {h:.Fixed(30.0),pad:ui.Insets.xy(10.0,0.0),align:.Center,style:fill(mut v,0x262733,8.0)}) {mut v =>
+            txt(mut v,"date",day.date,13.0,SOFT,true)
+            v.space()
+            txt(mut v,"upload","↑  ${day.up}",13.0,LILAC,true)
+            v.space()
+            txt(mut v,"download","↓  ${day.down}",13.0,GREEN,true)
+            v.space()
+            let sum=dracula.tr(l,"Total","合計","合计")
+            txt(mut v,"total","${sum}  ${day.total}",13.0,WHITE,true)
+        }
+    }
+}
