@@ -267,7 +267,8 @@ priv fn firewall_form(mut v:ui.View<Msg>,s:State,w:f32) {
             home_fit(mut v,"switch",dracula.tr(l,"Auto-select a compatible core while app rules are active.","程式規則生效期間將自動選用相容核心。","程序规则生效期间将自动选用兼容核心。"),w-40.0,12.5,0xffc583,true)
         }
         v.row("buttons",ui.Box {align:.Center,gap:8.0}) {mut v =>
-            if s.busy {txt(mut v,"wait",dracula.tr(l,"Working…","處理中…","处理中…"),13.0,SOFT,true)}
+            if s.installing!=0 {txt(mut v,"components",dracula.tr(l,"Wait for the component installation to finish","請等候元件安裝完成","请等候组件安装完成"),13.0,SOFT,true)}
+            else if s.busy {txt(mut v,"wait",dracula.tr(l,"Working…","處理中…","处理中…"),13.0,SOFT,true)}
             else {
                 if timed && !f.remove {
                     button(mut v,"undo","refresh",dracula.tr(l,"End timer","立即到期","立即到期"),false,.AppApply(10))

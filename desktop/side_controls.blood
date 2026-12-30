@@ -53,7 +53,7 @@ fn side_controls(mut v:ui.View<Msg>,s:State,width:f32) {
                 }
                 let status = if s.switching {switching_status(s)}
                     else if s.live {if s.uptime.is_empty() {t(s.lang,"運作中")} else {s.uptime.clone()}}
-                    else if s.busy {t(s.lang,"處理中…")} else {t(s.lang,"代理已停止")}
+                    else if s.busy && s.installing==0 {t(s.lang,"處理中…")} else {t(s.lang,"代理已停止")}
                 v.row("status",ui.Box {pad:ui.Insets {left:13.0}}) {mut v =>
                     home_fit(mut v,"label",status,info,12.0,if s.live {GREEN} else {SOFT},true)
                 }

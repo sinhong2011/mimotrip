@@ -35,6 +35,13 @@ fn button(mut v: ui.View<Msg>, key: str, ico: str, title: str, primary: bool, mo
     action_button(mut v,key,ico,title,primary,true,move msg)
 }
 
+priv fn button_size(primary:bool) -> f32 {if primary {14.0} else {13.0}}
+priv fn button_pad(primary:bool) -> f32 {if primary {19.0} else {13.0}}
+
+fn button_width(mut v:ui.View<Msg>,title:str,primary:bool) -> f32 {
+    v.measure_text(title,ui.Font.sized(button_size(primary),ui.FACE_SEMIBOLD)) + 2.0*button_pad(primary)
+}
+
 fn action_button(mut v: ui.View<Msg>, key: str, ico: str, title: str, primary: bool, enabled: bool, move msg: Msg) {
     let fg = if !enabled {MUTED} else if primary { 0x17132fu32 } else { 0xddddedu32 }
     let style = if !enabled {fill(mut v,0x262732,10.0)} else {v.style(ui.Style {
@@ -44,9 +51,9 @@ fn action_button(mut v: ui.View<Msg>, key: str, ico: str, title: str, primary: b
         radius:10.0
     })}
     v.row(key,ui.Box { w:.Hug,h:.Fixed(BUTTON_HEIGHT),gap:8.0,
-        align:.Center,pad:ui.Insets.xy(if primary {19.0} else {13.0},0.0),style }) { mut v =>
+        align:.Center,pad:ui.Insets.xy(button_pad(primary),0.0),style }) { mut v =>
         if ico != "" { icon(mut v,ico,rgb(fg)) }
-        txt(mut v,"title",title,if primary {14.0} else {13.0},fg,true)
+        txt(mut v,"title",title,button_size(primary),fg,true)
     }
     if enabled {dracula.activate(mut v, title, move msg)}
 }
@@ -174,7 +181,7 @@ fn hero(mut v: ui.View<Msg>, s: State, w: f32) {
             if s.switching {
                 txt(mut v,"progress",if s.checking_switch {dracula.tr(s.lang,"Current connection stays active","原有連線仍在運作","原有连接仍在运行")} else {dracula.tr(s.lang,"Waiting for the core","正在等候核心回應","正在等待核心响应")},13.0,SOFT,false)
             } else {
-                button(mut v,"action",if locked {"lock"} else if empty {"plus"} else {"power"},if s.busy && !s.live {t(s.lang,"處理中…")} else {main},true,move next)
+                action_button(mut v,"action",if locked {"lock"} else if empty {"plus"} else {"power"},if s.busy && s.installing==0 && !s.live {t(s.lang,"處理中…")} else {main},true,s.installing==0,move next)
             }
         }
     }

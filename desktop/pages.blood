@@ -313,7 +313,7 @@ fn subscriptions(mut v: ui.View<Msg>, s: State, w:f32) {
         heading(mut v,"sub",t(s.lang,"加入訂閱或節點"),t(s.lang,"支援 HTTPS、分享連結、Base64、SIP008、Xray / sing-box JSON 與 Clash YAML 節點。"))
         edit(mut v,s,t(s.lang,"訂閱網址或分享連結"))
         v.row("actions",ui.Box {gap:10.0,align:.Center}) { mut v =>
-            button(mut v,"add","plus",if s.busy {t(s.lang,"處理中…")} else {t(s.lang,"匯入內容")},true,.Run(1))
+            action_button(mut v,"add","plus",if s.busy && s.installing==0 {t(s.lang,"處理中…")} else {t(s.lang,"匯入內容")},true,s.installing==0,.Run(1))
             button(mut v,"paste","paste",t(s.lang,"從剪貼簿匯入"),false,.Paste)
             if !s.live && !s.busy {button(mut v,"manual","nodes",t(s.lang,"手動新增節點"),false,.NodeNew)}
         }
@@ -465,12 +465,16 @@ fn settings(mut v: ui.View<Msg>, s: State) {
                     }
                     v.space()
                     txt(mut v,"size",s.packages[i],13.0,SOFT,false)
-                    if s.busy && s.installing==i+1 {txt(mut v,"wait",t(s.lang,"處理中"),13.0,LILAC,true)}
-                    else if s.live || s.debug_on {txt(mut v,"running",t(s.lang,"請先停止服務"),13.0,MUTED,true)}
-                    else {
-                        let title = if ok {t(s.lang,"檢查與修復")} else if found {t(s.lang,"另裝指定版")} else {t(s.lang,"下載安裝")}
-                        action_button(mut v,"install","",title,!ok && !found,!s.busy && !s.preview,.RuleOp(43,i))
-                    }
+                    let primary = !ok && !found
+                    let title = if ok {t(s.lang,"檢查與修復")} else if found {t(s.lang,"另裝指定版")} else {t(s.lang,"下載安裝")}
+                    if s.busy && s.installing==i+1 {
+                        // Keep the size column in place when the action label changes.
+                        let width = button_width(mut v,title,primary)
+                        v.row("wait",ui.Box {w:.Fixed(width),h:.Fixed(BUTTON_HEIGHT),align:.Center,justify:.Center,style:fill(mut v,0x302b49,10.0)}) {mut v =>
+                            txt(mut v,"title",t(s.lang,"處理中"),13.0,LILAC,true)
+                        }
+                    } else if s.live || s.debug_on {txt(mut v,"running",t(s.lang,"請先停止服務"),13.0,MUTED,true)}
+                    else {action_button(mut v,"install","",title,primary,!s.busy && !s.preview,.RuleOp(43,i))}
                 }
             }
         }

@@ -286,7 +286,7 @@ fn quick_rules(mut v:ui.View<Msg>,s:State,w:f32) {
             v.space()
             if s.changed {button(mut v,"vault","lock",t(s.lang,"前往儲存"),false,.Go(4))}
             if !s.busy && s.list_count<16 {button(mut v,"receive","paste",dracula.tr(s.lang,"Paste code","貼上分享碼","粘贴分享码"),false,.RuleScan)}
-            if s.list_count<16 {button(mut v,"add","plus",if s.busy {t(s.lang,"處理中…")} else {t(s.lang,"新增群組")},true,.QuickOpen(s.list_count))}
+            if s.list_count<16 {action_button(mut v,"add","plus",if s.busy && s.installing==0 {t(s.lang,"處理中…")} else {t(s.lang,"新增群組")},true,s.installing==0,.QuickOpen(s.list_count))}
         }
         if s.lists.is_empty() {
             txt(mut v,"empty",t(s.lang,"只讓 AI 走代理？新增群組、貼上網域並選「代理」，再將其餘連線設為「直連」。"),13.0,SOFT,false)
