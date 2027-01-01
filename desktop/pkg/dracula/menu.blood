@@ -74,7 +74,7 @@ pub fn menu<Msg>(
                 if state.open { v.describe(ui.EXPANDED, "") }
                 v.on_key(.Down, ui.Mods {}, send(.Open(current)))
                 v.on_key(.Up, ui.Mods {}, send(.Open(current)))
-                paragraph(mut v, p, "value", fit(mut v, labels[selected], .Body, width - 48.0), .Body)
+                paragraph(mut v, p, "value", fit_font(mut v, labels[selected], p.text_font(TextRole.Body.font(), labels[selected]), width - 48.0), .Body)
                 menu_mark(mut v, p.muted, false, state.open)
             }
         }
@@ -102,7 +102,7 @@ pub fn menu<Msg>(
                         v.on_key(.Down, ui.Mods {}, send(.Focus(panel.child("row-${next}"))))
                         v.on_key(.Home, ui.Mods {}, send(.Focus(panel.child("row-0"))))
                         v.on_key(.End, ui.Mods {}, send(.Focus(panel.child("row-${labels.len - 1}"))))
-                        let text = fit(mut v, labels[i], .Body, width - 54.0)
+                        let text = fit_font(mut v, labels[i], p.text_font(TextRole.Body.font(), labels[i]), width - 54.0)
                         paragraph(mut v, Palette { ink, ..p }, "label", text, .Body)
                         if active { menu_mark(mut v, p.accent, true, false) }
                     }

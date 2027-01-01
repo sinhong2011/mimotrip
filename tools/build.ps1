@@ -53,7 +53,7 @@ foreach ($required in 'Cargo.lock', 'desktop\package.blood', 'desktop\package.lo
     }
 }
 $cargo = Find-MimoTool 'cargo.exe' "$HOME\.cargo\bin\cargo.exe"
-$localBlood = Join-Path $root '.tools\0.0.26\bin\blood.exe'
+$localBlood = Join-Path $root '.tools\0.0.30\bin\blood.exe'
 $useLocal = -not $BloodPath -and (Test-Path -LiteralPath $localBlood -PathType Leaf)
 $blood = if ($useLocal) { Find-MimoTool $localBlood } elseif ($BloodPath) { Find-MimoTool $BloodPath } else {
     Find-MimoTool 'blood.exe' "$env:LOCALAPPDATA\Programs\Blood\bin\blood.exe"
@@ -115,7 +115,7 @@ try {
     if ($useLocal) { $env:BLOOD_TOOLCHAIN = "local" }
     $env:BLOOD_CC = $clang
     $version = & $blood --version
-    if ($LASTEXITCODE -ne 0 -or $version -notmatch '^blood 0\.0\.26(\s|$)') { throw 'Blood 0.0.26 is required.' }
+    if ($LASTEXITCODE -ne 0 -or $version -notmatch '^blood 0\.0\.30(\s|$)') { throw 'Blood 0.0.30 is required.' }
     & $cargo @toolchain build --locked --release --target $triple --target-dir $target --lib --bin mimo-lite
     if ($LASTEXITCODE -ne 0) { throw 'Rust build failed.' }
     Publish-MimoArtifact "$release\mimo.lib" "$desktop\lib\mimo.lib"

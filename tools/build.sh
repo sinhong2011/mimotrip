@@ -46,20 +46,20 @@ if [ -z "${RUSTUP_TOOLCHAIN:-}" ] && command -v rustup >/dev/null 2>&1 &&
     export RUSTUP_TOOLCHAIN=1.93.0
 fi
 blood=${BLOOD_EXE:-}
-if [ -z "$blood" ] && [ -x "$root/.tools/0.0.26/blood" ]; then
-    blood="$root/.tools/0.0.26/blood"
+if [ -z "$blood" ] && [ -x "$root/.tools/0.0.30/blood" ]; then
+    blood="$root/.tools/0.0.30/blood"
     export BLOOD_TOOLCHAIN=local
 fi
 blood=${blood:-blood}
 case "$blood" in
     /*) ;;
     */*) blood="$PWD/$blood" ;;
-    *) blood=$(command -v "$blood") || fail 'Set BLOOD_EXE to the Blood 0.0.26 executable.' ;;
+    *) blood=$(command -v "$blood") || fail 'Set BLOOD_EXE to the Blood 0.0.30 executable.' ;;
 esac
 version=$("$blood" --version)
 case "$version" in
-    'blood 0.0.26'|'blood 0.0.26 '*) ;;
-    *) fail 'Blood 0.0.26 is required.' ;;
+    'blood 0.0.30'|'blood 0.0.30 '*) ;;
+    *) fail 'Blood 0.0.30 is required.' ;;
 esac
 
 core=${1:-}

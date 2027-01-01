@@ -85,7 +85,7 @@ jobs:
           BLOOD_TOOLCHAIN: local
         run: |
           python3 -B tools/fetch-blood.py
-          export BLOOD_EXE="$PWD/.tools/0.0.26/blood"
+          export BLOOD_EXE="$PWD/.tools/0.0.30/blood"
           (cd desktop && "$BLOOD_EXE" pkg fetch && "$BLOOD_EXE" check)
           sh tools/build.sh
           (cd desktop && "$BLOOD_EXE" test --engine native)

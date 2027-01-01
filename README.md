@@ -18,7 +18,7 @@ Windows 安裝程式只安裝到目前的使用者帳號，尚未做程式碼簽
 - Windows 系統匣顯示目前使用的核心、流量趨勢和節點資訊。可選擇登入後啟動，預設關閉。
 - 支援手動同步 WebDAV 加密檔，下載後可先預覽再合併。詳見[完整發行說明](docs/releases/v0.3.14.md)。
 
-桌面版使用 [Dracula 0.5.0](desktop/pkg/dracula/package.blood) 處理視窗、分頁、流量圖與三語介面。參閱[接入紀錄](lab/dracula.md)。
+桌面版使用 [Dracula 0.6.0](desktop/pkg/dracula/package.blood) 處理視窗、分頁、流量圖與三語介面。參閱[接入紀錄](lab/dracula.md)。
 
 ## 0.3.6 桌面總覽
 
@@ -174,7 +174,7 @@ GeoIP 和 CIDR 只比對已有的目的地 IP，GeoSite 比對網域，不為比
 
 ## 桌面網路與診斷
 
-桌面使用 [Blood 0.0.26](docs/BLOOD-TOOLCHAIN.md)。節點、規則、主機和請求清單支援 **Page Up / Page Down**。右鍵點選 HAR 摘要或目的地主機列可帶入規則草稿，核對後再按新增。使用「收至系統匣」會保留連線。Windows 和 macOS 重新開啟時會重建視窗並嘗試還原原來的位置和大小。
+桌面使用 [Blood 0.0.30](docs/BLOOD-TOOLCHAIN.md)。節點、規則、主機和請求清單支援 **Page Up / Page Down**。右鍵點選 HAR 摘要或目的地主機列可帶入規則草稿，核對後再按新增。使用「收至系統匣」會保留連線。Windows 和 macOS 重新開啟時會重建視窗並嘗試還原原來的位置和大小。
 
 | 功能 | 使用範圍與注意事項 |
 |---|---|

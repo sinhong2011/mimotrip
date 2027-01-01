@@ -17,7 +17,7 @@ from shell import launch
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-REV = "5e39bf1df33b6f948a10ad29dc8060682bf0233d"
+REV = "c28f09053cb2fdabfd3bd6ee6aa8222ad3614309"
 
 
 def replace(src, before, after):
@@ -29,7 +29,7 @@ def replace(src, before, after):
 def sources(work, explicit):
     if explicit:
         return explicit.resolve(strict=True)
-    cached = Path(os.getenv("XDG_CACHE_HOME", Path.home() / ".cache")) / "blood/v1/pkgs/git"
+    cached = Path(os.getenv("XDG_CACHE_HOME", Path.home() / ".cache")) / "blood/pkgs/git"
     for candidate in [ROOT / ".tools/official.git", *cached.glob("*.git")]:
         if candidate.is_dir() and not subprocess.run(
             ["git", "--git-dir", candidate, "cat-file", "-e", REV + "^{commit}"],
@@ -39,7 +39,7 @@ def sources(work, explicit):
     repo = work / "blood.git"
     subprocess.run(["git", "init", "--bare", repo], check=True)
     subprocess.run(["git", "--git-dir", repo, "fetch", "--depth=1",
-                    "https://github.com/anomalyco/blood.git", "refs/tags/v0.0.26"], check=True)
+                    "https://github.com/anomalyco/blood.git", "refs/tags/v0.0.30"], check=True)
     return repo
 
 
@@ -110,7 +110,7 @@ struct UiMetal {
 def stage(work, repo):
     desktop = ROOT / "desktop"
     lock = (desktop / "package.lock").read_text("utf8")
-    if ('toolchain: "0.0.26"' not in (desktop / "workspace.blood").read_text("utf8")
+    if ('toolchain: "0.0.30"' not in (desktop / "workspace.blood").read_text("utf8")
             or set(re.findall(r'commit: "([a-f0-9]+)"', lock)) != {REV}):
         raise ValueError("Review macOS renderer for the new Blood version.")
     archive = work / "src.zip"
@@ -124,7 +124,7 @@ def stage(work, repo):
     (work / "desktop/lib").mkdir()
     shutil.copyfile(desktop / "lib/libmimo.a", work / "desktop/lib/libmimo.a")
     members = ["desktop", "pkg/dracula", *re.findall(r'path: "(pkg/[a-z_/]+)"', lock), "pkg/verify"]
-    (work / "workspace.blood").write_text('Workspace { toolchain: "0.0.26", members: [' +
+    (work / "workspace.blood").write_text('Workspace { toolchain: "0.0.30", members: [' +
         ','.join(f'"{m}"' for m in members) + '] }\n', "utf8")
     patch(work / "pkg/ui/mac")
 
@@ -137,7 +137,7 @@ def profile_launch(mac):
     for anchor, name in [
         ("    if (g_app_inited) return;", "initial"),
         ("    NSWindow.allowsAutomaticWindowTabbing = NO;", "app"),
-        ("    build_native_menus(g_app_delegate, title);", "menu"),
+        ("    build_native_menus(g_app_delegate, resolve_app_name(bundle));", "menu"),
         ("            win.titleVisibility = NSWindowTitleHidden;", "window"),
         ("        s->metal = ui_metal_create((__bridge void *)mv.layer, s->w_pt, s->h_pt, s->scale, false);", "metal"),
     ]:

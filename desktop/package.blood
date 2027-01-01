@@ -7,14 +7,17 @@ Package {
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
     ]
-    ffi: .Some { value: Ffi {
+    ffi: Ffi {
         symbols: ["mimo_*", "blood_win_hwnd_for_host", "blood_win_set_titlebar"]
-        common: Link { lib_dirs: ["lib"], libs: ["mimo"] }
-        windows: Link {
-            libs: ["comctl32", "shell32", "uxtheme", "msimg32", "wininet", "ktmw32", "advapi32", "bcrypt", "crypt32", "iphlpapi", "ncrypt", "ntdll", "secur32", "userenv", "ws2_32", "dbghelp", "runtimeobject"]
-            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
-        }
-        macos: Link { frameworks: ["AppKit", "Foundation", "Security", "SystemConfiguration", "CoreFoundation"], libs: ["objc", "iconv", "resolv"] }
-        linux: Link { libs: ["dl", "pthread", "m", "ssl", "crypto"] }
-    } }
+        links: [
+            Link { lib_dirs: ["lib"], libs: ["mimo"] }
+            Link {
+                target: "windows"
+                libs: ["comctl32", "shell32", "uxtheme", "msimg32", "wininet", "ktmw32", "advapi32", "bcrypt", "crypt32", "iphlpapi", "ncrypt", "ntdll", "secur32", "userenv", "ws2_32", "dbghelp", "runtimeobject"]
+                ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+            }
+            Link { target: "macos", frameworks: ["AppKit", "Foundation", "Security", "SystemConfiguration", "CoreFoundation"], libs: ["objc", "iconv", "resolv"] }
+            Link { target: "linux", libs: ["dl", "pthread", "m", "ssl", "crypto"] }
+        ]
+    }
 }

@@ -5,6 +5,7 @@ cache. Every edit must match the documented host version exactly.
 """
 from pathlib import Path
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -13,7 +14,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = Path(__file__).resolve().parent
-REV = "5e39bf1df33b6f948a10ad29dc8060682bf0233d"
+REV = "c28f09053cb2fdabfd3bd6ee6aa8222ad3614309"
 
 
 def replace(source, before, after):
@@ -93,7 +94,8 @@ struct UiGpu {
     src = replace(src, "    // 8. Record D3D12 command list.", """
     if(g->mt_cpu) {
         lf->ct_ready=any_ct_glyph && ui_text_atlas_rgba(g->text)!=NULL;
-        lf->ct_params=(ct_contrast&0xffffu)|(ct_bgr?0x10000u:0u);
+        lf->ct_params=pack_ct_params(&ct_p);
+        lf->gray_params=pack_gray_params(&ct_p);
         return mt_present(g,s_src,use_offscreen,mt_start);
     }
     // 8. Record D3D12 command list.""")
@@ -193,21 +195,32 @@ def stage_package(source, dest):
     (dest / "package.blood").write_text(manifest, encoding="utf8", newline="\n")
 
 
+def sources(work, explicit):
+    if explicit:
+        return explicit.resolve(strict=True)
+    cache = Path(os.getenv("LOCALAPPDATA", Path.home() / ".cache")) / "blood/pkgs/git"
+    for candidate in [ROOT / ".tools/official.git", *cache.glob("*.git")]:
+        if candidate.is_dir() and not subprocess.run(
+            ["git", "--git-dir", candidate, "cat-file", "-e", REV + "^{commit}"],
+            stderr=subprocess.DEVNULL,
+        ).returncode:
+            return candidate
+    repo = work / "upstream.git"
+    subprocess.run(["git", "init", "--bare", repo], check=True)
+    subprocess.run(["git", "--git-dir", repo, "fetch", "--depth=1",
+                    "https://github.com/anomalyco/blood.git", "refs/tags/v0.0.30"], check=True)
+    return repo
+
+
 def stage(out, repo):
     desktop = ROOT / "desktop"
     lock = (desktop / "package.lock").read_text("utf8")
     workspace = (desktop / "workspace.blood").read_text("utf8")
-    if 'toolchain: "0.0.26"' not in workspace or set(re.findall(r'commit: "([a-f0-9]+)"',lock)) != {REV}:
+    if 'toolchain: "0.0.30"' not in workspace or set(re.findall(r'commit: "([a-f0-9]+)"',lock)) != {REV}:
         raise ValueError("Review Windows renderer changes for the new Blood release")
     out.mkdir(parents=True, exist_ok=True)
     archive = out / "blood-host.zip"
-    if not repo.is_dir():
-        repo = out / "upstream.git"
-        if not repo.is_dir():
-            subprocess.run(["git","init","--bare",str(repo)],check=True)
-        if subprocess.run(["git","--git-dir",str(repo),"cat-file","-e",REV]).returncode:
-            subprocess.run(["git","--git-dir",str(repo),"fetch","--depth=1",
-                            "https://github.com/anomalyco/blood.git","refs/tags/v0.0.26"],check=True)
+    repo = sources(out, repo)
     subprocess.run(["git","--git-dir",str(repo),"archive","--format=zip","-o",str(archive),
                     REV,"pkg/abi","pkg/color","pkg/gpu","pkg/motion","pkg/ui","pkg/verify"],check=True)
     with zipfile.ZipFile(archive) as z:
@@ -219,14 +232,14 @@ def stage(out, repo):
     for lib in ("mimo.lib","app.res"):
         shutil.copyfile(desktop / "lib" / lib, dest / "lib" / lib)
     members = ["desktop","pkg/dracula",*re.findall(r'path: "(pkg/[a-z_/]+)"',lock),"pkg/verify"]
-    (out/"workspace.blood").write_text('Workspace { toolchain: "0.0.26", members: ['+
+    (out/"workspace.blood").write_text('Workspace { toolchain: "0.0.30", members: ['+
         ','.join(f'"{m}"' for m in members)+'] }\n',encoding="utf8",newline="\n")
     patch(out/"pkg/ui/win")
 
 
 if __name__=="__main__":
     cli=argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--repo",type=Path,default=ROOT/".tools/official.git")
+    cli.add_argument("--repo",type=Path)
     cli.add_argument("--out",type=Path,default=ROOT/"target/fg-stage")
     cli.add_argument("--compiler",type=Path,help="build in a fresh temporary workspace")
     cli.add_argument("--exe",type=Path,help="output UI executable for --compiler")
@@ -238,8 +251,8 @@ if __name__=="__main__":
         parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=parent, prefix="ws-") as work:
             dst=Path(work)
-            stage(dst,args.repo.resolve())
+            stage(dst,args.repo)
             subprocess.run([str(args.compiler.resolve(strict=True)), "build", "--offline",
                             "--release", "-o", str(args.exe.resolve())], cwd=dst/"desktop", check=True)
     else:
-        stage(args.out.resolve(),args.repo.resolve())
+        stage(args.out.resolve(),args.repo)

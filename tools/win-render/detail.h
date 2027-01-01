@@ -1,4 +1,4 @@
-/* CPU port of Blood 0.0.26 pkg/ui/win/shaders.hlsl (glyph and stroke passes).
+/* CPU port of Blood 0.0.30 pkg/ui/win/shaders.hlsl (glyph and stroke passes).
  *
  * MIT License
  *
@@ -42,28 +42,37 @@ static float mt_d_decode(float x) {
     return x <= 0.04045f ? x / 12.92f : powf((x + 0.055f) / 1.055f, 2.4f);
 }
 
-// The grayscale and ClearType shaders share a coverage transform, with
-// gamma=1 for grayscale. Keep exact 8-bit coverage values for recent inks
-// per worker so color management costs no powf calls in the pixel loop.
-static const float *mt_d_curve(const float ink[4], uint32_t polarity, uint32_t contrast) {
+static float mt_d_encode(float x) {
+    return x <= 0.0031308f ? x * 12.92f : 1.055f * powf(x, 1.0f / 2.4f) - 0.055f;
+}
+
+// Match Blood's DirectWrite parameters on opaque windows. Cache the coverage
+// transform per worker so the inner pixel loop needs no power functions.
+static const float *mt_d_curve(const float ink[4], uint32_t polarity, uint32_t params, bool ct) {
     typedef struct {
-        float luma;
+        float ink[4];
         uint32_t key;
         float lut[256];
     } Curve;
     static _Thread_local Curve saved[8];
     static _Thread_local unsigned next;
-    uint32_t key = (polarity << 16) | contrast;
-    float l = mt_d_sat((0.2126f * ink[0] + 0.7152f * ink[1] + 0.0722f * ink[2])
-                       / fmaxf(ink[3], 1e-6f));
+    uint32_t key = (polarity << 30) | ((uint32_t)ct << 29) | (params & 0xfffffu);
     for (unsigned i = 0; i < 8; ++i) {
-        if (saved[i].key == key && saved[i].luma == l) return saved[i].lut;
+        if (saved[i].key == key && !memcmp(saved[i].ink, ink, sizeof(saved[i].ink))) return saved[i].lut;
     }
     Curve *entry = &saved[next++ & 7];
-    entry->luma = l;
+    memcpy(entry->ink, ink, sizeof(entry->ink));
     entry->key = key;
-    float gamma = fminf(2.2f, fmaxf(1.0f, contrast * 0.001f));
-    float s = l <= 0.0031308f ? l * 12.92f : 1.055f * powf(l, 1.0f / 2.4f) - 0.055f;
+    float alpha = fmaxf(ink[3], 1e-6f);
+    float r = mt_d_sat(ink[0] / alpha), g = mt_d_sat(ink[1] / alpha), b = mt_d_sat(ink[2] / alpha);
+    float l = mt_d_sat(0.2126f * r + 0.7152f * g + 0.0722f * b);
+    float s = mt_d_encode(l);
+    float gamma = (params & 0xfffu) * 0.001f;
+    float contrast = ((params >> 12) & 255u) / 64.0f;
+    if (ct) {
+        float luma = 0.299f * mt_d_encode(r) + 0.587f * mt_d_encode(g) + 0.114f * mt_d_encode(b);
+        contrast *= mt_d_sat((0.75f - luma) * 4);
+    }
     float v = mt_d_sat((s - 0.35f) / 0.30f);
     float dark = polarity == 1 ? 0 : polarity == 2 ? 1 : v * v * (3 - 2 * v);
     float fg = gamma == 1 ? s : (s > 0 ? powf(fmaxf(s, 1e-6f), gamma) : 0);
@@ -73,12 +82,15 @@ static const float *mt_d_curve(const float ink[4], uint32_t polarity, uint32_t c
         if (weight == 0) continue;
         float bg = k ? 0.06f : 0.94f, base = mt_d_decode(bg);
         float start = gamma == 1 ? bg : powf(bg, gamma);
+        float boost = (ct || s < bg) ? contrast : 0;
         for (int i = 1; i < 255; ++i) {
             float a = i * (1.0f / 255);
-            if (fabsf(l - base) >= 0.02f) {
+            a = a * (boost + 1) / (a * boost + 1);
+            if (fabsf(ct ? l - base : s - bg) >= 0.02f) {
                 float mid = start + (fg - start) * a;
                 if (gamma != 1) mid = mid > 0 ? powf(fmaxf(mid, 1e-6f), 1 / gamma) : 0;
-                a = mt_d_sat((mt_d_decode(mid) - base) / (l - base));
+                a = fabsf(l - base) < 0.02f ? mt_d_sat((mid - bg) / (s - bg))
+                                             : mt_d_sat((mt_d_decode(mid) - base) / (l - base));
             }
             entry->lut[i] += weight * a;
         }
@@ -87,7 +99,14 @@ static const float *mt_d_curve(const float ink[4], uint32_t polarity, uint32_t c
     return entry->lut;
 }
 
-static void mt_glyph(MtRaster *r, const GlyphInst *q, bool ct, uint32_t ct_params) {
+static inline float mt_d_subpixel(const float *lut, unsigned sample, unsigned green, unsigned level) {
+    if (level == 255 || sample == green) return lut[sample];
+    float index = (float)green + ((float)sample - green) * (level / 255.0f);
+    unsigned i = (unsigned)index;
+    return i >= 255 ? lut[255] : lut[i] + (lut[i+1] - lut[i]) * (index - i);
+}
+
+static void mt_glyph(MtRaster *r, const GlyphInst *q, bool ct) {
     // Glyph positions and sizes are already in physical DirectWrite pixels.
     // The viewport ratio can differ slightly from scale after DPI rounding.
     float size[2], uv[2], extent[2], ink[4];
@@ -113,9 +132,10 @@ static void mt_glyph(MtRaster *r, const GlyphInst *q, bool ct, uint32_t ct_param
     if (!rgb && !gray) return;
     uint32_t slot = q->clip_ix & 0xffffu;
     uint32_t feather = (q->clip_ix >> 16) & 0x3fffu;
-    uint32_t contrast = ct_params & 0xffffu;
-    const float *lut = mt_d_curve(ink, q->clip_ix >> 30, rgb ? (contrast ? contrast : 1400) : 1000);
-    int red = (ct_params & 0x10000u) ? 2 : 0;
+    uint32_t params = rgb ? r->g->last_frame.ct_params : r->g->last_frame.gray_params;
+    const float *lut = mt_d_curve(ink, q->clip_ix >> 30, params, rgb != NULL);
+    unsigned level = (params >> 20) & 255u;
+    int red = (params & (1u << 28)) ? 2 : 0;
     float u = uv[0] * UI_ATLAS_DIM, v = uv[1] * UI_ATLAS_DIM;
     float du = extent[0] * UI_ATLAS_DIM * (1 + (fx > 0) / fmaxf(size[0], 1)) / w;
     float dv = extent[1] * UI_ATLAS_DIM * (1 + (fy > 0) / fmaxf(size[1], 1)) / h;
@@ -143,7 +163,9 @@ static void mt_glyph(MtRaster *r, const GlyphInst *q, bool ct, uint32_t ct_param
             if (clip <= 0.0005f) continue;
             if (sub) {
                 // Match D3D's ONE / INV_SRC1_COLOR blend on an opaque backing.
-                float cr = clip * lut[sub[red]], cg = clip * lut[sub[1]], cb = clip * lut[sub[2-red]];
+                float cr = clip * mt_d_subpixel(lut, sub[red], sub[1], level);
+                float cg = clip * lut[sub[1]];
+                float cb = clip * mt_d_subpixel(lut, sub[2-red], sub[1], level);
                 if (cr <= 0.002f && cg <= 0.002f && cb <= 0.002f) continue;
                 uint32_t bg = dst[x];
                 dst[x] = mt_pack(ink[0] * cr + mt_linear[(bg >> 16) & 255] * (1 - ink[3] * cr),

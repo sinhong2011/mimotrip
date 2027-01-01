@@ -22,7 +22,7 @@
 從專案根目錄執行。使用 macOS 圖形登入工作階段、2× 螢幕、Xcode 命令列工具和 Python 3。下面的 `BLOOD_EXE` 必須指向本機編譯器的絕對路徑。
 
 ```sh
-export BLOOD_EXE="${BLOOD_EXE:-$PWD/.tools/0.0.26/blood}"
+export BLOOD_EXE="${BLOOD_EXE:-$PWD/.tools/0.0.30/blood}"
 export BLOOD_TOOLCHAIN=local
 sh tools/build.sh
 python3 -B tools/mac-render/smoke.py

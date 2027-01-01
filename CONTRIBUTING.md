@@ -17,9 +17,9 @@ cargo test --locked --release --workspace --lib
 
 ## 2. 桌面建置
 
-桌面 UI 使用 [Dracula](desktop/pkg/dracula/package.blood)。原始碼已隨專案提供，可直接用現有腳本建置。請保留 [workspace.blood](desktop/workspace.blood)、`desktop/package.lock`、`desktop/dracula.lock` 與 `desktop/pkg/dracula/`。共用元件回到 Dracula 修改後再同步。操作方式、縮減行數和 M1 Pro 實測見[接入紀錄](lab/dracula.md)。
+桌面 UI 使用 [Dracula 0.6.0](desktop/pkg/dracula/package.blood)。原始碼已隨專案提供，可直接用現有腳本建置。請保留 [workspace.blood](desktop/workspace.blood)、`desktop/package.lock`、`desktop/dracula.lock` 與 `desktop/pkg/dracula/`。共用元件回到 Dracula 修改後再同步。操作方式、縮減行數和 M1 Pro 實測見[接入紀錄](lab/dracula.md)。
 
-[桌面工作區](desktop/workspace.blood)與兩份建置腳本要求 Blood **0.0.26**。[本機工具鏈安裝指南](docs/BLOOD-TOOLCHAIN.md)包含四個發行檔的雜湊和離線驗證方式。先確認 `blood --version`、`rustc --version` 與 `cargo --version`。可用 `BLOOD_EXE` 指定 Blood 執行檔。已安裝 Rust 1.93.0 且未設 `RUSTUP_TOOLCHAIN` 時，腳本會優先選用它。
+[桌面工作區](desktop/workspace.blood)與兩份建置腳本要求 Blood **0.0.30**。[本機工具鏈安裝指南](docs/BLOOD-TOOLCHAIN.md)包含四個發行檔的雜湊和離線驗證方式。先確認 `blood --version`、`rustc --version` 與 `cargo --version`。可用 `BLOOD_EXE` 指定 Blood 執行檔。已安裝 Rust 1.93.0 且未設 `RUSTUP_TOOLCHAIN` 時，腳本會優先選用它。
 
 | 平台 | 額外工具 |
 |---|---|
@@ -43,7 +43,7 @@ sh tools/build.sh
 
 [Windows 腳本](tools/build.ps1)與 [Unix 腳本](tools/build.sh)將 Rust 靜態庫放入 `desktop/lib` 供 Blood 連結，輸出 `dist/MimoTrip` 和 `dist/mimo-lite`，macOS 另有同層的 `MimoTrip-ui`。Mac 版需要 Python 3、Git 和 Xcode 命令列工具，詳見 [Metal 建置和驗證](tools/mac-render/README.md)與[選單列測試](lab/mac-tray.md)。Windows 輸出 `MimoTrip.exe`、`MimoTrip-ui.exe` 和 `mimo-lite.exe`。前兩個檔案必須來自同次建置並放在一起。完成後可在 `desktop` 目錄執行 `blood test --engine native` 檢查[互動測試](desktop/interaction_tests.blood)。這一步需要可用的原生介面環境。
 
-Windows 預設建置另需 Python 3.10 以上。[準備腳本](tools/win-render/prepare.py)以 `desktop/package.lock` 指定的 Blood 0.0.26 提交建立獨立工作目錄，僅修改該副本。優先使用 `.tools/official.git`，本機沒有該儲存庫時會透過 Git 取得上游對應標籤並以固定提交匯出。加上 `-StockRenderer` 可只使用官方套件與 D3D12。更新 Blood 時請重新審查 Win32 主機和著色器的差異。
+Windows 預設建置另需 Python 3.10 以上。[準備腳本](tools/win-render/prepare.py)以 `desktop/package.lock` 指定的 Blood 0.0.30 提交建立獨立工作目錄，僅修改該副本。依序檢查 `.tools/official.git` 和 Blood 套件快取是否含有指定提交。兩者都沒有時才會透過 Git 取得上游對應標籤，並以固定提交匯出。加上 `-StockRenderer` 可只使用官方套件與 D3D12。更新 Blood 時請重新審查 Win32 主機和著色器的差異。
 
 Windows x64 建置後可用 64 位元 Python 與 pywin32 執行以下測試。每輪使用獨立的測試桌面和空白資料夾。後兩項需要 `dist/cores/xray.exe` 及空閒的 `127.0.0.1:10818`，只用回環連線。量測方式與限制見[系統匣實測](lab/blood-memory.md)。
 

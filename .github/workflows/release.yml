@@ -80,8 +80,8 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then py=python; fi
           echo "MIMO_PYTHON=$py" >> "$GITHUB_ENV"
           "$py" -I -B tools/fetch-blood.py
-          blood="$PWD/.tools/0.0.26/blood"
-          if [[ "$RUNNER_OS" == Windows ]]; then blood="$PWD/.tools/0.0.26/bin/blood.exe"; fi
+          blood="$PWD/.tools/0.0.30/blood"
+          if [[ "$RUNNER_OS" == Windows ]]; then blood="$PWD/.tools/0.0.30/bin/blood.exe"; fi
           (cd desktop && "$blood" pkg fetch && "$blood" check)
       - name: Fetch pinned runtime bundle
         shell: bash
@@ -109,7 +109,7 @@ jobs:
         run: |
           set -euo pipefail
           export RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$PWD=/src"
-          export BLOOD_EXE="$PWD/.tools/0.0.26/blood"
+          export BLOOD_EXE="$PWD/.tools/0.0.30/blood"
           if [[ "$RUNNER_OS" == macOS ]]; then
             test "$(uname -m)" = arm64
             sh tools/build.sh

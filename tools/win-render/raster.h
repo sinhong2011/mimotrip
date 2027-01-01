@@ -1,5 +1,5 @@
 // Windows compact presenter for MimoTrip's opaque Blood scenes.
-// Compiled inside the pinned Blood 0.0.26 Win32 renderer after scene preparation.
+// Compiled inside the pinned Blood 0.0.30 Win32 renderer after scene preparation.
 // Original shaders and host code copyright (c) 2026 Anomaly, MIT (see LICENSE).
 // Glyph shaping, DPI snapping, clipping indices, paint order, overlays, and
 // ClearType classification all come from Blood. No secondary scene graph.
@@ -83,8 +83,7 @@ typedef struct {
 static void mt_run_glyphs(MtRaster *r,uint32_t first,uint32_t count,bool text) {
     UiGpu *g=r->g;
     for (uint32_t i=first;i<first+count;i++)
-        mt_glyph(r,&g->glyphs[i],text && g->last_frame.ct_ready && glyph_ct_get(g->glyph_ct_bits,i),
-                 g->last_frame.ct_params);
+        mt_glyph(r,&g->glyphs[i],text && g->last_frame.ct_ready && glyph_ct_get(g->glyph_ct_bits,i));
 }
 static void mt_layer(MtRaster *r,const StrokeInst *strokes,bool overlay) {
     UiGpu *g=r->g;

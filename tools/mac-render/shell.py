@@ -14,10 +14,10 @@ def launch(mac):
     # Complete AppKit startup with a real empty menu. Populate the menu in
     # place if AppKit left it empty. Preserve the entire standard responder
     # chain and all menu shortcuts before processing the first event.
-    edit("""    build_native_menus(g_app_delegate, title);
+    edit("""    build_native_menus(g_app_delegate, resolve_app_name(bundle));
     [NSApp finishLaunching];""", """    [NSApp setMainMenu:[NSMenu new]];
     [NSApp finishLaunching];
-    build_native_menus(g_app_delegate, title);""")
+    build_native_menus(g_app_delegate, resolve_app_name(bundle));""")
     edit("""    NSMenu *menubar = [[NSMenu alloc] init];
     [NSApp setMainMenu:menubar];""", """    NSMenu *menubar = NSApp.mainMenu;
     if (!menubar || menubar.numberOfItems) {

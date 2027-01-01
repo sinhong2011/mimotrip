@@ -1,4 +1,4 @@
-"""Verify Blood 0.0.26 and unpack it locally, without running an installer."""
+"""Verify Blood 0.0.30 and unpack it locally, without running an installer."""
 import argparse
 import hashlib
 import os
@@ -13,13 +13,13 @@ import tempfile
 import urllib.request
 import zipfile
 
-VERSION = "0.0.26"
-# https://github.com/anomalyco/blood/releases/tag/v0.0.26
+VERSION = "0.0.30"
+# https://github.com/anomalyco/blood/releases/tag/v0.0.30
 SHA256 = {
-    "windows-x86_64": "99ce754484151e748bb0a02d67c5e2889c25ba56f1b1a805a28bc4d96d3f3cbb",
-    "linux-x86_64": "48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6",
-    "linux-arm64": "5dfb7513c951b806aa32caf6c2bfedefd07e509571634624f5f27062ad219870",
-    "macos-arm64": "d057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028",
+    "windows-x86_64": "cd2afe5aeeb4a63d72cf7800b27bb349a99b069ddbae7592852778dbf9fddbec",
+    "linux-x86_64": "634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab",
+    "linux-arm64": "db755c912a1de54152ba1cb7bebcc0cf7266356416df4f29e650df3bae96a387",
+    "macos-arm64": "302e8fa1c7cdf15822870f8c4577eb7fd1f4796f06beedba6f545f2ac55007ed",
 }
 DEFAULT = Path(__file__).resolve().parents[1] / ".tools" / VERSION
 MIB = 1024 * 1024
